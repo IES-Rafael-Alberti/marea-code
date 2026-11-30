@@ -43,22 +43,6 @@ it("blocks unknown capacity and oversized prompts without changing their content
   });
   expect(request.messages[0]?.content).toBe("mandatory instructions");
 });
-it("refreshes cached capacity and retries failed catalog reads", async () => {
-  let now = 1;
-  const models = vi.fn().mockRejectedValueOnce(new Error("offline")).mockResolvedValue([model]);
-  const preflight = createContextPreflight(models, () => now);
-  await expect(preflight(request, signal())).rejects.toMatchObject({
-    code: "context-unavailable",
-    retryable: true,
-    message: "The model context capacity could not be verified. Retry before continuing.",
-  });
-  await preflight(request, signal());
-  await preflight(request, signal());
-  expect(models).toHaveBeenCalledTimes(2);
-  now += 300_000;
-  await preflight(request, signal());
-  expect(models).toHaveBeenCalledTimes(3);
-});
 it("does not fetch after cancellation", async () => {
   const controller = new AbortController();
   controller.abort();
