@@ -43,6 +43,10 @@ export const PARITY_TEST_COPY: ParityCopy = Object.freeze({
   composerPlaceholder: "Escribe a Marea…",
   failure: Object.freeze({
     recoveryPending: "Hay un turno guardado pendiente de reanudación.",
+    startupFailed: "El tutor no ha podido preparar su presentación inicial.",
+    startupNext: "Escribe tu pregunta para empezar con ella o usa /retry para intentarlo de nuevo.",
+    startupReadOnly:
+      "Durante la presentación inicial el tutor solo puede leer el proyecto, pero ha intentado modificarlo.",
     deadlineExceeded: "Se ha alcanzado el tiempo máximo de esta petición.",
     budgetExhausted: "La sesión no dispone de presupuesto suficiente para otra petición.",
     concurrencyLimited: "Hay otra petición en curso. Espera a que termine.",

@@ -28,6 +28,8 @@ export interface TurnFailureInfo {
   readonly kind: TurnFailureKind;
   readonly recoverable: boolean;
   readonly retryable: boolean;
+  /** The tutor startup failed: the student may retry it or write a question instead. */
+  readonly startup?: true | undefined;
 }
 
 /**

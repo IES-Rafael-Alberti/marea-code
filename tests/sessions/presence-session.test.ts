@@ -1,10 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type {
-  AgentEvent,
-  AgentMessageTurn,
-  AuthenticationReason,
-} from "../../apps/student/src/contracts.js";
+import type { AgentEvent, AgentMessageTurn } from "../../apps/student/src/contracts.js";
 import { createFileEffectLedger } from "../../apps/student/src/effect-ledger.boundary.js";
 import type { FailureLog } from "../../apps/student/src/failure-log.boundary.js";
 import { createFileStudentStores } from "../../apps/student/src/filesystem.boundary.js";
@@ -14,14 +10,11 @@ import { StudentSessionController } from "../../apps/student/src/session-control
 import type { SessionPresence } from "../../apps/student/src/session-presence.js";
 import { createCrashSafeWorkspaceWriter } from "../../apps/student/src/workspace-writer.js";
 import { openGuardedWorkspace } from "../../packages/workspace-backend/src/index.js";
-import {
-  ACCEPTANCE_CLIENT_VERSION,
-  ACCEPTANCE_SESSION,
-} from "../../test-support/acceptance/harness.js";
+import { ACCEPTANCE_CLIENT_VERSION } from "../../test-support/acceptance/harness.js";
 import {
   AcceptanceAgent,
-  AcceptanceInterface,
   AcceptanceResources,
+  ReturningStudent,
 } from "../../test-support/acceptance/resources.js";
 
 const PRESENCE_MS = 30_000;
@@ -32,16 +25,6 @@ afterEach(async () => {
   vi.useRealTimers();
   await resources.close();
 });
-
-/** Enrolls once, then signs in again with the same account whenever Marea asks. */
-class ReturningStudent extends AcceptanceInterface {
-  public override authenticate(reason: AuthenticationReason) {
-    if (this.authenticationReasons.length === 0) return super.authenticate(reason);
-    this.authenticationReasons.push(reason);
-    const { login, password } = ACCEPTANCE_SESSION.ada;
-    return Promise.resolve({ kind: "login" as const, login, password });
-  }
-}
 
 /** Runs a hook inside the turn, while the tutor is still answering. */
 class MidTurnAgent extends AcceptanceAgent {
