@@ -12,6 +12,7 @@ import {
   EvaluationQuerySchema,
   GenerateEvaluationRequestSchema,
   ApproveEvaluationRequestSchema,
+  CancelEvaluationRequestSchema,
   AcknowledgeNoticeRequestSchema,
   PendingNoticesRequestSchema,
   PublishTeacherNoticeRequestSchema,
@@ -229,6 +230,14 @@ export function createTeacherProductHttp(
         (identity, request) => options.services.evaluations.approve(identity, request),
         3 * 1_024 * 1_024,
       ),
+  );
+  app.post("/api/v1/dashboard/evaluations/cancel", policyMiddleware(policy, false, true), (c) =>
+    authenticatedJson(
+      c.req.raw,
+      CancelEvaluationRequestSchema,
+      teacherIdentity,
+      (identity, request) => options.services.evaluations.cancel(identity, request),
+    ),
   );
 
   const historyRoutes = [

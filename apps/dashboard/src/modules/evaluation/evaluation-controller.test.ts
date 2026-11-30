@@ -168,6 +168,37 @@ describe("evaluation review controller", () => {
     expect(client.generate).toHaveBeenCalledTimes(2);
   });
 
+  it("cancels only a queued or running evaluation and shows the recorded interruption", async () => {
+    const { controller, client } = setup();
+    await controller.cancel();
+    expect(client.cancel).not.toHaveBeenCalled();
+    await controller.select("run:one");
+    await controller.cancel();
+    expect(client.cancel).not.toHaveBeenCalled();
+    const { draft, ...base } = { ...RECORD, draft: DRAFT };
+    expect(draft).toEqual(DRAFT);
+    for (const state of ["queued", "running"] as const) {
+      client.query.mockResolvedValueOnce(
+        evaluationResponse(TeacherEvaluationSchema.parse({ ...base, state })),
+      );
+      await controller.refresh();
+      await controller.cancel();
+      expect(client.cancel).toHaveBeenLastCalledWith(
+        "run:one",
+        "evaluation:one",
+        expect.any(AbortSignal),
+      );
+      expect(controller.state).toMatchObject({
+        busy: false,
+        error: false,
+        evaluation: { state: "failed", failure: "interrupted" },
+      });
+    }
+    expect(client.cancel).toHaveBeenCalledTimes(2);
+    await controller.cancel();
+    expect(client.cancel).toHaveBeenCalledTimes(2);
+  });
+
   it("supports first generation and handles invalid edits or failed reads without writing", async () => {
     const { controller, client } = setup();
     client.query.mockResolvedValueOnce(evaluationResponse(null));

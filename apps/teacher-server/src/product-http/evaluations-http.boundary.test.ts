@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { EvaluationResponseSchema } from "@marea/protocol";
 
 import {
+  cancelRequest,
   evaluationFixture,
   evaluationRequest,
   reviewRequest,
@@ -40,12 +41,14 @@ function setup() {
   const base = createServices(new RecordingProvider());
   let id = 0;
   const createId = vi.fn(() => `evaluation:${String(++id)}`);
+  const cancelRunning = vi.fn();
   const app = createApplication({
     ...base,
     evaluations: new EvaluationService({
       repository: fixture.repository,
       clock: { now: () => NOW },
       ids: { createId },
+      cancelRunning,
     }),
     identity: {
       ...base.identity,
@@ -57,7 +60,7 @@ function setup() {
       },
     },
   });
-  return { ...fixture, app, createId };
+  return { ...fixture, app, createId, cancelRunning };
 }
 
 describe("teacher evaluation HTTP", () => {
@@ -127,6 +130,27 @@ describe("teacher evaluation HTTP", () => {
     }
   });
 
+  it("cancels a running evaluation and releases its worker slot", async () => {
+    const test = setup();
+    try {
+      const send = (body: object) =>
+        fetchJson(test.app, request(path("cancel"), body, undefined, headers));
+      test.queue();
+      test.repository.claim("worker:hung", NOW);
+      const cancelled = await send(cancelRequest());
+      expect(cancelled.response.status).toBe(200);
+      expect(EvaluationResponseSchema.parse(JSON.parse(cancelled.text))).toMatchObject({
+        requestId: "request:cancel",
+        evaluation: { evaluationId: "evaluation:1", state: "failed", failure: "interrupted" },
+      });
+      expect(test.cancelRunning.mock.calls).toEqual([["evaluation:1"]]);
+      expect((await send(cancelRequest("evaluation:other"))).response.status).toBe(409);
+      expect(test.cancelRunning).toHaveBeenCalledOnce();
+    } finally {
+      test.database.close();
+    }
+  });
+
   it("requires teacher cookies, allowed mutation origins and exact schemas", async () => {
     const test = setup();
     try {
@@ -134,6 +158,7 @@ describe("teacher evaluation HTTP", () => {
         ["query", query],
         ["generate", evaluationRequest()],
         ["approve", reviewRequest()],
+        ["cancel", cancelRequest()],
       ] as const) {
         expect(
           (
@@ -167,6 +192,7 @@ describe("teacher evaluation HTTP", () => {
       for (const [action, body] of [
         ["generate", evaluationRequest()],
         ["approve", reviewRequest()],
+        ["cancel", cancelRequest()],
       ] as const) {
         for (const origin of [undefined, "https://attacker.test"]) {
           expect(

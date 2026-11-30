@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   ApproveEvaluationRequestSchema,
+  CancelEvaluationRequestSchema,
   EvaluationFailureSchema,
   EvaluationQuerySchema,
   EvaluationResponseSchema,
@@ -44,6 +45,12 @@ const approve = {
   evaluationId: "evaluation:one",
   idempotencyKey: "review:one",
   draft,
+};
+const cancel = {
+  ...envelope,
+  kind: "evaluation-cancel",
+  runId: "run:one",
+  evaluationId: "evaluation:one",
 };
 
 describe("teacher evaluation wire contracts", () => {
@@ -134,6 +141,7 @@ describe("teacher evaluation wire contracts", () => {
       [EvaluationQuerySchema, query],
       [GenerateEvaluationRequestSchema, generate],
       [ApproveEvaluationRequestSchema, approve],
+      [CancelEvaluationRequestSchema, cancel],
     ] as const) {
       for (const invalid of [
         { protocolVersion: "future" },
@@ -160,6 +168,19 @@ describe("teacher evaluation wire contracts", () => {
       { draft: { ...draft, approved: true } },
     ])
       expect(ApproveEvaluationRequestSchema.safeParse({ ...approve, ...invalid }).success).toBe(
+        false,
+      );
+  });
+
+  it("names the exact evaluation a teacher cancels", () => {
+    expect(CancelEvaluationRequestSchema.parse(cancel)).toEqual(cancel);
+    expect(Object.isFrozen(CancelEvaluationRequestSchema.parse(cancel))).toBe(true);
+    for (const invalid of [
+      { evaluationId: "" },
+      { evaluationId: undefined },
+      { kind: "evaluation-generate" },
+    ])
+      expect(CancelEvaluationRequestSchema.safeParse({ ...cancel, ...invalid }).success).toBe(
         false,
       );
   });

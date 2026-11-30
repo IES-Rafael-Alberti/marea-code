@@ -108,6 +108,15 @@ describe("evaluation dashboard HTTP client", () => {
     });
     fetch.mockResolvedValueOnce(Response.json(evaluationResponse(null)));
     expect((await client.query("run:one", signal)).evaluation).toBeNull();
+    expect(await client.cancel("run:one", "evaluation:one", signal)).toEqual(evaluationResponse());
+    expect(fetch.mock.calls.at(-1)?.[0]).toBe("/api/v1/dashboard/evaluations/cancel");
+    expect(JSON.parse(bodyText(fetch.mock.calls))).toEqual({
+      protocolVersion: "0.1",
+      requestId: "request:one",
+      kind: "evaluation-cancel",
+      runId: "run:one",
+      evaluationId: "evaluation:one",
+    });
   });
 
   it("rejects failed requests, invalid contracts, request mismatches and invalid caller inputs", async () => {
@@ -172,6 +181,15 @@ describe("evaluation dashboard HTTP client", () => {
       await expect(
         review.approve("run:one", "evaluation:one", DRAFT, "review:1", signal),
       ).rejects.toThrow("The approval response does not confirm the reviewed evaluation.");
+    }
+    for (const record of [
+      null,
+      TeacherEvaluationSchema.parse({ ...RECORD, evaluationId: "evaluation:other" }),
+    ]) {
+      const { client: cancel } = setup(evaluationResponse(record));
+      await expect(cancel.cancel("run:one", "evaluation:one", signal)).rejects.toThrow(
+        "The cancellation response does not confirm the cancelled evaluation.",
+      );
     }
   });
 
