@@ -92,6 +92,10 @@ const spanishCatalog = {
   "student.git.not-root-instruction": 'Ejecuta cd "{{root}}" y vuelve a lanzar marea.',
   "student.git.not-root-exit": "Salir",
   "student.git.not-root-create": "Crear un repositorio nuevo en {{current}}",
+  "student.approval.summary.write": "Escribir un fichero del proyecto",
+  "student.approval.summary.edit_file": "Modificar un fichero del proyecto",
+  "student.approval.summary.execute": "Ejecutar un comando en el proyecto",
+  "student.approval.summary.delete": "Borrar un fichero del proyecto",
   "student.version.mismatch":
     "La versión de Marea de este equipo ({{client}}) no es la misma que la del servidor del profesorado ({{server}}).",
   "student.version.recommendation":

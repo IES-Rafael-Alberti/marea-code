@@ -15,7 +15,16 @@ export const MAX_RUN_EVENTS_REQUEST_BYTES = 2 * 1_024 * 1_024;
 
 const EventSequenceSchema = z.number().int().positive();
 const EventTextSchema = z.string().min(1).max(65_536);
-const ApprovalSummarySchema = z.string().min(1).max(2_048);
+export const MAX_APPROVAL_SUMMARY_LENGTH = 2_048;
+const ApprovalSummarySchema = z.string().min(1).max(MAX_APPROVAL_SUMMARY_LENGTH);
+
+/**
+ * The one truncation of an approval summary. The adapter, the client's local state and the
+ * protocol all apply it, so a recomputed summary always equals the stored one.
+ */
+export function boundApprovalSummary(summary: string): string {
+  return summary.slice(0, MAX_APPROVAL_SUMMARY_LENGTH);
+}
 export const RelativeWorkspacePathSchema = z
   .string()
   .min(1)

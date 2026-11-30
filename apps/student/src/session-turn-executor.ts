@@ -20,6 +20,7 @@ import {
   type RunId,
   type RunToken,
   type StudentRunSnapshot,
+  boundApprovalSummary,
 } from "@marea/protocol";
 import type {
   AgentApprovalTurn,
@@ -369,6 +370,7 @@ export class SessionTurnExecutor {
     batch?: { readonly position: ApprovalBatchPosition; readonly approved: boolean },
   ): Promise<{ readonly turn: AgentApprovalTurn; readonly remaining: boolean }> {
     const { messageId } = identity;
+    const summary = boundApprovalSummary(event.summary);
     const existingPending = await this.options.localSession.findPendingApproval(event.approvalId);
     const effectId = EffectIdSchema.parse(
       existingPending?.effectId ?? this.options.ids.approvalEffect(event.approvalId),
@@ -380,7 +382,7 @@ export class SessionTurnExecutor {
         effectId,
         messageId,
         path: event.path,
-        summary: event.summary,
+        summary,
       },
       (sequence, occurredAt) => ({
         approvalId: event.approvalId,
@@ -389,7 +391,7 @@ export class SessionTurnExecutor {
         messageId,
         occurredAt,
         sequence,
-        summary: event.summary,
+        summary,
         path: event.path,
         content: event.content.slice(0, 65_536),
         truncated: event.content.length > 65_536,
@@ -409,7 +411,7 @@ export class SessionTurnExecutor {
                 content: event.content,
                 ...identity,
                 path: event.path,
-                summary: event.summary,
+                summary,
                 ...(batch === undefined ? {} : { batch: batch.position }),
               }),
             signal,
@@ -451,7 +453,7 @@ export class SessionTurnExecutor {
         path: event.path,
         runId: active.runId,
         snapshot: active.snapshot,
-        summary: event.summary,
+        summary,
       },
       remaining,
     };

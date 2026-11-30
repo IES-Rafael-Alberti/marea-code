@@ -33,6 +33,11 @@ export interface ApprovalTool {
   readonly name: string;
   readonly description: string;
   /**
+   * The short text the student reviews before approving a call; the tool name when absent. The
+   * default upstream review text embeds every argument, such as a whole file, and would not fit.
+   */
+  readonly approvalSummary?: string;
+  /**
    * Why these arguments cannot be reviewed, or null. The model gets the answer as a tool error
    * and corrects the call; the student is never asked about a call that cannot be applied.
    */

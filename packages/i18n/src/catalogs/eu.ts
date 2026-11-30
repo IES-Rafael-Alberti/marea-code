@@ -89,6 +89,10 @@ const basqueCatalog = {
   "student.git.not-root-instruction": 'Exekutatu cd "{{root}}" eta abiarazi marea berriro.',
   "student.git.not-root-exit": "Irten",
   "student.git.not-root-create": "Sortu biltegi berri bat {{current}} karpetan",
+  "student.approval.summary.write": "Proiektuko fitxategi bat idatzi",
+  "student.approval.summary.edit_file": "Proiektuko fitxategi bat aldatu",
+  "student.approval.summary.execute": "Komando bat exekutatu proiektuan",
+  "student.approval.summary.delete": "Proiektuko fitxategi bat ezabatu",
   "student.version.mismatch":
     "Ekipo honetako Marearen bertsioa ({{client}}) ez da irakasleen zerbitzariarena ({{server}}) bera.",
   "student.version.recommendation":

@@ -89,6 +89,10 @@ const englishCatalog = {
   "student.git.not-root-instruction": 'Run cd "{{root}}" and start marea again.',
   "student.git.not-root-exit": "Exit",
   "student.git.not-root-create": "Create a new repository in {{current}}",
+  "student.approval.summary.write": "Write a project file",
+  "student.approval.summary.edit_file": "Change a project file",
+  "student.approval.summary.execute": "Run a command in the project",
+  "student.approval.summary.delete": "Delete a project file",
   "student.version.mismatch":
     "The Marea version on this computer ({{client}}) is not the same as the teacher server version ({{server}}).",
   "student.version.recommendation":

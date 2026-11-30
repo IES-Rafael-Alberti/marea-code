@@ -6,6 +6,7 @@ import { textAfter } from "./turn-text.js";
 import { writeRequestProblem, type WriteRequest } from "./write-request.js";
 import { parseApprovalId, parseWriteRequest, StudentAgentBridgeError } from "./bridge-parsing.js";
 export { StudentAgentBridgeError } from "./bridge-parsing.js";
+import { translate } from "@marea/i18n";
 import type { OperationTurn } from "./operation-contracts.js";
 import {
   createAgentRuntime,
@@ -78,6 +79,7 @@ interface RunContexts {
 
 class ApprovalToolMediator implements ApprovalTool {
   readonly name = INTERNAL_WRITE_TOOL_NAME;
+  readonly approvalSummary = translate("student.approval.summary.write");
   readonly description =
     "Write approved text content to a file in the student workspace. Arguments: file_path, content. Use a project-relative path such as main.py or src/main.py; /main.py also refers to the project root. Parent traversal is not allowed.";
   /** Every approved write of one turn; a batch may approve several. */

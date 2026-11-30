@@ -1,3 +1,4 @@
+import { boundApprovalSummary } from "@marea/protocol";
 import { tool, type WhenPredicate } from "langchain";
 
 import { parameterSchema } from "./tool-parameters.boundary.js";
@@ -39,6 +40,7 @@ export function createControlledTools(
         effect.name,
         {
           allowedDecisions: ["approve", "edit", "reject"] as ("approve" | "edit" | "reject")[],
+          description: boundApprovalSummary(effect.approvalSummary ?? effect.name),
           ...(blocked === undefined
             ? {}
             : { when: async (request: Parameters<WhenPredicate>[0]) => !(await blocked(request)) }),
