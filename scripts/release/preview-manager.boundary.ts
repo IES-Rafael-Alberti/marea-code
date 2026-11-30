@@ -40,11 +40,13 @@ import { runForeground } from "./preview-process.boundary.js";
 import { configurePosixPath } from "./preview-path.boundary.js";
 import { installationProgress } from "./preview-progress.boundary.js";
 import {
+  launcherName,
   posixLauncher,
   powershellLiteral,
   shellLiteral,
   windowsLauncher,
 } from "./preview-launchers.js";
+import { refreshWindowsLaunchers } from "./windows-launchers.boundary.js";
 
 const executableSuffix = () => (process.platform === "win32" ? ".exe" : "");
 
@@ -147,25 +149,18 @@ async function fetchAndInstall(
 function writeLaunchers(stage: string, root: string, selected: string): void {
   const bin = join(stage, "bin");
   mkdirSync(bin, { mode: 0o700 });
-  const name = selected === "student" ? "marea" : "marea-teacher";
-  if (process.platform === "win32") {
-    writeFileSync(join(bin, `${name}.ps1`), windowsLauncher(root, selected), {
+  const name = launcherName(selected);
+  if (process.platform === "win32")
+    writeFileSync(join(bin, `${name}.cmd`), windowsLauncher(selected), {
       flag: "wx",
       mode: 0o600,
     });
-    writeFileSync(
-      join(bin, `${name}.cmd`),
-      `@echo off\r\npowershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0${name}.ps1" %*\r\n`,
-      { flag: "wx", mode: 0o600 },
-    );
-  } else {
-    writeFileSync(join(bin, name), posixLauncher(root, selected), { flag: "wx", mode: 0o700 });
-  }
+  else writeFileSync(join(bin, name), posixLauncher(root, selected), { flag: "wx", mode: 0o700 });
 }
 
 function configureInstalledPath(root: string, selected: string): void {
   const bin = join(root, "bin");
-  const name = selected === "student" ? "marea" : "marea-teacher";
+  const name = launcherName(selected);
   process.stdout.write(`Instalado: ${join(bin, name)}.\n`);
   if (process.platform === "win32") {
     runPrivateCommand("powershell.exe", [
@@ -414,6 +409,7 @@ export async function previewMain(argv: readonly string[]): Promise<void> {
     JSON.parse(readFileSync(join(root, "preview.json"), "utf8")),
   );
   if (settings.component !== request.selected) throw new Error("Component selection mismatch");
+  refreshWindowsLaunchers(root, request.selected);
   if (request.forwarded[0] === "uninstall")
     return uninstallPreview(root, settings, request.forwarded.slice(1));
   recoverBeforeLaunch(root, settings, request);

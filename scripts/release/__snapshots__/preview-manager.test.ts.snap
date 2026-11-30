@@ -45,35 +45,33 @@ exports[`installs per-user Windows launchers and PATH without a shell profile > 
     },
   ],
   [
-    "/staging/bin/marea.ps1",
-    "﻿$ErrorActionPreference = 'Stop'
-$env:PSModulePath = [IO.Path]::Combine($PSHOME, 'Modules')
-$root = '/private'
-$active = (Get-Content -LiteralPath (Join-Path $root 'programs/active.json') -Raw | ConvertFrom-Json).current
-if ($active -cnotmatch '^student-[a-zA-Z0-9.-]+$') { throw 'Invalid activation' }
-if ($args.Count -gt 0 -and $args[0] -ceq 'uninstall') {
-  $temp = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString())
-  New-Item -ItemType Directory -Path $temp | Out-Null
-  try {
-    $copy = Join-Path $temp 'marea-install.exe'
-    Copy-Item -LiteralPath (Join-Path $root "programs/$active/marea-install.exe") -Destination $copy
-    & $copy preview run student --root $root -- @args
-    $code = $LASTEXITCODE
-  } finally { Remove-Item -LiteralPath $temp -Recurse -Force }
-  exit $code
-}
-& (Join-Path $root "programs/$active/marea-install.exe") preview run student --root $root -- @args
-exit $LASTEXITCODE
-",
-    {
-      "flag": "wx",
-      "mode": 384,
-    },
-  ],
-  [
     "/staging/bin/marea.cmd",
-    "@echo off
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0marea.ps1" %*
+    "@rem Marea launcher                                                  
+@goto marea_run
+@exit /b %ERRORLEVEL%
+:marea_run
+@echo off
+setlocal DisableDelayedExpansion
+for %%I in ("%~dp0..") do set "MAREA_ROOT=%%~fI"
+set "MAREA_POINTER=%MAREA_ROOT%\\programs\\active.txt"
+set "MAREA_ACTIVE="
+if exist "%MAREA_POINTER%" set /p MAREA_ACTIVE=<"%MAREA_POINTER%"
+if not defined MAREA_ACTIVE goto marea_invalid
+"%SystemRoot%\\System32\\findstr.exe" /r /x /c:"student-[0-9a-zA-Z.-]*" <"%MAREA_POINTER%" >nul || goto marea_invalid
+"%SystemRoot%\\System32\\findstr.exe" /v /r /x /c:"student-[0-9a-zA-Z.-]*" <"%MAREA_POINTER%" >nul && goto marea_invalid
+set "MAREA_PROGRAM=%MAREA_ROOT%\\programs\\%MAREA_ACTIVE%\\marea-install.exe"
+if not exist "%MAREA_PROGRAM%" goto marea_invalid
+if "%~1"=="uninstall" goto marea_uninstall
+"%MAREA_PROGRAM%" preview run student --root "%MAREA_ROOT%" -- %* & call exit /b %%ERRORLEVEL%%
+:marea_uninstall
+rem Windows cannot remove a running program, so uninstall runs from a temporary copy.
+set "MAREA_COPY=%TEMP%\\marea-%RANDOM%%RANDOM%%RANDOM%"
+md "%MAREA_COPY%" || exit /b 1
+copy /b /y "%MAREA_PROGRAM%" "%MAREA_COPY%\\marea-install.exe" >nul || (rd /s /q "%MAREA_COPY%" & exit /b 1)
+"%MAREA_COPY%\\marea-install.exe" preview run student --root "%MAREA_ROOT%" -- %* & (goto) 2>nul & if errorlevel 1 (rd /s /q "%MAREA_COPY%" 2>nul & "%SystemRoot%\\System32\\cmd.exe" /d /c exit 1) else if not errorlevel 0 (rd /s /q "%MAREA_COPY%" 2>nul & "%SystemRoot%\\System32\\cmd.exe" /d /c exit 1) else (rd /s /q "%MAREA_COPY%" 2>nul & "%SystemRoot%\\System32\\cmd.exe" /d /c exit 0)
+:marea_invalid
+echo Marea no encuentra su programa activo. Vuelve a ejecutar el instalador. 1>&2
+exit /b 1
 ",
     {
       "flag": "wx",

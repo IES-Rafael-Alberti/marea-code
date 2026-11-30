@@ -2,6 +2,7 @@ import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
+import { writeActivePointer } from "./active-pointer.js";
 import { inspectSqliteSchemaVersion } from "@marea/sqlite-storage";
 import { readOperationsConfig } from "../../apps/teacher-server/src/platform/operations-cli/operations-config.js";
 import { readTeacherHostConfig } from "../../apps/teacher-server/src/platform/teacher-host/teacher-host-config.js";
@@ -40,6 +41,12 @@ function restore(installation: string, journalPath: string, journal: UpdateJourn
   const pointer = join(dirname(journal.destination), "active.json");
   if (journal.previousActive === null) rmSync(pointer, { force: true });
   else replaceFile(pointer, journal.previousActive);
+  writeActivePointer(
+    dirname(pointer),
+    journal.previousActive === null
+      ? null
+      : z.object({ current: z.string() }).parse(JSON.parse(journal.previousActive)).current,
+  );
   replaceFile(
     join(installation, "config", "teacher-host.json"),
     JSON.stringify(journal.previousHost, null, 2),

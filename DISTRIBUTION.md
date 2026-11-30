@@ -571,9 +571,18 @@ if you need to recover it. Unknown or partially installed directories are never
 adopted or erased by this flow.
 
 Windows runs uninstall through a temporary copy so it can remove its executable.
-An installation upgraded from the version 6 launcher may ask you to run uninstall
-once more after upgrading the owned launcher. Customized launchers are not
-silently rewritten. Unknown files in the managed root are preserved. Linked or
+If an older launcher started uninstall from the installed program, Marea asks you
+to type `marea uninstall` (or `marea-teacher uninstall`) once more.
+
+On Windows the managed `bin` folder contains only `marea.cmd` (or
+`marea-teacher.cmd`). It runs the active program directly with `cmd.exe`, without
+PowerShell, so PowerShell's script execution policy never blocks `marea`. It reads
+the active release from the plain-text pointer `programs/active.txt`, which every
+install, update and rollback writes after `active.json`. Each start rewrites an
+outdated `.cmd`, removes the previous `marea.ps1` and repairs the pointer. A
+machine installed with an earlier preview is converted the next time Marea starts
+after the update: the update itself still runs with the previous release's program. Until then, students blocked by the policy can type `marea.cmd`
+(also `marea.cmd update`). Unknown files in the managed root are preserved. Linked or
 otherwise unsafe shell profiles are preserved and reported for manual PATH cleanup.
 
 ## Installer recovery

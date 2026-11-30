@@ -32,6 +32,7 @@ const ports = vi.hoisted(() => ({
   serverQuestions: vi.fn(),
   configurePosixPath: vi.fn(),
   runForeground: vi.fn(),
+  refreshWindowsLaunchers: vi.fn(),
 }));
 vi.mock("./onboarding-state.boundary.js", () => ports);
 vi.mock("./preview-onboarding.boundary.js", () => ports);
@@ -49,6 +50,7 @@ vi.mock("./preview-setup.boundary.js", () => ports);
 vi.mock("./preview-terminal.boundary.js", () => ports);
 vi.mock("./preview-path.boundary.js", () => ports);
 vi.mock("./preview-process.boundary.js", () => ports);
+vi.mock("./windows-launchers.boundary.js", () => ports);
 export const state = {
   selected: "student",
   version: "0.1.0-preview.1",

@@ -165,12 +165,14 @@ describe("rollback of a failed update", () => {
   let destination: string;
   const journalPath = () => join(root, "state", updateJournal);
   const pointerPath = () => join(programs, "active.json");
+  const textPointerPath = () => join(programs, "active.txt");
   const hostPath = () => join(root, "config", "teacher-host.json");
 
   /** What installRelease does: publish the program directory, then swap the pointer. */
   function activateNewRelease(): Promise<string> {
     mkdirSync(join(destination, "dashboard"), { recursive: true });
     writeFileSync(pointerPath(), JSON.stringify({ current: "server-0.1.0-preview.2" }));
+    writeFileSync(textPointerPath(), "server-0.1.0-preview.2\r\n");
     return Promise.resolve("activated");
   }
 
@@ -188,6 +190,8 @@ describe("rollback of a failed update", () => {
 
   function expectPreviousReleaseRestored(): void {
     expect(readFileSync(pointerPath(), "utf8")).toBe(previousPointer);
+    // The Windows launcher must not keep pointing at the program directory removed below.
+    expect(readFileSync(textPointerPath(), "utf8")).toBe("server-0.1.0-preview.1\r\n");
     expect(JSON.parse(readFileSync(hostPath(), "utf8")) as Record<string, unknown>).toMatchObject({
       serverVersion: "0.1.0-preview.1",
       dashboardDistPath: join(root, "dashboard"),
@@ -284,6 +288,7 @@ describe("rollback of a failed update", () => {
       }),
     ).rejects.toBeInstanceOf(UpdateRolledBackError);
     expect(existsSync(pointerPath())).toBe(false);
+    expect(existsSync(textPointerPath())).toBe(false);
     expect(existsSync(journalPath())).toBe(false);
   });
 
@@ -331,6 +336,7 @@ describe("rollback of a failed update", () => {
       ),
     ).rejects.toBeInstanceOf(UpdateRolledBackError);
     expect(existsSync(pointerPath())).toBe(false);
+    expect(existsSync(textPointerPath())).toBe(false);
     expect(existsSync(journalPath())).toBe(false);
     expect(existsSync(destination)).toBe(false);
   });

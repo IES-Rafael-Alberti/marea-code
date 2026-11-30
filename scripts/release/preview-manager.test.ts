@@ -5,6 +5,7 @@ import {
   previewMain,
   runPrivateCommand,
 } from "./preview-manager.boundary.js";
+import { windowsLauncher } from "./preview-launchers.js";
 import type { InstallPorts } from "./install.boundary.js";
 import type { DownloadPorts } from "./preview-download.boundary.js";
 
@@ -176,15 +177,16 @@ it("installs per-user Windows launchers and PATH without a shell profile", async
   vi.spyOn(process.stdout, "write").mockReturnValue(true);
   Object.defineProperty(process, "platform", { value: "win32" });
   await previewMain(install("student", ["--server", "https://school.test"]));
-  expect(ports.writeFileSync).toHaveBeenCalledWith(
-    "/staging/bin/marea.ps1",
-    expect.stringContaining("marea-install.exe"),
-    expect.any(Object),
-  );
+  // Only the command launcher: PowerShell would prefer a marea.ps1 that its policy may block.
   expect(ports.writeFileSync).toHaveBeenCalledWith(
     "/staging/bin/marea.cmd",
-    expect.stringContaining("-ExecutionPolicy Bypass"),
-    expect.any(Object),
+    windowsLauncher("student"),
+    { flag: "wx", mode: 0o600 },
+  );
+  expect(ports.writeFileSync).not.toHaveBeenCalledWith(
+    expect.stringMatching(/\.ps1$/u),
+    expect.anything(),
+    expect.anything(),
   );
   expect(ports.spawnSync).toHaveBeenCalledWith(
     "powershell.exe",
