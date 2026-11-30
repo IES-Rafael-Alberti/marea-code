@@ -162,6 +162,12 @@ const englishCatalog = {
   "student.tui.failure.invalid-response":
     "The AI model's response could not be read. Type /retry to try again.",
   "student.tui.failure.model-failed": "The AI model's response failed.",
+  "student.tui.failure.credit-exhausted":
+    "The school's AI service has run out of credit; tell your teacher.",
+  "student.tui.failure.request-rejected":
+    "The AI service rejected this request. If it happens again, tell your teacher.",
+  "student.tui.failure.model-unavailable":
+    "The AI model chosen for the class is not available; tell your teacher.",
   "student.tui.failure.empty-response": "The model returned no answer. Type /retry to try again.",
   "student.tui.failure.log-location": "Failure log on this computer: {{path}}",
   "student.tui.failure.session-ended-by-teacher":

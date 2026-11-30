@@ -161,6 +161,12 @@ const basqueCatalog = {
   "student.tui.failure.invalid-response":
     "Ezin izan da IA ereduaren erantzuna irakurri. Idatzi /retry berriro saiatzeko.",
   "student.tui.failure.model-failed": "IA ereduaren erantzunak huts egin du.",
+  "student.tui.failure.credit-exhausted":
+    "Ikastetxeko IA zerbitzuak kreditua agortu du; jakinarazi irakasleei.",
+  "student.tui.failure.request-rejected":
+    "IA zerbitzuak eskaera hau baztertu du. Berriro gertatzen bada, jakinarazi irakasleei.",
+  "student.tui.failure.model-unavailable":
+    "Klaserako aukeratutako IA eredua ez dago erabilgarri; jakinarazi irakasleei.",
   "student.tui.failure.empty-response":
     "Ereduak ez du erantzunik eman. Idatzi /retry berriro saiatzeko.",
   "student.tui.failure.log-location": "Ordenagailu honetako hutsegiteen erregistroa: {{path}}",

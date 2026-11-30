@@ -40,21 +40,30 @@ function retryAfterMilliseconds(headers: Headers): number | undefined {
   return Number.isSafeInteger(seconds) && seconds <= 86_400 ? seconds * 1_000 : undefined;
 }
 
+/** Statuses that say what went wrong; none of them is fixed by sending the request again. */
+const FINAL_STATUSES: ReadonlyMap<number, readonly [InferenceProviderError["code"], string]> =
+  new Map([
+    [401, ["authentication-failed", "The inference provider rejected its server credential."]],
+    [403, ["authentication-failed", "The inference provider rejected its server credential."]],
+    [402, ["credit-exhausted", "The inference provider account has no credit left."]],
+    [400, ["request-rejected", "The inference provider rejected the request."]],
+    [404, ["model-unavailable", "The inference provider has no route for the selected model."]],
+  ]);
+
 function httpError(response: OpenRouterHttpResponse): InferenceProviderError {
-  if (response.status === 401 || response.status === 403) {
-    return providerError(
-      "authentication-failed",
-      "The inference provider rejected its server credential.",
-      false,
-    );
-  }
+  const final = FINAL_STATUSES.get(response.status);
+  if (final !== undefined) return providerError(final[0], final[1], false);
+  const retryAfterMs = retryAfterMilliseconds(response.headers);
   if (response.status === 429) {
     return providerError(
       "rate-limited",
       "The inference provider rate limit was reached.",
       true,
-      retryAfterMilliseconds(response.headers),
+      retryAfterMs,
     );
+  }
+  if (response.status === 408) {
+    return providerError("unavailable", "The inference provider timed out.", true, retryAfterMs);
   }
   return response.status >= 500
     ? providerError("unavailable", "The inference provider is unavailable.", true)

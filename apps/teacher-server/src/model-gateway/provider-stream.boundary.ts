@@ -64,7 +64,7 @@ export async function* providerStream(
         return;
       }
       try {
-        await retry.wait(error, signal);
+        await retry.wait(error, signal, attempt);
       } catch (retryError: unknown) {
         yield { failure: { ...failureFor(retryError), retryable: false }, type: "failure" };
         return;

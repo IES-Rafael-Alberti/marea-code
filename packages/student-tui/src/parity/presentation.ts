@@ -28,6 +28,10 @@ const CODE_MESSAGES: ReadonlyMap<string | undefined, (copy: ParityCopy) => strin
   ["upstream-contract-changed", (copy: ParityCopy) => copy.failure.actionNotPrepared],
   ["empty-response", (copy: ParityCopy) => copy.failure.emptyResponse],
   ["invalid-response", (copy: ParityCopy) => copy.failure.invalidResponse],
+  // The AI provider refused the request: only the teacher can fix it.
+  ["credit-exhausted", (copy: ParityCopy) => copy.failure.creditExhausted],
+  ["request-rejected", (copy: ParityCopy) => copy.failure.requestRejected],
+  ["model-unavailable", (copy: ParityCopy) => copy.failure.modelUnavailable],
   // The model gateway refused or could not use the model's answer: not the teacher's server.
   ["authentication-failed", modelFailed],
   ["usage-invalid", modelFailed],

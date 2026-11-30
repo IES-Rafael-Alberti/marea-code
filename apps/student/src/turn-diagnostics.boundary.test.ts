@@ -5,6 +5,7 @@ import { NoActiveRunError, TurnAttemptFailed, type TurnFailureInfo } from "./con
 import { StudentHttpError } from "./http-error.js";
 import { RequiredSkillsError } from "./required-skill-context.js";
 import { failureCategory, failureDiagnostic } from "./turn-diagnostics.boundary.js";
+import { classifyTurnFailure } from "./turn-failure.boundary.js";
 
 const unexpected: TurnFailureInfo = {
   detail: "",
@@ -138,4 +139,17 @@ describe("model stream failure diagnostics", () => {
     });
     expect(failureDiagnostic(new TurnAttemptFailed("", long)).exception.message).toHaveLength(2048);
   });
+});
+
+it("tells the teacher that the AI provider ran out of credit", () => {
+  const error = new ModelStreamError({
+    code: "credit-exhausted",
+    message: "The inference provider account has no credit left.",
+    retryable: false,
+  });
+  const failure = classifyTurnFailure(new TurnAttemptFailed("", error));
+  expect(failure).toMatchObject({ kind: "request-failed", retryable: false });
+  expect(failureCategory(new TurnAttemptFailed("", error), failure)).toBe(
+    "request-failed/provider.credit-exhausted",
+  );
 });

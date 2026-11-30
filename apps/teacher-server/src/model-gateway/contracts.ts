@@ -11,7 +11,8 @@ export interface ModelGatewayClock {
 }
 
 export interface ModelGatewayRetryScheduler {
-  wait(error: InferenceProviderError, signal: AbortSignal): Promise<void>;
+  /** Waits before the attempt after `attempt`, which failed; the first attempt is 1. */
+  wait(error: InferenceProviderError, signal: AbortSignal, attempt: number): Promise<void>;
 }
 
 export interface ModelGateway {

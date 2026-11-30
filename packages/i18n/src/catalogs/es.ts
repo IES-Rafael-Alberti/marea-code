@@ -163,6 +163,12 @@ const spanishCatalog = {
   "student.tui.failure.invalid-response":
     "No se ha podido leer la respuesta del modelo de IA. Escribe /retry para intentarlo de nuevo.",
   "student.tui.failure.model-failed": "Ha fallado la respuesta del modelo de IA.",
+  "student.tui.failure.credit-exhausted":
+    "El servicio de IA del centro se ha quedado sin crédito; avisa al profesorado.",
+  "student.tui.failure.request-rejected":
+    "El servicio de IA ha rechazado esta petición. Si vuelve a pasar, avisa al profesorado.",
+  "student.tui.failure.model-unavailable":
+    "El modelo de IA elegido para la clase no está disponible; avisa al profesorado.",
   "student.tui.failure.empty-response":
     "El modelo no ha devuelto ninguna respuesta. Escribe /retry para intentarlo de nuevo.",
   "student.tui.failure.log-location": "Registro de fallos en este equipo: {{path}}",

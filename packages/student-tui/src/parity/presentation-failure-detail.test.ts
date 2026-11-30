@@ -11,6 +11,9 @@ it.each([
   ["usage-invalid", "request-failed", copy.failure.modelFailed],
   ["context-exceeded", "request-failed", copy.failure.modelFailed],
   ["context-unavailable", "request-failed", copy.failure.modelFailed],
+  ["credit-exhausted", "request-failed", copy.failure.creditExhausted],
+  ["request-rejected", "request-failed", copy.failure.requestRejected],
+  ["model-unavailable", "request-failed", copy.failure.modelUnavailable],
   ["other-code", "request-failed", copy.failure.requestFailed],
 ] as const)("tells the student what to do for %s, in their language", (code, kind, message) => {
   const view = createPresentation(context, copy, vi.fn());

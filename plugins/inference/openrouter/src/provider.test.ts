@@ -193,7 +193,16 @@ describe("OpenRouter inference provider", () => {
       undefined,
     ],
     [500, {}, "unavailable", "The inference provider is unavailable.", true, undefined],
-    [400, {}, "invalid-response", "The inference provider rejected the request.", false, undefined],
+    [400, {}, "request-rejected", "The inference provider rejected the request.", false, undefined],
+    [422, {}, "invalid-response", "The inference provider rejected the request.", false, undefined],
+    [
+      503,
+      { "retry-after": "3" },
+      "unavailable",
+      "The inference provider is unavailable.",
+      true,
+      undefined,
+    ],
   ] as const)(
     "maps HTTP %i to a safe classified error",
     async (status, headers, code, message, retryable, retryAfterMs) => {
