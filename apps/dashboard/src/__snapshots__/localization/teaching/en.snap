@@ -9,6 +9,8 @@
   "classesError": "Classes could not be loaded.",
   "classesHeading": "Classes",
   "classesLoading": "Loading classes…",
+  "compactionHelp": "When a session fills this share of the model's context window, Marea summarizes its oldest part and continues without interrupting the student. Default: 60%. New sessions only.",
+  "compactionLabel": "Compact the conversation at this share of the model context",
   "currentValues": "Persisted values (read-only)",
   "customizeInstructions": "Customize instructions",
   "description": "Description",
@@ -26,6 +28,8 @@
     "savedVersion": "Saved version v1",
     "switchPrompt": "Switch to Physics? Unsaved draft changes will be lost.",
   },
+  "materialsUsage": [Function],
+  "materialsWarning": "Warning: the materials exceed 25% of the model context. Sessions will work, but less room is left for the conversation and it is compacted sooner. Consider reducing the instructions or assigned skills.",
   "modeLabel": "Agent mode",
   "modes": {
     "free": "Free mode",

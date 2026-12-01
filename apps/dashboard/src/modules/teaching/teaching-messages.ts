@@ -27,6 +27,13 @@ export function teachingMessages(locale: Locale) {
         },
         socraticHelp:
           "In each student turn, pauses exercise code writes or edits until the tutor asks a question, or reaches the attempt limit. Free mode, setup files and shell commands are excluded. Student approval is still required. New sessions only; older clients must update.",
+        compactionLabel: "Compact the conversation at this share of the model context",
+        compactionHelp:
+          "When a session fills this share of the model's context window, Marea summarizes its oldest part and continues without interrupting the student. Default: 60%. New sessions only.",
+        materialsUsage: (tokens: string, limit: string, window: string) =>
+          `This class's instructions and skills take about ${tokens} tokens; the warning starts at ${limit} (25% of the model's ${window}-token context).`,
+        materialsWarning:
+          "Warning: the materials exceed 25% of the model context. Sessions will work, but less room is left for the conversation and it is compacted sooner. Consider reducing the instructions or assigned skills.",
         instructionsNote:
           "Edit the complete instructions for each mode; neither field can be empty. Restoring defaults only changes this draft; save to apply it to new sessions. Tool permissions and safety rules remain enforced separately.",
         restoreTutoring: "Restore guided mode defaults",
@@ -106,6 +113,13 @@ export function teachingMessages(locale: Locale) {
           },
           socraticHelp:
             "Ikaslearen txanda bakoitzean, ariketako kodearen idazketa eta edizioa eteten ditu tutoreak galdera bat egin arte edo saiakera-mugara heldu arte. Modu librea, konfigurazio-fitxategiak eta shell-komandoak kanpoan geratzen dira. Ikaslearen baimena behar da beti. Saio berrietan soilik; bezero zaharrak eguneratu behar dira.",
+          compactionLabel: "Trinkotu elkarrizketa ereduaren testuinguruaren ehuneko honetara iristean",
+          compactionHelp:
+            "Saio batek ereduaren testuinguru-leihoaren ehuneko hau betetzen duenean, Mareak zatirik zaharrena laburtzen du eta ikaslea eten gabe jarraitzen du. Lehenetsia: % 60. Saio berrietan soilik.",
+          materialsUsage: (tokens: string, limit: string, window: string) =>
+            `Ikasgela honen argibideek eta trebetasunek ${tokens} token inguru hartzen dituzte; abisua ${limit} tokenetik aurrera agertzen da (ereduaren ${window} tokeneko testuinguruaren % 25).`,
+          materialsWarning:
+            "Abisua: materialek ereduaren testuinguruaren % 25 gainditzen dute. Saioek funtzionatuko dute, baina elkarrizketarako toki gutxiago geratuko da eta lehenago trinkotuko da. Murriztu argibideak edo esleitutako trebetasunak.",
           instructionsNote:
             "Editatu modu bakoitzeko argibide osoak; ezin da eremurik hutsik utzi. Lehenetsiak leheneratzeak zirriborro hau baino ez du aldatzen; gorde saio berrietan aplikatzeko. Tresnen baimenak eta segurtasun-arauak bereiz mantentzen dira.",
           restoreTutoring: "Leheneratu modu gidatuaren lehenetsiak",
@@ -185,6 +199,13 @@ export function teachingMessages(locale: Locale) {
           },
           socraticHelp:
             "En cada turno del alumno, frena la escritura o edición de código del ejercicio hasta que el tutor haga una pregunta o alcance el límite de intentos. No afecta al modo libre, los archivos de configuración ni los comandos de terminal. El alumno sigue teniendo que autorizar los cambios. Solo se aplica a sesiones nuevas; los clientes antiguos deberán actualizarse.",
+          compactionLabel: "Compactar la conversación al llegar a este porcentaje del contexto del modelo",
+          compactionHelp:
+            "Cuando una sesión ocupa este porcentaje de la ventana de contexto del modelo, Marea resume la parte más antigua y continúa sin cortar al alumno. Por defecto, el 60 %. Solo se aplica a sesiones nuevas.",
+          materialsUsage: (tokens: string, limit: string, window: string) =>
+            `Las instrucciones y las habilidades de esta clase ocupan unos ${tokens} tokens; el aviso aparece a partir de ${limit} (el 25 % de los ${window} tokens de contexto del modelo).`,
+          materialsWarning:
+            "Aviso: los materiales superan el 25 % del contexto del modelo. Las sesiones funcionarán, pero quedará menos espacio para la conversación y se compactará antes. Valora reducir las instrucciones o las habilidades asignadas.",
           instructionsNote:
             "Edita las instrucciones completas de cada modo; ninguno de los dos campos puede quedar vacío. Restaurar los valores predeterminados solo cambia este borrador; guarda para aplicarlo a sesiones nuevas. Los permisos de herramientas y las reglas de seguridad se mantienen por separado.",
           restoreTutoring: "Restaurar instrucciones del modo guiado",

@@ -1,5 +1,6 @@
 import { browserRandomUUID } from "../../browser-random-uuid.js";
 import {
+  CONTEXT_BUDGET_HEADER,
   SOCRATIC_GATE_HEADER,
   CURRENT_PROTOCOL_VERSION,
   MAX_TEACHING_CONFIGURATION_BYTES,
@@ -48,6 +49,7 @@ export function createTeachingClient(
           Accept: "application/json",
           "Content-Type": "application/json",
           [SOCRATIC_GATE_HEADER]: "1",
+          [CONTEXT_BUDGET_HEADER]: "1",
         },
         body: JSON.stringify(body),
       });

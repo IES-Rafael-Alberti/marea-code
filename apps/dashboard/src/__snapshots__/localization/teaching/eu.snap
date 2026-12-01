@@ -9,6 +9,8 @@
   "classesError": "Ezin izan dira ikasgelak kargatu.",
   "classesHeading": "Ikasgelak",
   "classesLoading": "Ikasgelak kargatzen…",
+  "compactionHelp": "Saio batek ereduaren testuinguru-leihoaren ehuneko hau betetzen duenean, Mareak zatirik zaharrena laburtzen du eta ikaslea eten gabe jarraitzen du. Lehenetsia: % 60. Saio berrietan soilik.",
+  "compactionLabel": "Trinkotu elkarrizketa ereduaren testuinguruaren ehuneko honetara iristean",
   "currentValues": "Gordetako balioak (irakurtzeko soilik)",
   "customizeInstructions": "Pertsonalizatu argibideak",
   "description": "Deskribapena",
@@ -26,6 +28,8 @@
     "savedVersion": "Gordetako bertsioa v1",
     "switchPrompt": "Beste ikasgela hau hautatu nahi duzu: Physics? Gorde gabeko zirriborro-aldaketak galduko dira.",
   },
+  "materialsUsage": [Function],
+  "materialsWarning": "Abisua: materialek ereduaren testuinguruaren % 25 gainditzen dute. Saioek funtzionatuko dute, baina elkarrizketarako toki gutxiago geratuko da eta lehenago trinkotuko da. Murriztu argibideak edo esleitutako trebetasunak.",
   "modeLabel": "Agente-modua",
   "modes": {
     "free": "Modu librea",
