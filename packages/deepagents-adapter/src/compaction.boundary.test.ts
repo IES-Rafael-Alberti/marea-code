@@ -10,8 +10,8 @@ import {
   unusedTool,
 } from "./adapter.fixture.js";
 import { createInMemoryCheckpointForTest } from "./checkpoint.boundary.js";
+import { COMPACTION_KEEP_MESSAGES } from "./compaction-budget.boundary.js";
 import {
-  COMPACTION_KEEP_MESSAGES,
   COMPACTION_TRIGGER_MESSAGES,
   SUMMARY_TRANSCRIPT_CHARACTERS,
 } from "./compaction.boundary.js";

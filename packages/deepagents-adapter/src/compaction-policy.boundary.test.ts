@@ -1,10 +1,16 @@
-import { AIMessage, type BaseMessage, HumanMessage, ToolMessage } from "@langchain/core/messages";
+import {
+  AIMessage,
+  type BaseMessage,
+  HumanMessage,
+  SystemMessage,
+  ToolMessage,
+} from "@langchain/core/messages";
 import { Command } from "@langchain/langgraph";
 import { describe, expect, it, vi } from "vitest";
 import * as z from "zod";
 
+import { COMPACTION_KEEP_MESSAGES } from "./compaction-budget.boundary.js";
 import {
-  COMPACTION_KEEP_MESSAGES,
   COMPACTION_TRIGGER_MESSAGES,
   SUMMARY_CHARACTERS,
   SUMMARY_TRANSCRIPT_CHARACTERS,
@@ -67,6 +73,7 @@ async function compact(
   if (wrap === undefined) throw new Error("Compaction must wrap model calls.");
   const request = {
     messages,
+    systemMessage: new SystemMessage("Teach."),
     model: { invoke },
     state: { messages, mareaCompaction: previous },
   };

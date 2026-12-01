@@ -61,6 +61,8 @@ export interface AgentRuntimeOptions {
   readonly readOnly?: boolean;
   readonly questions?: boolean;
   readonly socratic?: { readonly mode: SocraticMode; readonly tools: readonly string[] };
+  /** The teacher's share of the model context window that triggers compaction; 60 if absent. */
+  readonly compactionPercent?: number | undefined;
 }
 
 export interface MessageTurn {

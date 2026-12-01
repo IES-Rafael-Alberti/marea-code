@@ -9,17 +9,20 @@ import { Command } from "@langchain/langgraph";
 import { createMiddleware } from "langchain";
 import * as z from "zod";
 
+import {
+  compactionBudget,
+  isContextExceeded,
+  type CompactionOptions,
+} from "./compaction-budget.boundary.js";
 import { ModelStreamError } from "./contracts.js";
 
 /**
  * The model gateway accepts at most 256 messages per request, the system prompt included.
- * Compaction starts well before that wall so one model step (an assistant message plus at
- * most 64 tool results) can never push a request over it.
+ * Compaction also starts there, well before that wall, so one model step (an assistant message
+ * plus at most 64 tool results) can never push a request over it. Size triggers it earlier.
  */
 export const COMPACTION_TRIGGER_MESSAGES = 160;
-/** Recent messages kept verbatim after compaction; the rest becomes one summary. */
-export const COMPACTION_KEEP_MESSAGES = 40;
-/** The summary request carries the transcript as one gateway message (65,536 characters). */
+/** The summary request carries the transcript as one message, within every server's limit. */
 export const SUMMARY_TRANSCRIPT_CHARACTERS = 60_000;
 /** A summary longer than this is clipped, with a notice, before it enters the prompt. */
 export const SUMMARY_CHARACTERS = 16_000;
@@ -40,18 +43,33 @@ type Compaction = z.infer<typeof CompactionSchema>;
  * Replaces DeepAgents' token-based summarization (same middleware name, same stack slot).
  * The durable message history is never rewritten: the summary and its cutoff live in a
  * separate state channel, so recovery and approvals keep reading the full transcript.
+ *
+ * A session compacts when it reaches the teacher's share of the model context window, the
+ * message trigger or the transport bound. When the server still refuses the context, it
+ * compacts and retries once, so no session stays blocked by its own length.
  */
-export function createCompactionMiddleware() {
+export function createCompactionMiddleware(options: CompactionOptions = {}) {
   return createMiddleware({
     name: "SummarizationMiddleware",
     stateSchema: z.object({ mareaCompaction: CompactionSchema.optional() }),
     wrapModelCall: async (request, handler) => {
       const previous = request.state.mareaCompaction;
       const effective = effectiveMessages(request.messages, previous);
-      if (effective.messages.length < COMPACTION_TRIGGER_MESSAGES) {
+      const budget = compactionBudget(options, request.systemMessage.text, effective.messages);
+      let refused: Error | null = null;
+      if (!budget.exceeded && effective.messages.length < COMPACTION_TRIGGER_MESSAGES) {
+        try {
+          return await handler({ ...request, messages: effective.messages });
+        } catch (error) {
+          if (!isContextExceeded(error)) throw error;
+          refused = error;
+        }
+      }
+      const start = budget.keep(effective.messages, refused !== null);
+      if (start === 0) {
+        if (refused !== null) throw refused;
         return handler({ ...request, messages: effective.messages });
       }
-      const start = keptStart(effective.messages);
       const response = await request.model.invoke(
         [
           new SystemMessage(SUMMARY_INSTRUCTIONS),
@@ -90,13 +108,6 @@ function effectiveMessages(
     messages: [summaryMessage(previous.summary), ...messages.slice(previous.cutoffIndex)],
     offset: previous.cutoffIndex - 1,
   };
-}
-
-/** Never start the kept tail inside a tool batch: an AI tool call keeps all its results. */
-function keptStart(messages: readonly BaseMessage[]): number {
-  let start = messages.length - COMPACTION_KEEP_MESSAGES;
-  while (ToolMessage.isInstance(messages[start])) start -= 1;
-  return start;
 }
 
 function summaryMessage(summary: string): HumanMessage {

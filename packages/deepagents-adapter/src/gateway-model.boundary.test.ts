@@ -470,18 +470,9 @@ describe("Marea gateway model boundary", () => {
   });
 });
 
-it("reports oversized complete prompts before any gateway request, without truncating", async () => {
+it("sends complete prompts of any size without truncating them", async () => {
   const gateway = new ScriptedGateway(textResponse("ok"));
   const model = new MareaGatewayChatModel({ gateway, nextRequestId: requestIds() });
-  await expect(
-    model.invoke([new SystemMessage("x".repeat(65_537)), new HumanMessage("hello")]),
-  ).rejects.toMatchObject({
-    streamCode: "context-exceeded",
-    streamRetryable: false,
-    streamMessage:
-      "The full prompt exceeds the supported message size. Ask your teacher to reduce the materials and start a new session. Nothing was truncated.",
-  });
-  expect(gateway.requests).toHaveLength(0);
-  await model.invoke([new SystemMessage("x".repeat(65_536))]);
-  expect(gateway.requests[0]?.messages[0]?.content).toHaveLength(65_536);
+  await model.invoke([new SystemMessage("x".repeat(200_000)), new HumanMessage("hello")]);
+  expect(gateway.requests[0]?.messages[0]?.content).toHaveLength(200_000);
 });
