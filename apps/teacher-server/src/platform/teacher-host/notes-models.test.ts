@@ -6,7 +6,7 @@ import type { ServerSettings } from "../../server-settings/contracts.js";
 import type { RunSnapshotCapture } from "../../sessions/contracts.js";
 import type { TeachingConfigurationRepository } from "../../teaching/configuration/contracts.js";
 import { StoredTeachingConfigurationSchema } from "../../teaching/configuration/configuration-schema.js";
-import { notesModels, sessionSnapshots } from "./notes-models.js";
+import { classContextWindow, notesModels, sessionSnapshots } from "./notes-models.js";
 
 const found = inferenceProviderCatalog[0];
 if (found === undefined) throw new Error("missing provider fixture");
@@ -145,4 +145,17 @@ it("answers undefined for every unknown part instead of failing", async () => {
   });
   await expect(empty.contextWindow(provider.manifest.id, "m", signal)).resolves.toBeUndefined();
   expect(empty.classRoute("t1", "class:one")).toBe(configuration.providerRoute);
+});
+
+it("finds the window of the model a class's new sessions use, undefined without a route", async () => {
+  const f = fixture({ route: common });
+  const lookup = classContextWindow(notesModels(f.configurations, f.settings));
+  const signal = new AbortController().signal;
+  expect(await lookup("teacher", "class:one", signal)).toBe(131_072);
+  expect(f.listModels).toHaveBeenCalledWith(expect.anything(), signal);
+  const none = classContextWindow({
+    classRoute: () => undefined,
+    contextWindow: () => Promise.reject(new Error("unused")),
+  });
+  expect(await none("teacher", "class:one", signal)).toBeUndefined();
 });

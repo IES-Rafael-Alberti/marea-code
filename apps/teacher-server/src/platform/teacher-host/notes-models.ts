@@ -6,6 +6,7 @@ import type { ServerSettingsStore } from "../../server-settings/contracts.js";
 import { usesCommonRoute } from "../../server-settings/operator.js";
 import type { RunSnapshotCapture } from "../../sessions/contracts.js";
 import type { TeachingConfigurationRepository } from "../../teaching/configuration/contracts.js";
+import type { ClassContextWindow } from "../../teaching/configuration/materials-estimate.js";
 
 interface ServerSettingsDependency {
   readonly store: ServerSettingsStore;
@@ -69,5 +70,15 @@ export function notesModels(
       );
       return models.find((item) => item.id === model)?.contextWindowTokens;
     },
+  };
+}
+
+/** The context window of the model a class's new sessions would use; undefined when unknown. */
+export function classContextWindow(models: NotesModels): ClassContextWindow {
+  return async (teacherId, classId, signal) => {
+    const route = models.classRoute(teacherId, classId);
+    return route === undefined
+      ? undefined
+      : models.contextWindow(route.providerId, route.model, signal);
   };
 }

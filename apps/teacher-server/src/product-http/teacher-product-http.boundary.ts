@@ -34,7 +34,10 @@ import {
   SessionHistoryQuerySchema,
   SoftwareVersionSchema,
   TURN_DIAGNOSTICS_CAPABILITY,
+  CONTEXT_BUDGET_HEADER,
   CONTEXT_WINDOW_CAPABILITY,
+  LARGE_MESSAGES_CAPABILITY,
+  MAX_MODEL_GATEWAY_REQUEST_BYTES,
   type RequestId,
 } from "@marea/protocol";
 import { parseBearerCredential, RequestPolicy } from "@marea/transport-server";
@@ -52,7 +55,7 @@ import { registerDashboardSessionRoutes } from "./dashboard-session-http.boundar
 import { registerExternalIdentityRoutes } from "./external-identity-http.boundary.js";
 import { registerClassroomRoutes } from "./classroom-http.boundary.js";
 import { unhandledErrorLog, writeUnhandledError } from "./unhandled-error-log.boundary.js";
-const MODEL_REQUEST_LIMIT = 2 * 1_024 * 1_024;
+const MODEL_REQUEST_LIMIT = MAX_MODEL_GATEWAY_REQUEST_BYTES;
 const DEFAULT_COOKIE_NAME = "marea_teacher_session";
 const DASHBOARD_QUERY_KEYS = new Set(["cursor", "kind", "limit", "protocolVersion", "requestId"]);
 const CAPABILITIES = [
@@ -70,6 +73,7 @@ const CAPABILITIES = [
   "marea.runs.history",
   "marea.teacher.notices",
   CONTEXT_WINDOW_CAPABILITY,
+  LARGE_MESSAGES_CAPABILITY,
 ] as const;
 function policyMiddleware(
   policy: RequestPolicy,
@@ -380,6 +384,7 @@ export function createTeacherProductHttp(
           session.identity,
           parsed.value,
           context.req.header(SOCRATIC_GATE_HEADER) === "1",
+          context.req.header(CONTEXT_BUDGET_HEADER) === "1",
         ),
         201,
       );

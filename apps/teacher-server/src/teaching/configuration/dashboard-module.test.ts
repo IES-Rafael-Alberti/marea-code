@@ -31,6 +31,7 @@ import {
 } from "./dashboard-module.fixture.js";
 import { createTeachingConfigurationModule } from "./dashboard-module.js";
 import type { SkillBundle, SkillSource } from "../skills/index.js";
+import { estimateMaterials, type ClassContextWindow } from "./materials-estimate.js";
 
 const clock = { now: () => "2026-09-08T08:00:00.000Z" };
 
@@ -98,6 +99,7 @@ function build(
     operator?: ReturnType<typeof operatorConfiguration>;
     source?: SkillSource;
     memberships?: boolean;
+    contextWindow?: ClassContextWindow;
   } = {},
 ): Harness {
   const didactic = syntheticSkill("didactic", "testing");
@@ -116,6 +118,7 @@ function build(
     operator: overrides.operator ?? operatorConfiguration({ "class:one": syntheticOperatorPolicy }),
     repository,
     skills: { forTeacherClass: skillsForTeacherClass },
+    ...(overrides.contextWindow === undefined ? {} : { contextWindow: overrides.contextWindow }),
   }).service;
   return { createId, didactic, evaluation, repository, service, skillsForTeacherClass, source };
 }
@@ -167,6 +170,7 @@ describe("teaching configuration module", () => {
         },
       },
       version: saved.configuration.version,
+      materials: { tokens: expect.any(Number) as number, contextWindowTokens: 256_000 },
     });
     expect(JSON.stringify(stored)).not.toContain("providerRoute");
     expect(JSON.stringify(stored)).not.toContain("teacherToolPolicy");
@@ -442,4 +446,39 @@ it("reads the saved writing gate and keeps it when a baseline editor saves other
     rawSaveRequest(defaultSettings(f), first.configuration.version),
   );
   expect(second.configuration.settings.socraticMode).toBe("normal");
+});
+
+it("reads the saved compaction percentage and keeps it when a baseline editor saves", async () => {
+  const f = build();
+  const first = await f.service.save(
+    teacher,
+    rawSaveRequest({ ...defaultSettings(f), compactionPercent: 70 }),
+  );
+  expect(first.configuration.settings.compactionPercent).toBe(70);
+  expect(
+    (await f.service.read(teacher, readQuery())).configuration?.settings.compactionPercent,
+  ).toBe(70);
+  const second = await f.service.save(
+    teacher,
+    rawSaveRequest(defaultSettings(f), first.configuration.version),
+  );
+  expect(second.configuration.settings.compactionPercent).toBe(70);
+});
+
+it("reports the saved materials against the class model window, assumed when unknown", async () => {
+  const lookup = vi.fn<ClassContextWindow>(() => Promise.resolve(64_000));
+  const f = build({ contextWindow: lookup });
+  const saved = await f.service.save(teacher, rawSaveRequest(defaultSettings(f)));
+  const stored = f.repository.configurationFor("class:one");
+  if (stored === null) throw new Error("The configuration must be saved.");
+  const expected = await estimateMaterials(stored, () => Promise.resolve(64_000));
+  expect(expected.tokens).toBeGreaterThan(0);
+  expect(saved.configuration.materials).toEqual(expected);
+  expect((await f.service.read(teacher, readQuery())).configuration?.materials).toEqual(expected);
+  expect(lookup).toHaveBeenCalledWith("t1", "class:one", expect.any(AbortSignal));
+  const unknown = build();
+  await unknown.service.save(teacher, rawSaveRequest(defaultSettings(unknown)));
+  expect(
+    (await unknown.service.read(teacher, readQuery())).configuration?.materials,
+  ).toMatchObject({ contextWindowTokens: 256_000 });
 });

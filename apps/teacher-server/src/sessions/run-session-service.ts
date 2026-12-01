@@ -116,6 +116,7 @@ export class RunSessionService {
     identity: AuthenticatedIdentity,
     request: OpenRunRequest,
     socraticSupport = false,
+    contextBudgetSupport = false,
   ): OpenRunResponse {
     requireStudent(identity);
     const issuedAt = this.#dependencies.clock.now();
@@ -154,6 +155,8 @@ export class RunSessionService {
     }
     const snapshot = { ...stored.snapshot };
     if (!socraticSupport) Reflect.deleteProperty(snapshot, "socraticMode");
+    // Older clients keep compacting by message count; the field would fail their strict parse.
+    if (!contextBudgetSupport) Reflect.deleteProperty(snapshot, "compactionPercent");
     return OpenRunResponseSchema.parse({
       lease: {
         expiresAt: leaseExpiry(issuedAt),

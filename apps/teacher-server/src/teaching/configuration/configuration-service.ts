@@ -1,5 +1,6 @@
 import {
   AgentModeSchema,
+  CompactionPercentSchema,
   SocraticModeSchema,
   ModelAliasSchema,
   RevisionIdSchema,
@@ -25,6 +26,7 @@ export const SaveClassTeachingSchema = z
     expectedVersion: RevisionIdSchema.nullable(),
     agentMode: AgentModeSchema,
     socraticMode: SocraticModeSchema.optional(),
+    compactionPercent: CompactionPercentSchema.optional(),
     classInstructions: ClassInstructionsSchema,
     selection: TeachingSelectionSchema,
     teacherToolPolicy: TeacherToolPolicySchema,
@@ -74,13 +76,17 @@ export class TeachingConfigurationService {
       this.#dependencies.routes.forClass(request.classId),
     );
     const source = this.#dependencies.skills.forTeacherClass(identity.userId, request.classId);
-    // Older dashboard/offline clients omit this optional feature; keep the saved policy.
-    const mode =
-      request.socraticMode ??
-      this.#dependencies.repository.loadForTeacher(identity.userId, request.classId)?.publicTemplate
-        .socraticMode;
+    // Older dashboard/offline clients omit these optional features; keep the saved policy.
+    const saved = this.#dependencies.repository.loadForTeacher(
+      identity.userId,
+      request.classId,
+    )?.publicTemplate;
     const configuration = await materializeConfiguration(
-      { ...request, socraticMode: mode },
+      {
+        ...request,
+        socraticMode: request.socraticMode ?? saved?.socraticMode,
+        compactionPercent: request.compactionPercent ?? saved?.compactionPercent,
+      },
       route,
       source,
       revision,

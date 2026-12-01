@@ -28,6 +28,9 @@ export async function materializeConfiguration(
     publicTemplate: {
       agentMode: request.agentMode,
       ...(request.socraticMode === undefined ? {} : { socraticMode: request.socraticMode }),
+      ...(request.compactionPercent === undefined
+        ? {}
+        : { compactionPercent: request.compactionPercent }),
       modelAlias: route.modelAlias,
       prompt: composed.prompt,
       didacticSkills: captured.didactic.map(({ id, digest }) => ({ id, digest })),

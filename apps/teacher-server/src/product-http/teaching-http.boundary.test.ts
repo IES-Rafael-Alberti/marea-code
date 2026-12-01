@@ -418,3 +418,62 @@ it("negotiates the writing-gate extension and preserves strict baseline teaching
   expect(denied.status).toBe(400);
   expect(save).toHaveBeenCalledTimes(2);
 });
+
+it("negotiates the context budget fields and preserves strict baseline teaching responses", async () => {
+  const query = readQuery();
+  const configuration = {
+    version: "revision:context",
+    settings: { ...settings(), compactionPercent: 45 },
+    materials: { tokens: 70_000, contextWindowTokens: 256_000 },
+  };
+  const save = vi.fn(() =>
+    Promise.resolve(
+      SaveTeachingConfigurationResponseSchema.parse({
+        ...query,
+        kind: "teaching-configuration-saved",
+        configuration,
+      }),
+    ),
+  );
+  const app = createApplication({
+    ...createServices(new RecordingProvider()),
+    teachingConfiguration: {
+      ...recordedService(),
+      save,
+      read: () =>
+        Promise.resolve({
+          ...query,
+          kind: "teaching-configuration-response",
+          configuration,
+          operatorReady: true,
+        }),
+    },
+  });
+  for (const extended of [false, true]) {
+    const headers = {
+      ...origin,
+      ...teacherCookie,
+      ...(extended ? { "x-marea-context-budget": "1" } : {}),
+    };
+    const read = await app.fetch(teachingRequest("read", query, headers));
+    const body = TeachingConfigurationResponseSchema.parse(await read.json());
+    expect(body.configuration?.settings.compactionPercent).toBe(extended ? 45 : undefined);
+    expect(body.configuration?.materials).toEqual(extended ? configuration.materials : undefined);
+    const saved = await app.fetch(
+      teachingRequest("save", saveRequest(extended ? { compactionPercent: 45 } : {}), headers),
+    );
+    expect(saved.status).toBe(200);
+    expect(JSON.stringify(await saved.json()).includes('"materials"')).toBe(extended);
+  }
+  const denied = await app.fetch(teachingRequest("save", saveRequest({ compactionPercent: 45 })));
+  expect(denied.status).toBe(400);
+  const socraticOnly = await app.fetch(
+    teachingRequest("save", saveRequest({ compactionPercent: 45 }), {
+      ...origin,
+      ...teacherCookie,
+      "x-marea-socratic-gate": "1",
+    }),
+  );
+  expect(socraticOnly.status).toBe(400);
+  expect(save).toHaveBeenCalledTimes(2);
+});

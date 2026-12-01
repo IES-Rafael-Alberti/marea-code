@@ -22,6 +22,8 @@ import type {
   TeachingOperatorConfiguration,
 } from "./dashboard-contracts.js";
 import { TeachingConfigurationError } from "./dashboard-errors.js";
+import type { StoredTeachingConfiguration } from "./configuration-schema.js";
+import { estimateMaterials, type ClassContextWindow } from "./materials-estimate.js";
 import type { TeachingConfigurationRepository } from "./contracts.js";
 import type { SkillId, SkillSource } from "../skills/index.js";
 import { SkillSnapshotError } from "../skills/index.js";
@@ -57,6 +59,8 @@ export interface TeachingConfigurationModuleOptions {
   readonly operator: TeachingOperatorConfiguration;
   readonly repository: TeachingConfigurationRepository;
   readonly skills: TeachingSkillDirectory;
+  /** Unknown windows, absent or failing, are assumed to be the default one. */
+  readonly contextWindow?: ClassContextWindow;
 }
 
 class TeachingConfigurationModuleService implements ProductTeachingConfigurationService {
@@ -97,12 +101,7 @@ class TeachingConfigurationModuleService implements ProductTeachingConfiguration
     return TeachingConfigurationResponseSchema.parse({
       classId: query.classId,
       configuration:
-        stored === null
-          ? null
-          : {
-              settings: settingsFrom(stored),
-              version: stored.content.configurationVersion,
-            },
+        stored === null ? null : await this.configuration(identity, query.classId, stored),
       kind: "teaching-configuration-response",
       operatorReady: validOperatorPolicy(this.#options.operator, query.classId) !== null,
       protocolVersion: query.protocolVersion,
@@ -174,6 +173,7 @@ class TeachingConfigurationModuleService implements ProductTeachingConfiguration
       const stored = await service.save(identity, {
         agentMode: parsed.settings.agentMode,
         socraticMode: parsed.settings.socraticMode,
+        compactionPercent: parsed.settings.compactionPercent,
         automaticEvaluation: parsed.settings.automaticEvaluation,
         classId: parsed.classId,
         classInstructions: parsed.settings.classInstructions,
@@ -183,10 +183,7 @@ class TeachingConfigurationModuleService implements ProductTeachingConfiguration
       });
       return SaveTeachingConfigurationResponseSchema.parse({
         classId: parsed.classId,
-        configuration: {
-          settings: settingsFrom(stored),
-          version: stored.content.configurationVersion,
-        },
+        configuration: await this.configuration(identity, parsed.classId, stored),
         kind: "teaching-configuration-saved",
         protocolVersion: parsed.protocolVersion,
         requestId: parsed.requestId,
@@ -202,22 +199,29 @@ class TeachingConfigurationModuleService implements ProductTeachingConfiguration
       throw error;
     }
   }
+
+  private async configuration(
+    identity: AuthenticatedIdentity,
+    classId: string,
+    stored: StoredTeachingConfiguration,
+  ) {
+    const lookup = this.#options.contextWindow;
+    return {
+      settings: settingsFrom(stored),
+      version: stored.content.configurationVersion,
+      materials: await estimateMaterials(stored, async () =>
+        lookup?.(identity.userId, classId, new AbortController().signal),
+      ),
+    };
+  }
 }
 
-function settingsFrom(stored: {
-  classInstructions: TeachingSettings["classInstructions"];
-  content: { automaticEvaluation: boolean };
-  publicTemplate: {
-    agentMode: TeachingSettings["agentMode"];
-    socraticMode?: TeachingSettings["socraticMode"];
-  };
-  selection: TeachingSettings["selection"];
-}): TeachingSettings {
+function settingsFrom(stored: StoredTeachingConfiguration): TeachingSettings {
+  const { socraticMode, compactionPercent } = stored.publicTemplate;
   return {
     agentMode: stored.publicTemplate.agentMode,
-    ...(stored.publicTemplate.socraticMode === undefined
-      ? {}
-      : { socraticMode: stored.publicTemplate.socraticMode }),
+    ...(socraticMode === undefined ? {} : { socraticMode }),
+    ...(compactionPercent === undefined ? {} : { compactionPercent }),
     automaticEvaluation: stored.content.automaticEvaluation,
     classInstructions: stored.classInstructions,
     selection: stored.selection,

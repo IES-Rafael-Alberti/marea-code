@@ -11,7 +11,7 @@ import { SessionExportService } from "../../session-export/service.boundary.js";
 import { SqliteSessionExportRepository } from "../persistence/sqlite-session-export.js";
 import { composeObservability, observabilityEndpoint } from "./observability-composition.js";
 import { serverSettingsOperator } from "../../server-settings/operator.js";
-import { notesModels, sessionSnapshots } from "./notes-models.js";
+import { classContextWindow, notesModels, sessionSnapshots } from "./notes-models.js";
 import type { ServerSettingsStore } from "../../server-settings/contracts.js";
 import type { InferenceProviderCatalogEntry } from "@marea/plugin-api";
 import { EducationalInsightsService } from "../../educational-insights/service.js";
@@ -335,6 +335,7 @@ export async function composeTeacherServices(
       operator,
       repository: configurations,
       skills: { forTeacherClass: sourceForTeacherClass },
+      contextWindow: classContextWindow(notesModels(configurations, dependencies.serverSettings)),
     }).service,
     skillAuthoring: createProductSkillAuthoringService({
       membership: configurations,
