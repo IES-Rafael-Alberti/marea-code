@@ -478,7 +478,7 @@ it("reports the saved materials against the class model window, assumed when unk
   expect(lookup).toHaveBeenCalledWith("t1", "class:one", expect.any(AbortSignal));
   const unknown = build();
   await unknown.service.save(teacher, rawSaveRequest(defaultSettings(unknown)));
-  expect(
-    (await unknown.service.read(teacher, readQuery())).configuration?.materials,
-  ).toMatchObject({ contextWindowTokens: 256_000 });
+  expect((await unknown.service.read(teacher, readQuery())).configuration?.materials).toMatchObject(
+    { contextWindowTokens: 256_000 },
+  );
 });

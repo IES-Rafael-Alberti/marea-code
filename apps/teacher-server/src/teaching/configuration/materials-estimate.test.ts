@@ -12,7 +12,9 @@ it("adds the composed prompt and each assigned SKILL.md as the student client se
   expect(await estimateMaterials(stored, window)).toEqual({
     tokens:
       estimateTokens(stored.publicTemplate.prompt.content) +
-      estimateTokens(JSON.stringify({ skillId: skill.id, digest: skill.digest, content: markdown })),
+      estimateTokens(
+        JSON.stringify({ skillId: skill.id, digest: skill.digest, content: markdown }),
+      ),
     contextWindowTokens: 128_000,
   });
   expect(window).toHaveBeenCalledOnce();

@@ -190,11 +190,7 @@ function TeachingClassConfiguration({
           {blocked ? m.saveBlocked : m.save}
         </button>
       </div>
-      <MaterialsNotice
-        materials={state.configuration?.materials}
-        locale={locale}
-        messages={m}
-      />
+      <MaterialsNotice materials={state.configuration?.materials} locale={locale} messages={m} />
       {state.draft === null ? (
         <p role="status">{m.noDraft}</p>
       ) : (

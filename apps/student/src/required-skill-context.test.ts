@@ -221,7 +221,9 @@ it("uses class materials of any size in full: the model context bounds them, not
   await context.prepare(runId, value, signal(), () => Promise.resolve(material));
   expect(context.content(runId, value)).toBe(material);
   const project = "y".repeat(70_000);
-  expect(context.prompt(runId, value, project)).toBe(`${material}\n\n${instructions}\n\n${project}`);
+  expect(context.prompt(runId, value, project)).toBe(
+    `${material}\n\n${instructions}\n\n${project}`,
+  );
   const free = { ...value, agentMode: "free" as const, didacticSkills: [] };
   expect(context.prompt(runId, free)).toBe(instructions);
 });

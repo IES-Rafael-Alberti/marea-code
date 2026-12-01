@@ -71,7 +71,10 @@ export function compactionBudget(
 
 /** Index of the student's latest message; the whole list counts as one turn without one. */
 function latestQuestion(messages: readonly BaseMessage[]): number {
-  return Math.max(0, messages.findLastIndex((message) => HumanMessage.isInstance(message)));
+  return Math.max(
+    0,
+    messages.findLastIndex((message) => HumanMessage.isInstance(message)),
+  );
 }
 
 function messageTokens(message: BaseMessage): number {

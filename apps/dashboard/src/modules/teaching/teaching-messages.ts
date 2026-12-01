@@ -113,7 +113,8 @@ export function teachingMessages(locale: Locale) {
           },
           socraticHelp:
             "Ikaslearen txanda bakoitzean, ariketako kodearen idazketa eta edizioa eteten ditu tutoreak galdera bat egin arte edo saiakera-mugara heldu arte. Modu librea, konfigurazio-fitxategiak eta shell-komandoak kanpoan geratzen dira. Ikaslearen baimena behar da beti. Saio berrietan soilik; bezero zaharrak eguneratu behar dira.",
-          compactionLabel: "Trinkotu elkarrizketa ereduaren testuinguruaren ehuneko honetara iristean",
+          compactionLabel:
+            "Trinkotu elkarrizketa ereduaren testuinguruaren ehuneko honetara iristean",
           compactionHelp:
             "Saio batek ereduaren testuinguru-leihoaren ehuneko hau betetzen duenean, Mareak zatirik zaharrena laburtzen du eta ikaslea eten gabe jarraitzen du. Lehenetsia: % 60. Saio berrietan soilik.",
           materialsUsage: (tokens: string, limit: string, window: string) =>
@@ -199,7 +200,8 @@ export function teachingMessages(locale: Locale) {
           },
           socraticHelp:
             "En cada turno del alumno, frena la escritura o edición de código del ejercicio hasta que el tutor haga una pregunta o alcance el límite de intentos. No afecta al modo libre, los archivos de configuración ni los comandos de terminal. El alumno sigue teniendo que autorizar los cambios. Solo se aplica a sesiones nuevas; los clientes antiguos deberán actualizarse.",
-          compactionLabel: "Compactar la conversación al llegar a este porcentaje del contexto del modelo",
+          compactionLabel:
+            "Compactar la conversación al llegar a este porcentaje del contexto del modelo",
           compactionHelp:
             "Cuando una sesión ocupa este porcentaje de la ventana de contexto del modelo, Marea resume la parte más antigua y continúa sin cortar al alumno. Por defecto, el 60 %. Solo se aplica a sesiones nuevas.",
           materialsUsage: (tokens: string, limit: string, window: string) =>

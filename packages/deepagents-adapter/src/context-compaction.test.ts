@@ -18,7 +18,9 @@ import { createAgentRuntime, createMareaGatewayModel } from "./upstream.boundary
 
 /** The OpenRouter admission rule: shared estimate, framing and the default output reserve. */
 function admitted(request: ModelGatewayRequest, window: number): boolean {
-  const input = estimateTokens(JSON.stringify({ messages: request.messages, tools: request.tools }));
+  const input = estimateTokens(
+    JSON.stringify({ messages: request.messages, tools: request.tools }),
+  );
   return input + 4096 + 8192 <= window;
 }
 

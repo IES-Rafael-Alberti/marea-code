@@ -23,7 +23,9 @@ const request = (content: string): ModelGatewayRequest =>
 
 function upstream() {
   const stream = vi.fn<MareaModelGateway["stream"]>(() => ({
-    [Symbol.asyncIterator]: () => ({ next: () => Promise.resolve({ done: true, value: undefined }) }),
+    [Symbol.asyncIterator]: () => ({
+      next: () => Promise.resolve({ done: true, value: undefined }),
+    }),
   }));
   return { stream };
 }
