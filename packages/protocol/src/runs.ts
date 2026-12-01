@@ -121,11 +121,29 @@ export const SOCRATIC_GATE_HEADER = "x-marea-socratic-gate";
 export const SocraticModeSchema = z.enum(["off", "normal", "strict"]);
 export type SocraticMode = z.infer<typeof SocraticModeSchema>;
 
+/**
+ * Explicit opt-in to the context budget fields (`compactionPercent` in teaching settings and run
+ * snapshots, `materials` in teaching configurations); older peers keep the strict shapes.
+ */
+export const CONTEXT_BUDGET_HEADER = "x-marea-context-budget";
+/** Default share of the model context window at which a session is compacted. */
+export const DEFAULT_COMPACTION_PERCENT = 60;
+export const MIN_COMPACTION_PERCENT = 20;
+export const MAX_COMPACTION_PERCENT = 90;
+/** The teacher-chosen share of the model context window at which a session is compacted. */
+export const CompactionPercentSchema = z
+  .number()
+  .int()
+  .min(MIN_COMPACTION_PERCENT)
+  .max(MAX_COMPACTION_PERCENT);
+
 export const StudentRunSnapshotSchema = z
   .object({
     id: SnapshotIdSchema,
     agentMode: AgentModeSchema,
     socraticMode: SocraticModeSchema.optional(),
+    /** Absent for older clients and configurations: the default applies. */
+    compactionPercent: CompactionPercentSchema.optional(),
     modelAlias: ModelAliasSchema,
     prompt: PromptSnapshotSchema,
     /** Absent in immutable legacy snapshots and in free mode. */
