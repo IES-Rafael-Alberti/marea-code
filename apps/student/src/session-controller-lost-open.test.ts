@@ -104,10 +104,13 @@ describe("an open whose answer was lost before the server closed the run", () =>
     expect(first.state.state.run).toMatchObject({ phase: "active", runId: "run:1" });
   });
 
-  it("keeps a pending exit while the server cannot be reached", async () => {
-    const { fixture } = await lostOpenOfClosedRun(new Error("offline"));
+  it.each([
+    ["the server cannot be reached", new Error("offline")],
+    ["the class needs configuration", new StudentHttpError(409, "run.unavailable", false, true)],
+  ])("keeps a pending exit while %s", async (_name, refusal) => {
+    const { fixture } = await lostOpenOfClosedRun(refusal);
 
-    await expect(fixture.controller.close("student-exit")).rejects.toThrow("offline");
+    await expect(fixture.controller.close("student-exit")).rejects.toBe(refusal);
 
     expect(fixture.state.state.run).toMatchObject({ phase: "closing", runId: null });
   });
