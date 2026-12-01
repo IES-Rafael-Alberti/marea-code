@@ -64,6 +64,8 @@ jobs:
           Copy-Item apps/dashboard/dist reports/windows-smoke/dashboard -Recurse
           # Server setup installs the shipped example skill from the release's skills folder.
           Copy-Item content/skills reports/windows-smoke/skills -Recurse
+          # Like the release build, the student reports the release it belongs to.
+          'export const INJECTED_RELEASE_VERSION: string | undefined = "0.1.0-preview.1";' | Set-Content apps/student/src/release-version.ts -Encoding utf8NoBOM
           $entries = @{
             'marea-admin' = 'apps/teacher-server/cli-entry.ts'
             'marea-teacher' = 'apps/teacher-server/teacher-host-entry.ts'
