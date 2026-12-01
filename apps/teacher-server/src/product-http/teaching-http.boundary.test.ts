@@ -364,13 +364,9 @@ describe("teaching HTTP boundary", () => {
   });
 });
 
-it("negotiates the writing-gate extension and preserves strict baseline teaching responses", async () => {
+/** An application whose teaching service reads and saves exactly `configuration`. */
+function negotiationApp(configuration: object) {
   const query = readQuery();
-  const configuration = {
-    version: "revision:gate",
-    settings: { ...settings(), socraticMode: "strict" as const },
-  };
-  const service = recordedService();
   const save = vi.fn(() =>
     Promise.resolve(
       SaveTeachingConfigurationResponseSchema.parse({
@@ -383,7 +379,7 @@ it("negotiates the writing-gate extension and preserves strict baseline teaching
   const app = createApplication({
     ...createServices(new RecordingProvider()),
     teachingConfiguration: {
-      ...service,
+      ...recordedService(),
       save,
       read: () =>
         Promise.resolve({
@@ -393,6 +389,14 @@ it("negotiates the writing-gate extension and preserves strict baseline teaching
           operatorReady: true,
         }),
     },
+  });
+  return { app, query, save };
+}
+
+it("negotiates the writing-gate extension and preserves strict baseline teaching responses", async () => {
+  const { app, query, save } = negotiationApp({
+    version: "revision:gate",
+    settings: { ...settings(), socraticMode: "strict" as const },
   });
   for (const extended of [false, true]) {
     const headers = {
@@ -420,34 +424,11 @@ it("negotiates the writing-gate extension and preserves strict baseline teaching
 });
 
 it("negotiates the context budget fields and preserves strict baseline teaching responses", async () => {
-  const query = readQuery();
-  const configuration = {
+  const materials = { tokens: 70_000, contextWindowTokens: 256_000 };
+  const { app, query, save } = negotiationApp({
     version: "revision:context",
     settings: { ...settings(), compactionPercent: 45 },
-    materials: { tokens: 70_000, contextWindowTokens: 256_000 },
-  };
-  const save = vi.fn(() =>
-    Promise.resolve(
-      SaveTeachingConfigurationResponseSchema.parse({
-        ...query,
-        kind: "teaching-configuration-saved",
-        configuration,
-      }),
-    ),
-  );
-  const app = createApplication({
-    ...createServices(new RecordingProvider()),
-    teachingConfiguration: {
-      ...recordedService(),
-      save,
-      read: () =>
-        Promise.resolve({
-          ...query,
-          kind: "teaching-configuration-response",
-          configuration,
-          operatorReady: true,
-        }),
-    },
+    materials,
   });
   for (const extended of [false, true]) {
     const headers = {
@@ -458,7 +439,7 @@ it("negotiates the context budget fields and preserves strict baseline teaching 
     const read = await app.fetch(teachingRequest("read", query, headers));
     const body = TeachingConfigurationResponseSchema.parse(await read.json());
     expect(body.configuration?.settings.compactionPercent).toBe(extended ? 45 : undefined);
-    expect(body.configuration?.materials).toEqual(extended ? configuration.materials : undefined);
+    expect(body.configuration?.materials).toEqual(extended ? materials : undefined);
     const saved = await app.fetch(
       teachingRequest("save", saveRequest(extended ? { compactionPercent: 45 } : {}), headers),
     );
