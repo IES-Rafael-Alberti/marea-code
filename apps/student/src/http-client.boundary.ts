@@ -1,6 +1,6 @@
 import { StudentHttpError, httpErrorFromResponse } from "./http-error.js";
 import { transportFailure } from "./http-transport-diagnostics.boundary.js";
-import { SOCRATIC_GATE_HEADER } from "@marea/protocol";
+import { CONTEXT_BUDGET_HEADER, SOCRATIC_GATE_HEADER } from "@marea/protocol";
 export { StudentHttpError } from "./http-error.js";
 import { boundedEventDelivery } from "./event-delivery.js";
 import {
@@ -178,6 +178,7 @@ function createRequest(
   const headers = new Headers({
     accept: "application/json",
     [SOCRATIC_GATE_HEADER]: "1",
+    [CONTEXT_BUDGET_HEADER]: "1",
     connection: "close",
     "content-type": "application/json",
   });

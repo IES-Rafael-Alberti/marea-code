@@ -87,12 +87,7 @@ describe("mandatory didactic context", () => {
     expect(load).not.toHaveBeenCalled();
   });
 
-  it("refuses oversized material without truncation and exposes a recoverable failure", async () => {
-    const context = new RequiredSkillContext();
-    await expect(
-      context.prepare(runId, captured(), signal(), () => Promise.resolve("x".repeat(48_000))),
-    ).rejects.toThrow("reduce");
-    expect(() => context.content(runId, captured())).toThrow();
+  it("exposes a failed load as a recoverable failure without private details", () => {
     expect(new RequiredSkillsError().name).toBe("RequiredSkillsError");
     const failure = classifyTurnFailure(new RequiredSkillsError());
     expect(failure).toMatchObject({ kind: "request-failed", retryable: true, recoverable: true });
@@ -181,7 +176,6 @@ it("checks the complete assembled prompt, including project context, without cha
   expect(context.prompt(runId, value, "project facts")).toBe(
     "material\n\nTeach clearly.\n\nproject facts",
   );
-  expect(() => context.prompt(runId, value, "x".repeat(60_000))).toThrow("reduce");
   expect(value.prompt.content).toBe("Teach clearly.");
 });
 
@@ -219,17 +213,17 @@ it("preserves cancellation when the loader rejects and never caches the failure"
   expect(() => context.content(runId, captured())).toThrow(RequiredSkillsError);
 });
 
-it("admits the exact material and assembled prompt ceilings without losing any content", async () => {
+it("uses class materials of any size in full: the model context bounds them, not a fixed cap", async () => {
   const context = new RequiredSkillContext();
-  const value = captured();
-  const material = "x".repeat(48_000 - value.prompt.content.length);
+  const instructions = "Explica paso a paso y sin dar la solución. ".repeat(1_500);
+  const value = { ...captured(), prompt: { ...captured().prompt, content: instructions } };
+  const material = "x".repeat(200_000);
   await context.prepare(runId, value, signal(), () => Promise.resolve(material));
   expect(context.content(runId, value)).toBe(material);
-  const project = "y".repeat(60_000 - material.length - value.prompt.content.length - 4);
-  expect(context.prompt(runId, value, project)).toBe(
-    `${material}\n\n${value.prompt.content}\n\n${project}`,
-  );
-  expect(() => context.prompt(runId, value, project + "y")).toThrow("reduce");
+  const project = "y".repeat(70_000);
+  expect(context.prompt(runId, value, project)).toBe(`${material}\n\n${instructions}\n\n${project}`);
+  const free = { ...value, agentMode: "free" as const, didacticSkills: [] };
+  expect(context.prompt(runId, free)).toBe(instructions);
 });
 
 it.each([false, true])("shows skill loading only in tutoring mode (free: %s)", async (free) => {
