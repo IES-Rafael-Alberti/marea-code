@@ -10,6 +10,7 @@ import {
   TeachingConfigurationResponseSchema,
   type TeachingSettings,
   type SaveTeachingConfigurationRequest,
+  type TeachingConfiguration,
 } from "@marea/protocol";
 import { describe, expect, it, vi } from "vitest";
 
@@ -365,7 +366,7 @@ describe("teaching HTTP boundary", () => {
 });
 
 /** An application whose teaching service reads and saves exactly `configuration`. */
-function negotiationApp(configuration: object) {
+function negotiationApp(configuration: TeachingConfiguration) {
   const query = readQuery();
   const save = vi.fn(() =>
     Promise.resolve(
