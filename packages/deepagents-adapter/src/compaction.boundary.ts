@@ -66,7 +66,7 @@ export function createCompactionMiddleware(options: CompactionOptions = {}) {
         }
       }
       const start = budget.keep(effective.messages, refused !== null);
-      if (start === 0) {
+      if (start <= effective.lead) {
         if (refused !== null) throw refused;
         return handler({ ...request, messages: effective.messages });
       }
@@ -95,6 +95,8 @@ interface EffectiveMessages {
   readonly messages: BaseMessage[];
   /** State index of `messages[1]` when a summary leads, of `messages[0]` otherwise. */
   readonly offset: number;
+  /** 1 when an earlier summary leads `messages`: a tail starting there summarizes nothing new. */
+  readonly lead: number;
 }
 
 function effectiveMessages(
@@ -102,11 +104,12 @@ function effectiveMessages(
   previous: Compaction | undefined,
 ): EffectiveMessages {
   if (previous === undefined || previous.cutoffIndex > messages.length) {
-    return { messages, offset: 0 };
+    return { messages, offset: 0, lead: 0 };
   }
   return {
     messages: [summaryMessage(previous.summary), ...messages.slice(previous.cutoffIndex)],
     offset: previous.cutoffIndex - 1,
+    lead: 1,
   };
 }
 

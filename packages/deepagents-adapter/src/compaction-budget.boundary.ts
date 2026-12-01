@@ -1,4 +1,4 @@
-import { AIMessage, type BaseMessage, ToolMessage } from "@langchain/core/messages";
+import { AIMessage, type BaseMessage, HumanMessage, ToolMessage } from "@langchain/core/messages";
 import {
   DEFAULT_CONTEXT_WINDOW_TOKENS,
   ESTIMATED_BYTES_PER_TOKEN,
@@ -24,8 +24,9 @@ export interface CompactionBudget {
   readonly exceeded: boolean;
   /**
    * Where the verbatim tail starts: recent messages within half the room the system prompt
-   * leaves below the threshold, or only the last one after the server refused the context.
-   * Never inside a tool batch. 0 means nothing older can be summarized.
+   * leaves below the threshold. A turn in progress of up to 40 messages stays verbatim with the
+   * student's question. After the server refused the context, only the last message is
+   * kept. Never inside a tool batch.
    */
   keep(messages: readonly BaseMessage[], refused: boolean): number;
 }
@@ -59,10 +60,18 @@ export function compactionBudget(
         if (kept > room && start < all.length) break;
         start -= 1;
       }
+      const question = latestQuestion(all);
+      if (!refused && all.length - question <= COMPACTION_KEEP_MESSAGES)
+        start = Math.min(start, question);
       while (start > 0 && ToolMessage.isInstance(all[start])) start -= 1;
       return start;
     },
   };
+}
+
+/** Index of the student's latest message; the whole list counts as one turn without one. */
+function latestQuestion(messages: readonly BaseMessage[]): number {
+  return Math.max(0, messages.findLastIndex((message) => HumanMessage.isInstance(message)));
 }
 
 function messageTokens(message: BaseMessage): number {

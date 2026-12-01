@@ -178,6 +178,15 @@ describe("compaction policy", () => {
     expect(sent[0]?.text).toMatch(/all$/u);
   });
 
+  it("compacts by size and keeps the student's question with the turn in progress", async () => {
+    // 10 results of 60,000 characters exceed 60% of the default 256,000-token window.
+    const messages = [...history(2), ...history(1, 10, "y".repeat(60_000))];
+    const { result, sent } = await compact(messages);
+    expect(update(result).cutoffIndex).toBe(8);
+    expect(sent).toHaveLength(1 + 13);
+    expect(sent[1]?.text).toBe("question 0");
+  });
+
   it("keeps a whole large tool batch with its assistant call", async () => {
     const messages = [...history(30), ...history(1, 60)];
     const { result, sent } = await compact(messages);
