@@ -14,6 +14,8 @@ const refusal = () =>
     }),
   });
 
+const summaries: ReturnType<typeof vi.fn>[] = [];
+
 /** Runs the middleware with a handler that answers each call in turn. */
 async function call(messages: BaseMessage[], answers: (() => Promise<AIMessage>)[]) {
   const sent: BaseMessage[][] = [];
@@ -24,6 +26,7 @@ async function call(messages: BaseMessage[], answers: (() => Promise<AIMessage>)
     return next();
   });
   const invoke = vi.fn(() => Promise.resolve("Synthetic summary."));
+  summaries.push(invoke);
   const wrap = createCompactionMiddleware().wrapModelCall;
   if (wrap === undefined) throw new Error("Compaction must wrap model calls.");
   const request = {
@@ -62,11 +65,6 @@ it("rethrows the refusal when nothing older can be summarized", async () => {
 
 it("rethrows any other failure without compacting", async () => {
   const failure = new Error("network down");
-  const { invoke } = await call(conversation(), [() => Promise.reject(failure)]).catch(
-    (error: unknown) => {
-      expect(error).toBe(failure);
-      return { invoke: undefined };
-    },
-  );
-  expect(invoke).toBeUndefined();
+  await expect(call(conversation(), [() => Promise.reject(failure)])).rejects.toBe(failure);
+  expect(summaries.at(-1)).not.toHaveBeenCalled();
 });
