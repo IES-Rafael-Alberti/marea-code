@@ -84,18 +84,21 @@ function initialSnapshot(initialTurn: ConversationPendingTurn | undefined): Conv
       messages.push({ author: "marea", text: initialTurn.assistantText });
     }
   }
-  const failure = initialFailure(initialTurn);
-  return Object.freeze({
-    approval: null,
-    messages: Object.freeze(messages.map((message) => Object.freeze(message))),
-    ...(failure === undefined ? {} : { failure }),
-    status:
-      initialTurn?.failure !== undefined
-        ? "failed"
-        : initialTurn === undefined
-          ? "ready"
-          : "streaming",
-  });
+  return Object.freeze(
+    withFailure(
+      {
+        approval: null,
+        messages: Object.freeze(messages.map((message) => Object.freeze(message))),
+        status:
+          initialTurn?.failure !== undefined
+            ? "failed"
+            : initialTurn === undefined
+              ? "ready"
+              : "streaming",
+      },
+      initialFailure(initialTurn),
+    ),
+  );
 }
 
 export function createConversationController(
