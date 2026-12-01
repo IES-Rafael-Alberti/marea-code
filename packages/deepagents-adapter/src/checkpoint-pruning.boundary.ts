@@ -36,9 +36,14 @@ function writesKey(threadId: string, checkpointId: string): string {
 }
 
 /** Removes checkpoints of the root namespace; callers never remove the newest one. */
-function remove(store: CheckpointStore, threadId: string, checkpointIds: readonly string[]): void {
+function remove(
+  store: CheckpointStore,
+  threadId: string,
+  checkpoints: Record<string, StoredCheckpoint>,
+  checkpointIds: readonly string[],
+): void {
   for (const checkpointId of checkpointIds) {
-    Reflect.deleteProperty(store.storage[threadId]?.[ROOT_NAMESPACE] ?? {}, checkpointId);
+    Reflect.deleteProperty(checkpoints, checkpointId);
     Reflect.deleteProperty(store.writes, writesKey(threadId, checkpointId));
   }
 }
@@ -61,7 +66,7 @@ export function pruneSupersededCheckpoints(store: CheckpointStore, threadId: str
       return false;
     })
     .map(([checkpointId]) => checkpointId);
-  remove(store, threadId, superseded);
+  remove(store, threadId, checkpoints, superseded);
   return superseded.length > 0;
 }
 
@@ -101,7 +106,7 @@ export function retainSession(
             return messageId === null || !awaitsApproval(messageId);
           })
           .map(([checkpointId]) => checkpointId);
-  remove(store, sessionId, older);
+  remove(store, sessionId, checkpoints, older);
   pruneOrphanWrites(store);
   return others;
 }

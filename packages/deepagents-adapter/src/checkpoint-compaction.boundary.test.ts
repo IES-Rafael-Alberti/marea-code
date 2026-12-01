@@ -19,24 +19,23 @@ const waiting = {
   events: [{ type: "assistant-text-delta" as const, text: "Te propongo un cambio." }],
 };
 
+const emptyCheckpoint = (id: string) => ({
+  id,
+  v: 4,
+  ts: "2026-11-30T10:00:00.000Z",
+  versions_seen: {},
+  channel_versions: {},
+  channel_values: {},
+});
+
 function putCheckpoint(
   saver: MemoryTurnSaver,
   sessionId: string,
   messageId: string,
   checkpointId: string,
 ): Promise<RunnableConfig> {
-  return saver.put(
-    { configurable: { thread_id: sessionId }, metadata: { messageId } },
-    {
-      v: 4,
-      id: checkpointId,
-      ts: "2026-11-30T10:00:00.000Z",
-      channel_values: {},
-      channel_versions: {},
-      versions_seen: {},
-    },
-    { source: "loop", step: 1, parents: {} },
-  );
+  const config = { metadata: { messageId }, configurable: { thread_id: sessionId } };
+  return saver.put(config, emptyCheckpoint(checkpointId), { step: 1, source: "loop", parents: {} });
 }
 
 it("forgets other sessions and the turns before the head, never a pending approval", async () => {

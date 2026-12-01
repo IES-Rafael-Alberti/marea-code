@@ -109,6 +109,6 @@ it("keeps every checkpoint of the session before it has a head", () => {
   });
   expect(retainSession(value, "class", null, () => false)).toEqual(["old"]);
   expect(ids(value, "class")).toEqual(["001", "002"]);
-  expect(retainSession(value, "new", null, () => false)).toEqual(["class"]);
+  expect(retainSession(value, "new", "001", () => false)).toEqual(["class"]);
   expect(value.storage).toEqual({});
 });

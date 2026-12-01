@@ -1,14 +1,21 @@
+import { getEventListeners } from "node:events";
+
 import { expect, it, vi } from "vitest";
 
 import { createContextPreflight } from "./context-preflight.js";
 
-const request = {
-  messages: [{ role: "system" as const, content: "instructions" }],
-  tools: [],
-  requestId: "request:1",
-  upstreamModel: "model",
+const model = {
+  name: "Catalog model",
+  id: "catalog-model",
+  contextWindowTokens: 128_000,
+  pricing: null,
 };
-const model = { id: "model", name: "Model", pricing: null, contextWindowTokens: 128_000 };
+const request = {
+  requestId: "request:catalog",
+  upstreamModel: "catalog-model",
+  tools: [],
+  messages: [{ content: "Teach.", role: "system" as const }],
+};
 const signal = () => new AbortController().signal;
 const outage = () => new Error("HTTP 502 from the model catalog");
 
@@ -101,4 +108,43 @@ it("stops waiting for the first catalog when the turn is cancelled, without canc
   await expect(waiting).resolves.toMatchObject({ contextWindowTokens: 128_000 });
   expect(models).toHaveBeenCalledTimes(1);
   expect(models.mock.calls[0]?.[0].aborted).toBe(false);
+});
+
+it("never makes a turn wait for a refresh once a catalog has loaded", async () => {
+  let clock = 0;
+  const hanging = new Promise<never>(() => undefined);
+  const models = vi.fn(() => (clock === 0 ? Promise.resolve([model]) : hanging));
+  const preflight = createContextPreflight(models, () => clock);
+  await preflight(request, signal());
+  clock = 600_000;
+  const admitted = await Promise.all([preflight(request, signal()), preflight(request, signal())]);
+  expect(admitted.map((value) => value.contextWindowTokens)).toEqual([128_000, 128_000]);
+  expect(models).toHaveBeenCalledTimes(2);
+});
+
+it("stops listening to a turn's cancellation once the first catalog has loaded", async () => {
+  const turn = signal();
+  await createContextPreflight(
+    () => Promise.resolve([model]),
+    () => 0,
+  )(request, turn);
+  expect(getEventListeners(turn, "abort")).toHaveLength(0);
+});
+
+it("stops waiting when starting the first load cancelled the turn", async () => {
+  const controller = new AbortController();
+  const preflight = createContextPreflight(() => {
+    controller.abort(new Error("cancelled while starting"));
+    return new Promise(() => undefined);
+  });
+  await expect(preflight(request, controller.signal)).rejects.toThrow("cancelled while starting");
+});
+
+it("refuses a turn cancelled after the catalog answered", async () => {
+  const preflight = createContextPreflight(() => Promise.resolve([model]));
+  await preflight(request, signal());
+  const controller = new AbortController();
+  const admitting = preflight(request, controller.signal);
+  controller.abort(new Error("cancelled after the catalog"));
+  await expect(admitting).rejects.toThrow("cancelled after the catalog");
 });

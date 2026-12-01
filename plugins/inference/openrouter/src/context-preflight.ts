@@ -23,9 +23,9 @@ export function createContextPreflight(
   return async (request, signal) => {
     const catalog = await current(signal);
     // With no catalog ever loaded, the model is assumed to have the default context window.
-    const model =
+    const model: Pick<ProviderModel, "contextWindowTokens" | "maxOutputTokens"> | undefined =
       catalog === undefined
-        ? { contextWindowTokens: UNKNOWN_CONTEXT_WINDOW_TOKENS, maxOutputTokens: undefined }
+        ? { contextWindowTokens: UNKNOWN_CONTEXT_WINDOW_TOKENS }
         : catalog.find((model) => model.id === request.upstreamModel);
     if (model?.contextWindowTokens === undefined) {
       throw new InferenceProviderError({

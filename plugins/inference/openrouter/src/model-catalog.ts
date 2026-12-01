@@ -13,7 +13,9 @@ function untilAborted(refresh: Promise<void>, signal: AbortSignal): Promise<void
     const abort = () => {
       reject(signal.reason as Error);
     };
-    signal.addEventListener("abort", abort, { once: true });
+    signal.addEventListener("abort", abort);
+    // Starting the refresh may itself have cancelled the request.
+    if (signal.aborted) abort();
     void refresh.then(() => {
       signal.removeEventListener("abort", abort);
       resolve();
@@ -32,7 +34,8 @@ export function createModelCatalog(
   now: () => number,
 ): (signal: AbortSignal) => Promise<Catalog | undefined> {
   let catalog: Catalog | undefined;
-  let refreshAt: number | undefined;
+  // Nothing is current before the first load, whatever the clock reads.
+  let refreshAt = Number.NEGATIVE_INFINITY;
   let refreshing: Promise<void> | undefined;
   const refresh = (): Promise<void> => {
     // The shared refresh outlives any one request, so no request's cancellation stops it.
@@ -51,7 +54,7 @@ export function createModelCatalog(
   };
   return async (signal) => {
     signal.throwIfAborted();
-    if (refreshAt !== undefined && now() < refreshAt) return catalog;
+    if (now() < refreshAt) return catalog;
     const pending = refresh();
     if (catalog === undefined) await untilAborted(pending, signal);
     return catalog;

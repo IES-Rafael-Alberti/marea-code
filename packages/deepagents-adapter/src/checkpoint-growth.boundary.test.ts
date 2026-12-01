@@ -28,17 +28,16 @@ function oneReadPerTurn(): ScriptedGateway {
     if (request.messages.at(-1)?.role === "tool")
       return textResponse(ANSWER)(request, streamSignal);
     call += 1;
+    const read = { path: `module-${String(call)}.py` };
+    const usage = { inputTokens: 8, outputTokens: 2 };
     return streamOf([
       gatewayChunk(request, 0, "started"),
       gatewayChunk(request, 1, "tool-call", {
-        callId: `read-${String(call)}`,
         tool: "marea_read_project",
-        arguments: { path: `src/file-${String(call)}.py` },
+        callId: `growth-${String(call)}`,
+        arguments: read,
       }),
-      gatewayChunk(request, 2, "completed", {
-        finishReason: "tool-call",
-        usage: { inputTokens: 4, outputTokens: 1 },
-      }),
+      gatewayChunk(request, 2, "completed", { usage, finishReason: "tool-call" }),
     ]);
   };
   return new ScriptedGateway(...Array.from({ length: 200 }, () => step));
