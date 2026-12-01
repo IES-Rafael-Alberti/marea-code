@@ -54,6 +54,12 @@ describe("materials notice", () => {
     );
   });
 
+  it("words the usage in Basque too", () => {
+    expect(teachingMessages("eu").materialsUsage("1", "2", "3")).toBe(
+      "Ikasgela honen argibideek eta trebetasunek 1 token inguru hartzen dituzte; abisua 2 tokenetik aurrera agertzen da (ereduaren 3 tokeneko testuinguruaren % 25).",
+    );
+  });
+
   it("shows nothing before the server reports the materials", () => {
     expect(
       renderToStaticMarkup(<MaterialsNotice materials={undefined} locale="es" messages={m} />),
