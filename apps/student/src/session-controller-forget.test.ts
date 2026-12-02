@@ -1,4 +1,4 @@
-import { RunIdSchema } from "@marea/protocol";
+import { EventIdSchema, MessageIdSchema, RunIdSchema } from "@marea/protocol";
 import { expect, it, vi } from "vitest";
 
 import { StudentHttpError } from "./http-error.js";
@@ -101,3 +101,44 @@ it.each([
     expect(fixture.state.state.closedRuns).toEqual(queued);
   },
 );
+
+// The pending close cannot even deliver the run's last events: the server refuses the run.
+it.each([
+  [new StudentHttpError(409, "run.unavailable", false), 0],
+  [new StudentHttpError(409, "run.unavailable", false, false, "session-expired"), 1],
+])(
+  "forgets a run whose events were refused only when the server closed it",
+  async (error, calls) => {
+    const fixture = createFixtureController();
+    await fixture.controller.start("Project One");
+    const local = new LocalSession(fixture.state, new FixtureIds(), FIXTURE_CLOCK);
+    await local.appendEvent("local:last", (sequence, occurredAt) => ({
+      content: "Último mensaje",
+      eventId: EventIdSchema.parse("event:last"),
+      eventType: "student-message",
+      messageId: MessageIdSchema.parse("message:last"),
+      occurredAt,
+      sequence,
+    }));
+    await local.beginClose("student-exit");
+    fixture.server.appendRunEvents = () => Promise.reject(error);
+    fixture.server.active = false;
+    const later = restart(fixture);
+    await expect(later.start()).resolves.toBeDefined();
+    expect(later.agent.forgetRun).toHaveBeenCalledTimes(calls);
+  },
+);
+
+it("queues nothing when a lost open of a closed run is set aside", async () => {
+  const fixture = createFixtureController();
+  fixture.server.loseNextOpenResponse = true;
+  await expect(fixture.controller.start("Project One")).rejects.toThrow("open response lost");
+  const lost = fixture.state.state.run?.idempotencyKey;
+  const open = fixture.server.openRun.bind(fixture.server);
+  fixture.server.openRun = (token, request) =>
+    request.idempotencyKey === lost
+      ? Promise.reject(new StudentHttpError(409, "run.unavailable", false, false, "class-ended"))
+      : open(token, request);
+  await expect(fixture.controller.start("Project One")).resolves.toBeDefined();
+  expect(fixture.state.state.closedRuns).toBeUndefined();
+});
