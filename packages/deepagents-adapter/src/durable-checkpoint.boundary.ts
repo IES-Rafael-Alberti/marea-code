@@ -192,11 +192,8 @@ export class MemoryTurnSaver extends MemorySaver implements RuntimeCheckpointSav
     if (thread === undefined) throw invalidCheckpointState();
     const namespace = thread[checkpointNamespace];
     if (namespace === undefined) throw invalidCheckpointState();
+    // Its writes are dropped with the other orphans once the turn's checkpoints are gone.
     Reflect.deleteProperty(namespace, checkpointId);
-    Reflect.deleteProperty(
-      this.writes,
-      JSON.stringify([threadId, checkpointNamespace, checkpointId]),
-    );
     if (Object.keys(namespace).length === 0) {
       Reflect.deleteProperty(thread, checkpointNamespace);
     }

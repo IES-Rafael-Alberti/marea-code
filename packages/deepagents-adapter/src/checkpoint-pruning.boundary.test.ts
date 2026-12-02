@@ -37,12 +37,14 @@ it("keeps only the newest checkpoint of each turn in the conversation", () => {
         "005": entry(bytes(JSON.stringify({ source: "input" }))),
         "006": entry(bytes("not json")),
         "007": entry(bytes(JSON.stringify({ messageId: 7 }))),
+        "008": entry(bytes("also not json")),
+        "009": entry(bytes(JSON.stringify({ source: "update" }))),
       },
       "tools:1": { "001": entry(turn("a")), "002": entry(turn("a")) },
     },
   });
   expect(pruneSupersededCheckpoints(value, "class")).toBe(true);
-  expect(ids(value, "class")).toEqual(["003", "004", "005", "006", "007"]);
+  expect(ids(value, "class")).toEqual(["003", "004", "005", "006", "007", "008", "009"]);
   // A subgraph's own steps are left as they are.
   expect(ids(value, "class", "tools:1")).toEqual(["001", "002"]);
   expect(Object.keys(value.writes).sort()).toEqual(
@@ -52,6 +54,8 @@ it("keeps only the newest checkpoint of each turn in the conversation", () => {
       key("class", "005"),
       key("class", "006"),
       key("class", "007"),
+      key("class", "008"),
+      key("class", "009"),
       key("class", "001", "tools:1"),
       key("class", "002", "tools:1"),
     ].sort(),
@@ -87,7 +91,7 @@ it("keeps one session and, in it, the head and what follows it", () => {
     later: { "": { "020": entry(turn("y")) } },
   });
   value.writes[key("class", "009")] = {};
-  const forgotten = retainSession(value, "class", "014", (id) => id === "waiting");
+  const forgotten = retainSession(value, "class", "014", (id) => !["a", "b", "c"].includes(id));
   expect(forgotten).toEqual(["old", "later"]);
   expect(Object.keys(value.storage)).toEqual(["class"]);
   expect(ids(value, "class")).toEqual(["012", "014", "015"]);

@@ -82,6 +82,21 @@ export function pruneOrphanWrites(store: CheckpointStore): boolean {
   return orphans.length > 0;
 }
 
+/** The checkpoints older than the head, except those of a turn awaiting an approval. */
+function beforeHead(
+  checkpoints: Record<string, StoredCheckpoint>,
+  headId: string,
+  awaitsApproval: (messageId: string) => boolean,
+): readonly string[] {
+  return Object.entries(checkpoints)
+    .filter(([checkpointId, checkpoint]) => {
+      if (checkpointId.localeCompare(headId) >= 0) return false;
+      const messageId = messageIdOf(checkpoint);
+      return messageId === null || !awaitsApproval(messageId);
+    })
+    .map(([checkpointId]) => checkpointId);
+}
+
 /**
  * Keeps one session: every other thread belongs to a run this store will not resume. In the
  * session, the turns before its head are dropped, since the head holds the whole conversation,
@@ -96,17 +111,8 @@ export function retainSession(
   const others = Object.keys(store.storage).filter((threadId) => threadId !== sessionId);
   for (const threadId of others) Reflect.deleteProperty(store.storage, threadId);
   const checkpoints = store.storage[sessionId]?.[ROOT_NAMESPACE] ?? {};
-  const older =
-    headId === null
-      ? []
-      : Object.entries(checkpoints)
-          .filter(([checkpointId, checkpoint]) => {
-            if (checkpointId.localeCompare(headId) >= 0) return false;
-            const messageId = messageIdOf(checkpoint);
-            return messageId === null || !awaitsApproval(messageId);
-          })
-          .map(([checkpointId]) => checkpointId);
-  remove(store, sessionId, checkpoints, older);
+  if (headId !== null)
+    remove(store, sessionId, checkpoints, beforeHead(checkpoints, headId, awaitsApproval));
   pruneOrphanWrites(store);
   return others;
 }
