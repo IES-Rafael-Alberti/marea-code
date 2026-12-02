@@ -1,19 +1,10 @@
-import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  readdirSync,
-  realpathSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import process from "node:process";
 import { fileURLToPath, URL } from "node:url";
+import process from "node:process";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import * as fs from "node:fs";
+import { spawnSync } from "node:child_process";
+import assert from "node:assert/strict";
 import {
   legacyPowershellLaunchers,
   legacyWindowsCommand,
@@ -25,11 +16,11 @@ import {
 // student immediately types `marea` in a PowerShell that refuses scripts. The updating manager
 // hands over to the release it activated, with the real launcher code, before it finishes.
 assert.equal(process.platform, "win32");
-const scratch = realpathSync(mkdtempSync(join(tmpdir(), "marea-update-launcher-")));
+const scratch = fs.realpathSync(fs.mkdtempSync(join(tmpdir(), "marea-update-launcher-")));
 const here = (name) => JSON.stringify(fileURLToPath(new URL(name, import.meta.url)));
 const compile = (name, source) => {
   const entry = join(scratch, `${name}.mjs`);
-  writeFileSync(entry, source);
+  fs.writeFileSync(entry, source);
   const outfile = join(scratch, `${name}.exe`);
   const built = spawnSync(process.execPath, ["build", entry, "--compile", "--outfile", outfile], {
     encoding: "utf8",
@@ -61,9 +52,9 @@ import { handOverWindowsLaunchers } from ${here("./windows-launchers.boundary.ts
 ${record}if (argv.at(-1) === "update") {
   const programs = join(root, "programs");
   const release = join(programs, "student-0.1.0-preview.2");
-  mkdirSync(release);
+  fs.mkdirSync(release);
   copyFileSync(process.env.MAREA_NEXT, join(release, "marea-install.exe"));
-  writeFileSync(join(programs, "active.json"), JSON.stringify({ current: "student-0.1.0-preview.2", previous: "student-0.1.0-preview.1" }));
+  fs.writeFileSync(join(programs, "active.json"), JSON.stringify({ current: "student-0.1.0-preview.2", previous: "student-0.1.0-preview.1" }));
   writeActivePointer(programs, "student-0.1.0-preview.2");
   handOverWindowsLaunchers(root, release, "student");
 }
@@ -75,31 +66,26 @@ try {
   const root = join(scratch, "José's home");
   const bin = join(root, "bin");
   const previous = join(root, "programs", "student-0.1.0-preview.1");
-  mkdirSync(previous, { recursive: true });
-  mkdirSync(bin);
-  writeFileSync(join(previous, "marea-install.exe"), readFileSync(installed));
-  writeFileSync(
+  fs.mkdirSync(previous, { recursive: true });
+  fs.mkdirSync(bin);
+  fs.writeFileSync(join(previous, "marea-install.exe"), fs.readFileSync(installed));
+  fs.writeFileSync(
     join(root, "programs", "active.json"),
     JSON.stringify({ current: "student-0.1.0-preview.1", previous: null }),
   );
-  writeFileSync(join(bin, "marea.cmd"), legacyWindowsCommand("student"));
-  writeFileSync(join(bin, "marea.ps1"), legacyPowershellLaunchers(root, "student").at(-1));
+  fs.writeFileSync(join(bin, "marea.cmd"), legacyWindowsCommand("student"));
+  fs.writeFileSync(join(bin, "marea.ps1"), legacyPowershellLaunchers(root, "student").at(-1));
   const receipt = join(scratch, "receipt.jsonl");
   const invoke = (command, args) => {
-    rmSync(receipt, { force: true });
+    fs.rmSync(receipt, { force: true });
     const result = spawnSync(command, args, {
       encoding: "utf8",
       timeout: 120_000,
       windowsVerbatimArguments: command === "cmd.exe",
       env: { ...process.env, MAREA_STUB_RECEIPT: receipt, MAREA_NEXT: next },
     });
-    const calls = existsSync(receipt)
-      ? readFileSync(receipt, "utf8")
-          .trim()
-          .split("\n")
-          .map((line) => JSON.parse(line))
-      : [];
-    return { ...result, calls };
+    const lines = fs.existsSync(receipt) ? fs.readFileSync(receipt, "utf8").split("\n") : [];
+    return { ...result, calls: lines.filter(Boolean).map((line) => JSON.parse(line)) };
   };
   const restricted = (command) =>
     invoke("powershell.exe", [
@@ -121,8 +107,8 @@ try {
     update.calls.map(({ argv }) => argv.at(-1)),
     ["update", "--version"],
   );
-  assert.deepEqual(readdirSync(bin), ["marea.cmd"]);
-  assert.equal(readFileSync(join(bin, "marea.cmd"), "utf8"), windowsLauncher("student"));
+  assert.deepEqual(fs.readdirSync(bin), ["marea.cmd"]);
+  assert.equal(fs.readFileSync(join(bin, "marea.cmd"), "utf8"), windowsLauncher("student"));
 
   // Straight after the update, plain `marea` starts the new release without PowerShell scripts.
   const after = restricted("marea --after");
@@ -134,5 +120,5 @@ try {
     "Windows update hand-over passed: marea.cmd update rewrites the launcher and plain marea works under a restricted policy.\n",
   );
 } finally {
-  rmSync(scratch, { recursive: true, force: true });
+  fs.rmSync(scratch, { recursive: true, force: true });
 }
