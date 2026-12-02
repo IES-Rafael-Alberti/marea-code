@@ -46,7 +46,7 @@ import {
   shellLiteral,
   windowsLauncher,
 } from "./preview-launchers.js";
-import { refreshWindowsLaunchers } from "./windows-launchers.boundary.js";
+import { handOverWindowsLaunchers, refreshWindowsLaunchers } from "./windows-launchers.boundary.js";
 
 const executableSuffix = () => (process.platform === "win32" ? ".exe" : "");
 
@@ -302,12 +302,14 @@ async function updateBeforeStart(
   try {
     if (settings.installation !== undefined && !onboardingPending(root))
       await assertPreviewServerIdle(settings.installation);
-    return await fetchAndInstall(
+    const installed = await fetchAndInstall(
       root,
       settings,
       offered,
       join(release, `cosign${executableSuffix()}`),
     );
+    handOverWindowsLaunchers(root, installed, settings.component);
+    return installed;
   } catch (error) {
     if (settings.installation !== undefined && !onboardingPending(root))
       assertReadyAfterFailure(settings.installation, error);

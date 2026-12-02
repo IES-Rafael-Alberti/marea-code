@@ -376,6 +376,10 @@ it("uses native Windows binaries for accepted updates", async () => {
   ports.offeredVersion.mockResolvedValue("0.1.0-preview.2");
   ports.acceptUpdate.mockResolvedValue(true);
   await previewMain(run());
+  // The activated release rewrites the launchers before the update reports completion.
+  expect(ports.handOverWindowsLaunchers.mock.calls).toEqual([
+    ["/private", "/private/programs/student-0.1.0-preview.2", "student"],
+  ]);
   const downloadPorts = ports.downloadPreview.mock.calls[0]?.[4] as DownloadPorts;
   expect(downloadPorts.reuseDirectory).toBe("/private/programs/student-0.1.0-preview.1");
   downloadPorts.verify("manifest", "bundle", "identity");

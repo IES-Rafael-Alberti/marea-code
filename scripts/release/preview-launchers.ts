@@ -19,6 +19,43 @@ exec "$root/programs/$active/marea-install" preview run ${selected} --root "$roo
 `;
 }
 
+/**
+ * Every `<name>.ps1` Marea wrote up to preview 49, oldest first: plain, with isolated modules,
+ * with portable uninstall, then with the UTF-8 byte order mark. Anything else was edited by hand.
+ */
+export function legacyPowershellLaunchers(root: string, selected: string): readonly string[] {
+  const head = `$ErrorActionPreference = 'Stop'\n`;
+  const modules = `$env:PSModulePath = [IO.Path]::Combine($PSHOME, 'Modules')\n`;
+  const activation = `$root = ${powershellLiteral(root)}
+$active = (Get-Content -LiteralPath (Join-Path $root 'programs/active.json') -Raw | ConvertFrom-Json).current
+if ($active -cnotmatch '^${selected}-[a-zA-Z0-9.-]+$') { throw 'Invalid activation' }
+`;
+  const uninstall = `if ($args.Count -gt 0 -and $args[0] -ceq 'uninstall') {
+  $temp = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString())
+  New-Item -ItemType Directory -Path $temp | Out-Null
+  try {
+    $copy = Join-Path $temp 'marea-install.exe'
+    Copy-Item -LiteralPath (Join-Path $root "programs/$active/marea-install.exe") -Destination $copy
+    & $copy preview run ${selected} --root $root -- @args
+    $code = $LASTEXITCODE
+  } finally { Remove-Item -LiteralPath $temp -Recurse -Force }
+  exit $code
+}
+`;
+  const run = `& (Join-Path $root "programs/$active/marea-install.exe") preview run ${selected} --root $root -- @args
+exit $LASTEXITCODE
+`;
+  return [
+    head + activation + run,
+    head + modules + activation + run,
+    head + modules + activation + uninstall + run,
+    `\uFEFF${head}${modules}${activation}${uninstall}${run}`,
+  ];
+}
+
+/** First line of every command launcher written from preview 50 on, whatever its version. */
+export const WINDOWS_LAUNCHER_HEADER = "@rem Marea launcher";
+
 /** The `.cmd` written up to preview 49: it started the PowerShell launcher next to it. */
 export const legacyWindowsCommand = (selected: string): string =>
   `@echo off\r\npowershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0${launcherName(selected)}.ps1" %*\r\n`;
@@ -32,13 +69,11 @@ export const legacyWindowsCommand = (selected: string): string =>
  */
 export function windowsLauncher(selected: string): string {
   const jump = "@goto marea_run\r\n";
-  const header = "@rem Marea launcher";
+  const header = WINDOWS_LAUNCHER_HEADER;
   const padding = legacyWindowsCommand(selected).length - header.length - jump.length - 2;
   const program = `preview run ${selected} --root "%MAREA_ROOT%" -- %*`;
   const findstr = '"%SystemRoot%\\System32\\findstr.exe"';
   const pattern = `${selected}-[0-9a-zA-Z.-]*`;
-  const finish = (code: number) =>
-    `rd /s /q "%MAREA_COPY%" 2>nul & "%SystemRoot%\\System32\\cmd.exe" /d /c exit ${String(code)}`;
   return [
     `${header}${" ".repeat(padding)}`,
     jump.trimEnd(),
@@ -51,10 +86,11 @@ export function windowsLauncher(selected: string): string {
     'set "MAREA_ACTIVE="',
     'if exist "%MAREA_POINTER%" set /p MAREA_ACTIVE=<"%MAREA_POINTER%"',
     "if not defined MAREA_ACTIVE goto marea_invalid",
-    // findstr cannot open non-ASCII paths itself, so cmd.exe opens the pointer for it. The first
-    // check fails closed; the second rejects any other line next to a valid one.
+    // findstr cannot open non-ASCII paths itself, so cmd.exe opens the pointer for it. The pointer
+    // holds exactly one line: a numbered second line, even a blank one, is rejected, and that
+    // single line must be a release of this component.
+    `${findstr} /n "^" <"%MAREA_POINTER%" | ${findstr} /b /c:"2:" >nul && goto marea_invalid`,
     `${findstr} /r /x /c:"${pattern}" <"%MAREA_POINTER%" >nul || goto marea_invalid`,
-    `${findstr} /v /r /x /c:"${pattern}" <"%MAREA_POINTER%" >nul && goto marea_invalid`,
     'set "MAREA_PROGRAM=%MAREA_ROOT%\\programs\\%MAREA_ACTIVE%\\marea-install.exe"',
     'if not exist "%MAREA_PROGRAM%" goto marea_invalid',
     'if "%~1"=="uninstall" goto marea_uninstall',
@@ -66,8 +102,9 @@ export function windowsLauncher(selected: string): string {
     'md "%MAREA_COPY%" || exit /b 1',
     'copy /b /y "%MAREA_PROGRAM%" "%MAREA_COPY%\\marea-install.exe" >nul || (rd /s /q "%MAREA_COPY%" & exit /b 1)',
     // Uninstall removes this file. A batch file that disappears fails on its next read, so
-    // `(goto)` first leaves it; the rest of the line still runs and reports 0 or 1 from cmd.exe.
-    `"%MAREA_COPY%\\marea-install.exe" ${program} & (goto) 2>nul & if errorlevel 1 (${finish(1)}) else if not errorlevel 0 (${finish(1)}) else (${finish(0)})`,
+    // `(goto)` first leaves it; the rest of the line still runs, removes the copy and reports
+    // uninstall's own exit code, which `call` reads only after the program ended.
+    `"%MAREA_COPY%\\marea-install.exe" ${program} & (goto) 2>nul & rd /s /q "%MAREA_COPY%" 2>nul & call "%SystemRoot%\\System32\\cmd.exe" /d /c exit %%ERRORLEVEL%%`,
     ":marea_invalid",
     "echo Marea no encuentra su programa activo. Vuelve a ejecutar el instalador. 1>&2",
     "exit /b 1",

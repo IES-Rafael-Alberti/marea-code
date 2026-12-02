@@ -33,6 +33,7 @@ const ports = vi.hoisted(() => ({
   configurePosixPath: vi.fn(),
   runForeground: vi.fn(),
   refreshWindowsLaunchers: vi.fn(),
+  handOverWindowsLaunchers: vi.fn(),
 }));
 vi.mock("./onboarding-state.boundary.js", () => ports);
 vi.mock("./preview-onboarding.boundary.js", () => ports);

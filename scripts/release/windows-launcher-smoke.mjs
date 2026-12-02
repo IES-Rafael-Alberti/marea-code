@@ -135,8 +135,28 @@ try {
     mkdirSync(join(root, "programs", unsafe));
     writeFileSync(join(root, "programs", unsafe, "marea-install.exe"), readFileSync(stub));
   }
-  writeFileSync(join(root, "programs", ACTIVE_POINTER), `${current}\r\nstudent-0.1.0 preview\r\n`);
-  assert.equal(throughCmd("--x").status, 1, "A second pointer line was accepted");
+  // The pointer holds exactly one line: a second line is rejected even when it names a real
+  // release, repeats the first one or is blank.
+  const other = "student-0.1.0-preview.2";
+  mkdirSync(join(root, "programs", other));
+  writeFileSync(join(root, "programs", other, "marea-install.exe"), readFileSync(stub));
+  for (const content of [
+    `${current}\r\n${other}\r\n`,
+    `${other}\r\n${current}\r\n`,
+    `${current}\r\n${current}\r\n`,
+    `${current}\n${other}\n`,
+    `${current}\r\n\r\n`,
+    `${current}\r\n   \r\n`,
+    `\r\n${current}\r\n`,
+    `${current}\r\nstudent-0.1.0 preview\r\n`,
+  ]) {
+    writeFileSync(join(root, "programs", ACTIVE_POINTER), content);
+    const twoLines = throughCmd("--x");
+    assert.equal(twoLines.status, 1, `Pointer ${JSON.stringify(content)} was accepted`);
+    assert.deepEqual(twoLines.calls, []);
+  }
+  writeFileSync(join(root, "programs", ACTIVE_POINTER), current);
+  assert.equal(throughCmd("--x").status, 0, "A single line without a line break was rejected");
   for (const pointer of [
     "student-0.1.0 preview",
     "student-x&y",
@@ -160,11 +180,17 @@ try {
   const kept = throughCmd("uninstall");
   assert.equal(kept.status, 0, kept.stderr);
   assert.deepEqual(readdirSync(temp), []);
+  for (const code of ["1", "130"]) {
+    const refused = throughCmd("uninstall", { MAREA_STUB_EXIT: code });
+    assert.equal(refused.status, Number(code), refused.stderr);
+    assert.deepEqual(readdirSync(temp), []);
+  }
   const removed = throughCmd("uninstall --yes", {
     MAREA_STUB_ACTION: "remove-bin",
     MAREA_STUB_EXIT: "5",
   });
-  assert.equal(removed.status, 1, removed.stderr);
+  // The real exit code survives even though uninstall removed the running launcher.
+  assert.equal(removed.status, 5, removed.stderr);
   assert.deepEqual(removed.calls[0].argv, managed("uninstall", "--yes"));
   assert.match(removed.calls[0].exe, /^temp\\marea-[0-9]+\\marea-install\.exe$/u);
   assert.deepEqual(readdirSync(temp), [], "The temporary uninstall copy must be removed");

@@ -10,8 +10,20 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { legacyWindowsCommand, windowsLauncher } from "./preview-launchers.js";
-import { refreshWindowsLaunchers } from "./windows-launchers.boundary.js";
+
+const spawned = vi.hoisted(() => ({ status: 0, calls: [] as unknown[][] }));
+vi.mock("node:child_process", () => ({
+  spawnSync: (...args: unknown[]) => {
+    spawned.calls.push(args);
+    return { status: spawned.status };
+  },
+}));
+import {
+  legacyPowershellLaunchers,
+  legacyWindowsCommand,
+  windowsLauncher,
+} from "./preview-launchers.js";
+import { handOverWindowsLaunchers, refreshWindowsLaunchers } from "./windows-launchers.boundary.js";
 
 const platform = Object.getOwnPropertyDescriptor(process, "platform");
 const roots: string[] = [];
@@ -23,7 +35,7 @@ afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
-function legacyInstallation(selected: "student" | "server", name: string): string {
+function legacyInstallation(selected: "student" | "server", name: string, shape = 3): string {
   const root = mkdtempSync(join(tmpdir(), "marea-windows-launchers-"));
   roots.push(root);
   mkdirSync(join(root, "programs"));
@@ -33,7 +45,10 @@ function legacyInstallation(selected: "student" | "server", name: string): strin
     JSON.stringify({ current: `${selected}-0.1.0-preview.2`, previous: null }),
   );
   writeFileSync(join(root, "bin", `${name}.cmd`), legacyWindowsCommand(selected));
-  writeFileSync(join(root, "bin", `${name}.ps1`), "legacy PowerShell launcher");
+  writeFileSync(
+    join(root, "bin", `${name}.ps1`),
+    legacyPowershellLaunchers(root, selected)[shape] ?? "",
+  );
   return root;
 }
 
@@ -101,4 +116,74 @@ it("leaves POSIX installations, whose launcher reads active.json, untouched", ()
   refreshWindowsLaunchers(root, "student");
   expect(readdirSync(join(root, "bin")).sort()).toEqual(["marea.cmd", "marea.ps1"]);
   expect(readdirSync(join(root, "programs"))).toEqual(["active.json"]);
+});
+
+it.each([0, 1, 2, 3])("recognizes the released PowerShell launcher shape %s", (shape) => {
+  const root = legacyInstallation("student", "marea", shape);
+  refreshWindowsLaunchers(root, "student");
+  expect(readdirSync(join(root, "bin"))).toEqual(["marea.cmd"]);
+});
+
+it("replaces an earlier command launcher of the current kind", () => {
+  const root = legacyInstallation("server", "marea-teacher");
+  rmSync(join(root, "bin", "marea-teacher.ps1"));
+  writeFileSync(join(root, "bin", "marea-teacher.cmd"), "@rem Marea launcher\r\nolder\r\n");
+  refreshWindowsLaunchers(root, "server");
+  expect(readFileSync(join(root, "bin", "marea-teacher.cmd"), "utf8")).toBe(
+    windowsLauncher("server"),
+  );
+});
+
+it.each([
+  ["marea.cmd", "@echo off\r\necho my own launcher\r\n"],
+  ["marea.ps1", "Write-Host 'my own launcher'\r\n"],
+  ["marea.ps1", legacyPowershellLaunchers("C:\\other", "student")[3] ?? ""],
+])("keeps and reports a hand-edited %s", (file, content) => {
+  const errors = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+  const root = legacyInstallation("student", "marea");
+  writeFileSync(join(root, "bin", file), content);
+  const before = readdirSync(join(root, "bin")).map((name) =>
+    readFileSync(join(root, "bin", name), "utf8"),
+  );
+  refreshWindowsLaunchers(root, "student");
+  expect(
+    readdirSync(join(root, "bin")).map((name) => readFileSync(join(root, "bin", name), "utf8")),
+  ).toEqual(before);
+  expect(readFileSync(join(root, "programs", "active.txt"), "utf8")).toBe(
+    "student-0.1.0-preview.2\r\n",
+  );
+  expect(errors).toHaveBeenCalledExactlyOnceWith(
+    `Marea no ha cambiado los lanzadores de ${join(root, "bin")} porque se han modificado a mano. Si quieres el lanzador que no necesita PowerShell, borra marea.cmd y marea.ps1: Marea los creará la próxima vez que se inicie.\n`,
+  );
+  errors.mockRestore();
+});
+
+it("hands the launchers over to the release an update activated", () => {
+  const errors = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+  spawned.calls = [];
+  spawned.status = 0;
+  handOverWindowsLaunchers("C:\\root", "C:\\root\\programs\\server-2", "server");
+  expect(spawned.calls).toEqual([
+    [
+      join("C:\\root\\programs\\server-2", "marea-install.exe"),
+      ["preview", "run", "server", "--root", "C:\\root", "--", "--version"],
+      { stdio: ["ignore", "ignore", "inherit"], timeout: 120_000, windowsHide: true },
+    ],
+  ]);
+  expect(errors).not.toHaveBeenCalled();
+  for (const status of [1, null]) {
+    spawned.status = status;
+    handOverWindowsLaunchers("C:\\root", "C:\\release", "student");
+  }
+  expect(errors.mock.calls).toEqual(
+    Array.from({ length: 2 }, () => [
+      "La actualización se ha instalado, pero no se ha podido preparar el lanzador. Si marea no se abre, escribe marea.cmd una vez.\n",
+    ]),
+  );
+  if (platform) Object.defineProperty(process, "platform", platform);
+  Object.defineProperty(process, "platform", { value: "darwin" });
+  spawned.calls = [];
+  handOverWindowsLaunchers("/root", "/release", "student");
+  expect(spawned.calls).toEqual([]);
+  errors.mockRestore();
 });

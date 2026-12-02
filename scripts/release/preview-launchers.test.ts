@@ -68,7 +68,9 @@ it.each([
   expect(/^[\x20-\x7e\r\n]*$/u.test(launcher)).toBe(true);
   expect(launcher.split("\r\n").every((line) => !line.includes("\n"))).toBe(true);
   expect(launcher).toContain(`/r /x /c:"${selected}-[0-9a-zA-Z.-]*" <"%MAREA_POINTER%" >nul ||`);
-  expect(launcher).toContain(`/v /r /x /c:"${selected}-[0-9a-zA-Z.-]*" <"%MAREA_POINTER%" >nul &&`);
+  expect(launcher).toContain(
+    `findstr.exe" /n "^" <"%MAREA_POINTER%" | "%SystemRoot%\\System32\\findstr.exe" /b /c:"2:" >nul && goto marea_invalid`,
+  );
   expect(launcher).toContain(`\\programs\\${ACTIVE_POINTER}"`);
 });
 
