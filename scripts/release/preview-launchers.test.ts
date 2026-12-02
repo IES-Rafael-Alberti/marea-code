@@ -6,6 +6,7 @@ import { expect, it } from "vitest";
 import {
   ACTIVE_POINTER,
   launcherName,
+  legacyPowershellLaunchers,
   legacyWindowsCommand,
   posixLauncher,
   powershellLiteral,
@@ -50,6 +51,15 @@ it("executes the selected immutable program with literal paths and forwarded arg
     rmSync(scratch, { recursive: true, force: true });
   }
 });
+
+it.each(["student", "server"])(
+  "recognizes every PowerShell launcher Marea released for %s",
+  (selected) => {
+    const shapes = legacyPowershellLaunchers("C:\\Users\\Jos'é", selected);
+    expect(new Set(shapes).size).toBe(4);
+    expect(shapes).toMatchSnapshot();
+  },
+);
 
 it("quotes PowerShell and shell literals", () => {
   expect(powershellLiteral("C:\\User's $home")).toBe("'C:\\User''s $home'");

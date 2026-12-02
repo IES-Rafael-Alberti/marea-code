@@ -1,5 +1,121 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
+exports[`recognizes every PowerShell launcher Marea released for server 1`] = `
+[
+  "$ErrorActionPreference = 'Stop'
+$root = 'C:\\Users\\Jos''é'
+$active = (Get-Content -LiteralPath (Join-Path $root 'programs/active.json') -Raw | ConvertFrom-Json).current
+if ($active -cnotmatch '^server-[a-zA-Z0-9.-]+$') { throw 'Invalid activation' }
+& (Join-Path $root "programs/$active/marea-install.exe") preview run server --root $root -- @args
+exit $LASTEXITCODE
+",
+  "$ErrorActionPreference = 'Stop'
+$env:PSModulePath = [IO.Path]::Combine($PSHOME, 'Modules')
+$root = 'C:\\Users\\Jos''é'
+$active = (Get-Content -LiteralPath (Join-Path $root 'programs/active.json') -Raw | ConvertFrom-Json).current
+if ($active -cnotmatch '^server-[a-zA-Z0-9.-]+$') { throw 'Invalid activation' }
+& (Join-Path $root "programs/$active/marea-install.exe") preview run server --root $root -- @args
+exit $LASTEXITCODE
+",
+  "$ErrorActionPreference = 'Stop'
+$env:PSModulePath = [IO.Path]::Combine($PSHOME, 'Modules')
+$root = 'C:\\Users\\Jos''é'
+$active = (Get-Content -LiteralPath (Join-Path $root 'programs/active.json') -Raw | ConvertFrom-Json).current
+if ($active -cnotmatch '^server-[a-zA-Z0-9.-]+$') { throw 'Invalid activation' }
+if ($args.Count -gt 0 -and $args[0] -ceq 'uninstall') {
+  $temp = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString())
+  New-Item -ItemType Directory -Path $temp | Out-Null
+  try {
+    $copy = Join-Path $temp 'marea-install.exe'
+    Copy-Item -LiteralPath (Join-Path $root "programs/$active/marea-install.exe") -Destination $copy
+    & $copy preview run server --root $root -- @args
+    $code = $LASTEXITCODE
+  } finally { Remove-Item -LiteralPath $temp -Recurse -Force }
+  exit $code
+}
+& (Join-Path $root "programs/$active/marea-install.exe") preview run server --root $root -- @args
+exit $LASTEXITCODE
+",
+  "﻿$ErrorActionPreference = 'Stop'
+$env:PSModulePath = [IO.Path]::Combine($PSHOME, 'Modules')
+$root = 'C:\\Users\\Jos''é'
+$active = (Get-Content -LiteralPath (Join-Path $root 'programs/active.json') -Raw | ConvertFrom-Json).current
+if ($active -cnotmatch '^server-[a-zA-Z0-9.-]+$') { throw 'Invalid activation' }
+if ($args.Count -gt 0 -and $args[0] -ceq 'uninstall') {
+  $temp = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString())
+  New-Item -ItemType Directory -Path $temp | Out-Null
+  try {
+    $copy = Join-Path $temp 'marea-install.exe'
+    Copy-Item -LiteralPath (Join-Path $root "programs/$active/marea-install.exe") -Destination $copy
+    & $copy preview run server --root $root -- @args
+    $code = $LASTEXITCODE
+  } finally { Remove-Item -LiteralPath $temp -Recurse -Force }
+  exit $code
+}
+& (Join-Path $root "programs/$active/marea-install.exe") preview run server --root $root -- @args
+exit $LASTEXITCODE
+",
+]
+`;
+
+exports[`recognizes every PowerShell launcher Marea released for student 1`] = `
+[
+  "$ErrorActionPreference = 'Stop'
+$root = 'C:\\Users\\Jos''é'
+$active = (Get-Content -LiteralPath (Join-Path $root 'programs/active.json') -Raw | ConvertFrom-Json).current
+if ($active -cnotmatch '^student-[a-zA-Z0-9.-]+$') { throw 'Invalid activation' }
+& (Join-Path $root "programs/$active/marea-install.exe") preview run student --root $root -- @args
+exit $LASTEXITCODE
+",
+  "$ErrorActionPreference = 'Stop'
+$env:PSModulePath = [IO.Path]::Combine($PSHOME, 'Modules')
+$root = 'C:\\Users\\Jos''é'
+$active = (Get-Content -LiteralPath (Join-Path $root 'programs/active.json') -Raw | ConvertFrom-Json).current
+if ($active -cnotmatch '^student-[a-zA-Z0-9.-]+$') { throw 'Invalid activation' }
+& (Join-Path $root "programs/$active/marea-install.exe") preview run student --root $root -- @args
+exit $LASTEXITCODE
+",
+  "$ErrorActionPreference = 'Stop'
+$env:PSModulePath = [IO.Path]::Combine($PSHOME, 'Modules')
+$root = 'C:\\Users\\Jos''é'
+$active = (Get-Content -LiteralPath (Join-Path $root 'programs/active.json') -Raw | ConvertFrom-Json).current
+if ($active -cnotmatch '^student-[a-zA-Z0-9.-]+$') { throw 'Invalid activation' }
+if ($args.Count -gt 0 -and $args[0] -ceq 'uninstall') {
+  $temp = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString())
+  New-Item -ItemType Directory -Path $temp | Out-Null
+  try {
+    $copy = Join-Path $temp 'marea-install.exe'
+    Copy-Item -LiteralPath (Join-Path $root "programs/$active/marea-install.exe") -Destination $copy
+    & $copy preview run student --root $root -- @args
+    $code = $LASTEXITCODE
+  } finally { Remove-Item -LiteralPath $temp -Recurse -Force }
+  exit $code
+}
+& (Join-Path $root "programs/$active/marea-install.exe") preview run student --root $root -- @args
+exit $LASTEXITCODE
+",
+  "﻿$ErrorActionPreference = 'Stop'
+$env:PSModulePath = [IO.Path]::Combine($PSHOME, 'Modules')
+$root = 'C:\\Users\\Jos''é'
+$active = (Get-Content -LiteralPath (Join-Path $root 'programs/active.json') -Raw | ConvertFrom-Json).current
+if ($active -cnotmatch '^student-[a-zA-Z0-9.-]+$') { throw 'Invalid activation' }
+if ($args.Count -gt 0 -and $args[0] -ceq 'uninstall') {
+  $temp = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString())
+  New-Item -ItemType Directory -Path $temp | Out-Null
+  try {
+    $copy = Join-Path $temp 'marea-install.exe'
+    Copy-Item -LiteralPath (Join-Path $root "programs/$active/marea-install.exe") -Destination $copy
+    & $copy preview run student --root $root -- @args
+    $code = $LASTEXITCODE
+  } finally { Remove-Item -LiteralPath $temp -Recurse -Force }
+  exit $code
+}
+& (Join-Path $root "programs/$active/marea-install.exe") preview run student --root $root -- @args
+exit $LASTEXITCODE
+",
+]
+`;
+
 exports[`runs the server release from cmd.exe without PowerShell > marea-teacher.cmd 1`] = `
 "@rem Marea launcher                                                          
 @goto marea_run

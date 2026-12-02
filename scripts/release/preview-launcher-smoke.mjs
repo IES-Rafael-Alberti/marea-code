@@ -17,9 +17,9 @@ import process from "node:process";
 import { securePrivatePath } from "@marea/private-filesystem";
 import {
   ACTIVE_POINTER,
+  legacyPowershellLaunchers,
   legacyWindowsCommand,
   posixLauncher,
-  powershellLiteral,
   windowsLauncher,
 } from "./preview-launchers.ts";
 
@@ -110,10 +110,8 @@ try {
     // first start through the legacy marea.cmd replaces it while it runs and ends cleanly.
     rmSync(join(root, "programs", ACTIVE_POINTER));
     writeFileSync(launcher, legacyWindowsCommand("student"));
-    writeFileSync(
-      join(bin, "marea.ps1"),
-      `\uFEFF& ${powershellLiteral(join(studentRelease, binary))} preview run student --root ${powershellLiteral(root)} -- @args\r\nexit $LASTEXITCODE\r\n`,
-    );
+    // The launcher preview 49 wrote; a hand-edited one would be kept and reported instead.
+    writeFileSync(join(bin, "marea.ps1"), legacyPowershellLaunchers(root, "student").at(-1));
     const legacy = launch("--version");
     assert.equal(legacy.status, 0, `Legacy launcher failed: ${legacy.stderr}`);
     assert.equal(legacy.stdout.trim(), manifest.version);

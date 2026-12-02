@@ -137,6 +137,7 @@ it("replaces an earlier command launcher of the current kind", () => {
 it.each([
   ["marea.cmd", "@echo off\r\necho my own launcher\r\n"],
   ["marea.ps1", "Write-Host 'my own launcher'\r\n"],
+  ["marea.ps1", "undefined launcher\r\n"],
   ["marea.ps1", legacyPowershellLaunchers("C:\\other", "student")[3] ?? ""],
 ])("keeps and reports a hand-edited %s", (file, content) => {
   const errors = vi.spyOn(process.stderr, "write").mockReturnValue(true);
