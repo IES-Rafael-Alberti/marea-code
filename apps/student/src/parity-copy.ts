@@ -19,6 +19,7 @@ export function createParityCopy(translator: Translator): ParityCopy {
       invalidResponse: translator.t("student.tui.failure.invalid-response"),
       modelFailed: translator.t("student.tui.failure.model-failed"),
       contextExceeded: translator.t("student.tui.failure.context-exceeded"),
+      materialsExceedContext: translator.t("student.tui.failure.materials-exceed-context"),
       creditExhausted: translator.t("student.tui.failure.credit-exhausted"),
       requestRejected: translator.t("student.tui.failure.request-rejected"),
       modelUnavailable: translator.t("student.tui.failure.model-unavailable"),

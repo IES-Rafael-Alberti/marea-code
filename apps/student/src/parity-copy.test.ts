@@ -56,6 +56,7 @@ function expectedCopy(translator: Translator) {
       invalidResponse: text("student.tui.failure.invalid-response"),
       modelFailed: text("student.tui.failure.model-failed"),
       contextExceeded: text("student.tui.failure.context-exceeded"),
+      materialsExceedContext: text("student.tui.failure.materials-exceed-context"),
       creditExhausted: text("student.tui.failure.credit-exhausted"),
       requestRejected: text("student.tui.failure.request-rejected"),
       modelUnavailable: text("student.tui.failure.model-unavailable"),

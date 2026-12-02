@@ -38,6 +38,7 @@ const REQUEST_FAILURE_CODES: ReadonlySet<string> = new Set([
   "invalid-response",
   "empty-response",
   "context-exceeded",
+  "materials-exceed-context",
   "context-unavailable",
   "credit-exhausted",
   "request-rejected",

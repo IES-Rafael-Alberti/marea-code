@@ -321,6 +321,7 @@ it.each([
   ["credit-exhausted", "request-failed"],
   ["request-rejected", "request-failed"],
   ["model-unavailable", "request-failed"],
+  ["materials-exceed-context", "request-failed"],
 ])("preserves the explicit %s cause and refusal over a saved prefix", (code, kind) => {
   const failure = classifyTurnFailure(new TurnAttemptFailed("Saved", streamFailure({ code })));
   expect(failure).toEqual({

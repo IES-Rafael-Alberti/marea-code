@@ -10,6 +10,7 @@ it.each([
   ["authentication-failed", "request-failed", copy.failure.modelFailed],
   ["usage-invalid", "request-failed", copy.failure.modelFailed],
   ["context-exceeded", "request-failed", copy.failure.contextExceeded],
+  ["materials-exceed-context", "request-failed", copy.failure.materialsExceedContext],
   ["context-unavailable", "request-failed", copy.failure.modelFailed],
   ["credit-exhausted", "request-failed", copy.failure.creditExhausted],
   ["request-rejected", "request-failed", copy.failure.requestRejected],

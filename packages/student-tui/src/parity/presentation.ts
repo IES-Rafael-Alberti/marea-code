@@ -37,6 +37,7 @@ const CODE_MESSAGES: ReadonlyMap<string | undefined, (copy: ParityCopy) => strin
   ["authentication-failed", modelFailed],
   ["usage-invalid", modelFailed],
   ["context-exceeded", (copy: ParityCopy) => copy.failure.contextExceeded],
+  ["materials-exceed-context", (copy: ParityCopy) => copy.failure.materialsExceedContext],
   ["context-unavailable", modelFailed],
 ]);
 

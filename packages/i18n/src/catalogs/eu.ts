@@ -175,7 +175,9 @@ const basqueCatalog = {
   "student.tui.failure.empty-response":
     "Ereduak ez du erantzunik eman. Idatzi /retry berriro saiatzeko.",
   "student.tui.failure.context-exceeded":
-    "Tutoreak ezin du erantzun: ikasgelako materialak ez dira sartzen aukeratutako ereduaren testuinguruan, elkarrizketa laburtuta ere. Esan irakasleari, materialak murriztu edo testuinguru handiagoko eredu bat aukera dezan.",
+    "Elkarrizketa ez da sartzen ereduaren testuinguruan, laburtuta ere. Saiatu mezu laburrago batekin; berriro gertatzen bada, esan irakasleari.",
+  "student.tui.failure.materials-exceed-context":
+    "Tutoreak ezin du erantzun: ikasgelako materialak ez dira sartzen aukeratutako ereduaren testuinguruan. Esan irakasleari, materialak murriztu edo testuinguru handiagoko eredu bat aukera dezan.",
   "student.tui.failure.log-location": "Ordenagailu honetako hutsegiteen erregistroa: {{path}}",
   "student.tui.failure.session-ended-by-teacher":
     "Zure irakasleak saio hau amaitu du. Exekutatu marea berriro saio berri bat hasteko.",
