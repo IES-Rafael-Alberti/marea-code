@@ -17,7 +17,7 @@ import { summarize } from "./compaction-summary.boundary.js";
  */
 export const COMPACTION_TRIGGER_MESSAGES = 160;
 /** A refused request is retried this many times, each time with half the assumed window. */
-export const CONTEXT_RECOVERY_ROUNDS = 3;
+const CONTEXT_RECOVERY_ROUNDS = 3;
 
 const SUMMARY_PREFIX =
   "Summary of the earlier part of this session. Marea compacted older messages to stay within the model gateway limits; the most recent messages follow verbatim.\n\n";

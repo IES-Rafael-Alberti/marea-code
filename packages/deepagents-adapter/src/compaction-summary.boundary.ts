@@ -13,7 +13,7 @@ export const SUMMARY_TRANSCRIPT_CHARACTERS = 60_000;
 /** A summary longer than this is clipped, with a notice, before it enters the prompt. */
 export const SUMMARY_CHARACTERS = 16_000;
 /** At most this many summary calls compact one stretch of a small-window session. */
-export const MAX_SUMMARY_CHUNKS = 4;
+const MAX_SUMMARY_CHUNKS = 4;
 const OMISSION_RESERVE = 64;
 
 export const SUMMARY_INSTRUCTIONS =
