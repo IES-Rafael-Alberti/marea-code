@@ -28,8 +28,9 @@
     "savedVersion": "Versión guardada v1",
     "switchPrompt": "¿Cambiar a Physics? Los cambios sin guardar se perderán.",
   },
+  "materialsTooLarge": "Estos materiales no caben en el contexto del modelo: las sesiones fallarán con este modelo. Reduce las instrucciones o las habilidades asignadas, o elige un modelo con más contexto.",
   "materialsUsage": [Function],
-  "materialsWarning": "Aviso: los materiales superan el 25 % del contexto del modelo. Las sesiones funcionarán, pero quedará menos espacio para la conversación y se compactará antes. Valora reducir las instrucciones o las habilidades asignadas.",
+  "materialsWarning": "Aviso: los materiales superan el 25 % del contexto del modelo. Queda menos espacio para la conversación, que se compactará antes. Valora reducir las instrucciones o las habilidades asignadas.",
   "modeLabel": "Modo del agente",
   "modes": {
     "free": "Modo libre",

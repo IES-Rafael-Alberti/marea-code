@@ -28,8 +28,9 @@
     "savedVersion": "Saved version v1",
     "switchPrompt": "Switch to Physics? Unsaved draft changes will be lost.",
   },
+  "materialsTooLarge": "These materials do not fit in the model's context: sessions with this model will fail. Reduce the instructions or assigned skills, or choose a model with a larger context.",
   "materialsUsage": [Function],
-  "materialsWarning": "Warning: the materials exceed 25% of the model context. Sessions will work, but less room is left for the conversation and it is compacted sooner. Consider reducing the instructions or assigned skills.",
+  "materialsWarning": "Warning: the materials exceed 25% of the model context. Less room is left for the conversation, which is compacted sooner. Consider reducing the instructions or assigned skills.",
   "modeLabel": "Agent mode",
   "modes": {
     "free": "Free mode",

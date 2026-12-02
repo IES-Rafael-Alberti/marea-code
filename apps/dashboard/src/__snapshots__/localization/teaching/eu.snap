@@ -28,8 +28,9 @@
     "savedVersion": "Gordetako bertsioa v1",
     "switchPrompt": "Beste ikasgela hau hautatu nahi duzu: Physics? Gorde gabeko zirriborro-aldaketak galduko dira.",
   },
+  "materialsTooLarge": "Material hauek ez dira sartzen ereduaren testuinguruan: eredu honekin saioek huts egingo dute. Murriztu argibideak edo esleitutako trebetasunak, edo aukeratu testuinguru handiagoko eredu bat.",
   "materialsUsage": [Function],
-  "materialsWarning": "Abisua: materialek ereduaren testuinguruaren % 25 gainditzen dute. Saioek funtzionatuko dute, baina elkarrizketarako toki gutxiago geratuko da eta lehenago trinkotuko da. Murriztu argibideak edo esleitutako trebetasunak.",
+  "materialsWarning": "Abisua: materialek ereduaren testuinguruaren % 25 gainditzen dute. Elkarrizketarako toki gutxiago geratzen da, eta lehenago trinkotzen da. Murriztu argibideak edo esleitutako trebetasunak.",
   "modeLabel": "Agente-modua",
   "modes": {
     "free": "Modu librea",

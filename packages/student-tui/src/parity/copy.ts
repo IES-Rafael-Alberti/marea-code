@@ -122,6 +122,8 @@ interface FailureCopy {
   readonly invalidResponse: string;
   /** The AI model failed to answer; never blamed on the teacher's server. */
   readonly modelFailed: string;
+  /** Even compacted, the session does not fit the model: the class materials are too large. */
+  readonly contextExceeded: string;
   /** Takes `{{path}}`. */
   readonly logLocation: string;
   readonly deadlineExceeded: string;

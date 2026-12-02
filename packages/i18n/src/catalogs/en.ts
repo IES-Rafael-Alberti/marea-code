@@ -159,6 +159,8 @@ const englishCatalog = {
     "The AI model's response could not be read. Type /retry to try again.",
   "student.tui.failure.model-failed": "The AI model's response failed.",
   "student.tui.failure.empty-response": "The model returned no answer. Type /retry to try again.",
+  "student.tui.failure.context-exceeded":
+    "The tutor cannot answer: the class materials do not fit in the chosen model's context, even after summarizing the conversation. Tell your teacher so they can reduce them or choose a model with a larger context.",
   "student.tui.failure.log-location": "Failure log on this computer: {{path}}",
   "student.tui.failure.session-ended-by-teacher":
     "Your teacher has ended this session. Run marea again to start a new one.",

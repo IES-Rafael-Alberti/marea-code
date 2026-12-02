@@ -54,6 +54,24 @@ describe("materials notice", () => {
     );
   });
 
+  it("warns prominently, without blocking, when the materials leave no room for any request", () => {
+    const at = (tokens: number) =>
+      renderToStaticMarkup(
+        <MaterialsNotice
+          materials={{ tokens, contextWindowTokens: 32_000 }}
+          locale="es"
+          messages={m}
+        />,
+      );
+    expect(at(19_712)).toContain(m.materialsWarning);
+    expect(at(19_712)).not.toContain(m.materialsTooLarge);
+    expect(at(19_713)).toContain(
+      `<p role="alert" class="teaching-materials-blocking"><strong>${m.materialsTooLarge}</strong></p>`,
+    );
+    expect(at(19_713)).not.toContain(m.materialsWarning);
+    expect(m.materialsWarning).not.toMatch(/funcionar/u);
+  });
+
   it("words the usage in Basque too", () => {
     expect(teachingMessages("eu").materialsUsage("1", "2", "3")).toBe(
       "Ikasgela honen argibideek eta trebetasunek 1 token inguru hartzen dituzte; abisua 2 tokenetik aurrera agertzen da (ereduaren 3 tokeneko testuinguruaren % 25).",

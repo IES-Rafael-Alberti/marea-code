@@ -9,7 +9,7 @@ it.each([
   ["empty-response", "request-failed", copy.failure.emptyResponse],
   ["authentication-failed", "request-failed", copy.failure.modelFailed],
   ["usage-invalid", "request-failed", copy.failure.modelFailed],
-  ["context-exceeded", "request-failed", copy.failure.modelFailed],
+  ["context-exceeded", "request-failed", copy.failure.contextExceeded],
   ["context-unavailable", "request-failed", copy.failure.modelFailed],
   ["other-code", "request-failed", copy.failure.requestFailed],
 ] as const)("tells the student what to do for %s, in their language", (code, kind, message) => {

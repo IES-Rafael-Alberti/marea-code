@@ -123,6 +123,7 @@ export const MESSAGE_KEYS = Object.freeze([
   "student.tui.failure.invalid-response",
   "student.tui.failure.model-failed",
   "student.tui.failure.empty-response",
+  "student.tui.failure.context-exceeded",
   "student.tui.failure.log-location",
   "student.tui.failure.session-ended-by-teacher",
   "student.tui.failure.session-expired",

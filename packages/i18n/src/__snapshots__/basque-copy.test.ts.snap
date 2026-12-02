@@ -124,6 +124,7 @@ Ireki Marea uneko proiektuan, irakurri irakaslearen irakurri gabeko feedbacka, m
   "student.tui.failure.action-not-prepared": "Mareak ezin izan du ekintza hori prestatu. Eskatu berriro urratsez urrats.",
   "student.tui.failure.budget-exhausted": "Saioak ez du nahikoa aurrekontu beste eskaera baterako.",
   "student.tui.failure.concurrency-limited": "Beste eskaera bat martxan dago. Itxaron amaitu arte.",
+  "student.tui.failure.context-exceeded": "Tutoreak ezin du erantzun: ikasgelako materialak ez dira sartzen aukeratutako ereduaren testuinguruan, elkarrizketa laburtuta ere. Esan irakasleari, materialak murriztu edo testuinguru handiagoko eredu bat aukera dezan.",
   "student.tui.failure.deadline-exceeded": "Eskaera honetarako ezarritako denbora-muga gainditu da.",
   "student.tui.failure.empty-response": "Ereduak ez du erantzunik eman. Idatzi /retry berriro saiatzeko.",
   "student.tui.failure.invalid-response": "Ezin izan da IA ereduaren erantzuna irakurri. Idatzi /retry berriro saiatzeko.",

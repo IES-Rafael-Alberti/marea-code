@@ -45,9 +45,13 @@ export function CompactionField({
   );
 }
 
+/** What every model request reserves besides the prompt: framing and the default output. */
+const REQUEST_RESERVE_TOKENS = 4096 + 8192;
+
 /**
- * Saved materials against 25% of the model context window. Above it the teacher is warned;
- * nothing is blocked, the session compacts sooner.
+ * Saved materials against 25% of the model context window. Above it the teacher is warned and
+ * sessions compact sooner; materials that leave no room for a request make every session fail
+ * with that model. Saving is never blocked.
  */
 export function MaterialsNotice({
   materials,
@@ -70,7 +74,13 @@ export function MaterialsNotice({
           format.format(materials.contextWindowTokens),
         )}
       </p>
-      {materials.tokens > limit && <p role="alert">{m.materialsWarning}</p>}
+      {materials.tokens + REQUEST_RESERVE_TOKENS > materials.contextWindowTokens ? (
+        <p role="alert" className="teaching-materials-blocking">
+          <strong>{m.materialsTooLarge}</strong>
+        </p>
+      ) : (
+        materials.tokens > limit && <p role="alert">{m.materialsWarning}</p>
+      )}
     </div>
   );
 }

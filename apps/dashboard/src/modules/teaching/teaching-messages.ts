@@ -33,7 +33,9 @@ export function teachingMessages(locale: Locale) {
         materialsUsage: (tokens: string, limit: string, window: string) =>
           `This class's instructions and skills take about ${tokens} tokens; the warning starts at ${limit} (25% of the model's ${window}-token context).`,
         materialsWarning:
-          "Warning: the materials exceed 25% of the model context. Sessions will work, but less room is left for the conversation and it is compacted sooner. Consider reducing the instructions or assigned skills.",
+          "Warning: the materials exceed 25% of the model context. Less room is left for the conversation, which is compacted sooner. Consider reducing the instructions or assigned skills.",
+        materialsTooLarge:
+          "These materials do not fit in the model's context: sessions with this model will fail. Reduce the instructions or assigned skills, or choose a model with a larger context.",
         instructionsNote:
           "Edit the complete instructions for each mode; neither field can be empty. Restoring defaults only changes this draft; save to apply it to new sessions. Tool permissions and safety rules remain enforced separately.",
         restoreTutoring: "Restore guided mode defaults",
@@ -120,7 +122,9 @@ export function teachingMessages(locale: Locale) {
           materialsUsage: (tokens: string, limit: string, window: string) =>
             `Ikasgela honen argibideek eta trebetasunek ${tokens} token inguru hartzen dituzte; abisua ${limit} tokenetik aurrera agertzen da (ereduaren ${window} tokeneko testuinguruaren % 25).`,
           materialsWarning:
-            "Abisua: materialek ereduaren testuinguruaren % 25 gainditzen dute. Saioek funtzionatuko dute, baina elkarrizketarako toki gutxiago geratuko da eta lehenago trinkotuko da. Murriztu argibideak edo esleitutako trebetasunak.",
+            "Abisua: materialek ereduaren testuinguruaren % 25 gainditzen dute. Elkarrizketarako toki gutxiago geratzen da, eta lehenago trinkotzen da. Murriztu argibideak edo esleitutako trebetasunak.",
+          materialsTooLarge:
+            "Material hauek ez dira sartzen ereduaren testuinguruan: eredu honekin saioek huts egingo dute. Murriztu argibideak edo esleitutako trebetasunak, edo aukeratu testuinguru handiagoko eredu bat.",
           instructionsNote:
             "Editatu modu bakoitzeko argibide osoak; ezin da eremurik hutsik utzi. Lehenetsiak leheneratzeak zirriborro hau baino ez du aldatzen; gorde saio berrietan aplikatzeko. Tresnen baimenak eta segurtasun-arauak bereiz mantentzen dira.",
           restoreTutoring: "Leheneratu modu gidatuaren lehenetsiak",
@@ -207,7 +211,9 @@ export function teachingMessages(locale: Locale) {
           materialsUsage: (tokens: string, limit: string, window: string) =>
             `Las instrucciones y las habilidades de esta clase ocupan unos ${tokens} tokens; el aviso aparece a partir de ${limit} (el 25 % de los ${window} tokens de contexto del modelo).`,
           materialsWarning:
-            "Aviso: los materiales superan el 25 % del contexto del modelo. Las sesiones funcionarán, pero quedará menos espacio para la conversación y se compactará antes. Valora reducir las instrucciones o las habilidades asignadas.",
+            "Aviso: los materiales superan el 25 % del contexto del modelo. Queda menos espacio para la conversación, que se compactará antes. Valora reducir las instrucciones o las habilidades asignadas.",
+          materialsTooLarge:
+            "Estos materiales no caben en el contexto del modelo: las sesiones fallarán con este modelo. Reduce las instrucciones o las habilidades asignadas, o elige un modelo con más contexto.",
           instructionsNote:
             "Edita las instrucciones completas de cada modo; ninguno de los dos campos puede quedar vacío. Restaurar los valores predeterminados solo cambia este borrador; guarda para aplicarlo a sesiones nuevas. Los permisos de herramientas y las reglas de seguridad se mantienen por separado.",
           restoreTutoring: "Restaurar instrucciones del modo guiado",
