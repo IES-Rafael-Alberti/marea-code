@@ -461,6 +461,8 @@ export interface SessionUsage {
 
 export interface StudentState {
   readonly run: StoredRun | null;
+  /** Runs the server confirmed closed whose tutor memory is still to be forgotten. */
+  readonly closedRuns?: readonly RunId[] | undefined;
   readonly legacy?: Readonly<Record<string, LegacyValue>> | undefined;
   readonly version: typeof CURRENT_STUDENT_STATE_VERSION;
 }

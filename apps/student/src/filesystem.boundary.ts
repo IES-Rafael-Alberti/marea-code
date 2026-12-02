@@ -230,6 +230,7 @@ const StudentStateSchema = z
   .object({
     legacy: LegacyDataSchema.optional(),
     run: StoredRunSchema.nullable(),
+    closedRuns: z.array(RunIdSchema).min(1).max(64).readonly().optional(),
     version: z.literal(CURRENT_STUDENT_STATE_VERSION),
   })
   .strict()
