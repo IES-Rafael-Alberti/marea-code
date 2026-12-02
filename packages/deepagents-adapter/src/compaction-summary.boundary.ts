@@ -64,6 +64,7 @@ function chunks(entries: readonly string[], size: number): readonly (readonly st
   const count = Math.min(MAX_SUMMARY_CHUNKS, Math.ceil(total / size));
   const target = total / count;
   let current: string[] = [];
+  // Stryker disable next-line ArrayDeclaration: an empty list gets its first group from the first entry.
   const groups = [current];
   let filled = 0;
   for (const text of entries) {

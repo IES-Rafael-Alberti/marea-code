@@ -64,3 +64,13 @@ it("uses only as many chunks as the transcript needs", async () => {
   await summarize(small, turns(6, 180), 1_000);
   expect(sent).toHaveLength(3);
 });
+
+it("starts a new chunk as soon as the earlier ones hold their share", async () => {
+  const { model: small, sent } = model(() => "Resumen.");
+  // Four 110-character entries in chunks of 300: two chunks of exactly two entries.
+  await summarize(small, turns(4, 100), 600);
+  expect(sent).toHaveLength(2);
+  expect(sent[0]).toContain("Student: 1");
+  expect(sent[0]).not.toContain("Student: 2");
+  expect(sent[1]).toContain("Student: 2");
+});

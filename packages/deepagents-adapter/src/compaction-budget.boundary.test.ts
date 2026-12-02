@@ -158,8 +158,9 @@ it("gives the last share of the room to the largest results, smallest first", ()
 });
 
 it("keeps a result exactly at its share and shortens every result over it", () => {
-  const exact = shareTurn(801, result("a".repeat(1_200), "a"), result("b".repeat(1_203), "b"));
-  expect(exact[2]?.text).toHaveLength(1_203);
+  const atShare = result("b".repeat(1_203), "b");
+  const exact = shareTurn(801, result("a".repeat(1_200), "a"), atShare);
+  expect(exact[2]).toBe(atShare);
   const both = shareTurn(800, result("a".repeat(3_000), "a"), result("b".repeat(3_000), "b"));
   for (const sent of both.slice(1)) expect(sent.text).toHaveLength(1_200);
   const three = shareTurn(
