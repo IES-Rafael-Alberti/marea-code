@@ -8,7 +8,6 @@ import {
   rmSync,
   symlinkSync,
   writeFileSync,
-  linkSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -26,7 +25,6 @@ vi.mock("./preview-path.boundary.js", () => ports);
 vi.mock("node:child_process", () => ports);
 vi.mock("../../apps/teacher-server/src/platform/operator-cli/installation-lock.js", () => ports);
 import { uninstallPreview } from "./preview-uninstall.boundary.js";
-import { windowsLauncher } from "./preview-launchers.js";
 let output: MockInstance<typeof process.stdout.write>;
 let scratch: string;
 let root: string;
@@ -194,32 +192,27 @@ it("removes only the Windows user PATH entry and fails before file deletion if t
     "remove only managed user PATH",
   );
 });
-it.each(["student", "server"] as const)(
-  "upgrades only an owned legacy Windows launcher before retrying: %s",
-  async (component) => {
+it.each([
+  ["student", "marea"],
+  ["server", "marea-teacher"],
+] as const)(
+  "asks to uninstall again through the command launcher when the %s program runs in place",
+  async (component, name) => {
     Object.defineProperty(process, "platform", { value: "win32" });
     Object.defineProperty(process, "execPath", {
-      value: join(root, "programs", "marea-install.exe"),
+      value: join(root.toUpperCase(), "programs", "marea-install.exe"),
     });
     const config = component === "student" ? settings() : server();
-    const path = join(root, "bin", component === "student" ? "marea.ps1" : "marea-teacher.ps1");
-    writeFileSync(path, windowsLauncher(root, component, false));
-    await expect(uninstallPreview(root, config, ["--yes"])).rejects.toThrow("temporary executable");
-    expect(readFileSync(path, "utf8")).toBe(windowsLauncher(root, component));
-    writeFileSync(path, "custom launcher");
-    await expect(uninstallPreview(root, config, ["--yes"])).rejects.toThrow("temporary executable");
-    expect(readFileSync(path, "utf8")).toBe("custom launcher");
-    rmSync(path);
-    symlinkSync(join(scratch, "project.txt"), path);
     await expect(uninstallPreview(root, config, ["--yes"])).rejects.toThrow(
-      "launcher was replaced",
+      `Vuelve a escribir ${name} uninstall: el lanzador ya está actualizado y desinstala desde una copia temporal.`,
     );
-    rmSync(path);
-    linkSync(join(scratch, "project.txt"), path);
-    await expect(uninstallPreview(root, config, ["--yes"])).rejects.toThrow(
-      "launcher was replaced",
-    );
+    expect(existsSync(join(root, "programs"))).toBe(true);
     expect(ports.spawnSync).not.toHaveBeenCalled();
+    Object.defineProperty(process, "execPath", {
+      value: join(scratch, "temporary", "marea-install.exe"),
+    });
+    await uninstallPreview(root, config, ["--yes"]);
+    expect(existsSync(join(root, "programs"))).toBe(false);
   },
 );
 
