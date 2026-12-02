@@ -152,8 +152,8 @@ describe("automatic provider retries", () => {
         request,
         { provider, upstreamModel: "private-model" },
         {
-          wait: (error) => {
-            waits.push(error.code);
+          wait: (error, _signal, attempt) => {
+            waits.push(`${error.code}#${String(attempt)}`);
             return Promise.resolve();
           },
         },
@@ -181,12 +181,27 @@ describe("automatic provider retries", () => {
     };
     const waits: string[] = [];
     const results = await run(provider, waits);
-    expect(waits).toEqual(["invalid-response"]);
+    expect(waits).toEqual(["invalid-response#1"]);
     expect(results).toEqual([
       { event: usage, type: "event" },
       { event: { text: "ok", type: "text-delta" }, type: "event" },
     ]);
   });
+
+  it.each(["credit-exhausted", "request-rejected", "model-unavailable"] as const)(
+    "never retries a %s refusal",
+    async (code) => {
+      const refusal = new InferenceProviderError({ code, message: "Refused.", retryable: false });
+      const subject = scripted(refusal, [{ text: "late", type: "text-delta" }]);
+      const waits: string[] = [];
+      const results = await run(subject.provider, waits);
+      expect(subject.calls()).toBe(1);
+      expect(waits).toEqual([]);
+      expect(results).toEqual([
+        { failure: { code, message: "Refused.", retryable: false }, type: "failure" },
+      ]);
+    },
+  );
 
   it("gives up after the first attempt and two retries", async () => {
     const subject = scripted(invalid(), invalid(), invalid(), [
@@ -195,7 +210,7 @@ describe("automatic provider retries", () => {
     const waits: string[] = [];
     const results = await run(subject.provider, waits);
     expect(subject.calls()).toBe(3);
-    expect(waits).toHaveLength(2);
+    expect(waits).toEqual(["invalid-response#1", "invalid-response#2"]);
     expect(results).toEqual([
       {
         failure: {

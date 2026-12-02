@@ -5,14 +5,12 @@ import {
   existsSync,
   fsyncSync,
   openSync,
-  readFileSync,
   renameSync,
-  statSync,
   unlinkSync,
   writeFileSync,
 } from "node:fs";
 import { dirname } from "node:path";
-import { deserialize, serialize } from "node:v8";
+import { serialize } from "node:v8";
 
 import type { RunnableConfig } from "@langchain/core/runnables";
 import {
@@ -24,17 +22,16 @@ import {
 } from "@langchain/langgraph-checkpoint";
 import * as z from "zod";
 
-import { AgentAdapterError, type AgentEvent } from "./contracts.js";
+import {
+  awaitsInterrupt,
+  pruneOrphanWrites,
+  pruneSupersededCheckpoints,
+  pruneBeforeHead,
+} from "./checkpoint-pruning.boundary.js";
+import { invalidCheckpointState, readPersistedState } from "./checkpoint-state.boundary.js";
+import type { AgentEvent } from "./contracts.js";
 import type { SupersededText } from "./superseded-text.js";
 
-const MAX_CHECKPOINT_STATE_BYTES = 64 * 1024 * 1024;
-
-const checkpointEntrySchema = z.tuple([
-  z.instanceof(Uint8Array),
-  z.instanceof(Uint8Array),
-  z.union([z.string(), z.undefined()]),
-]);
-const writeEntrySchema = z.tuple([z.string(), z.string(), z.instanceof(Uint8Array)]);
 const checkpointConfigSchema = z.object({
   checkpoint_id: z.string(),
   checkpoint_ns: z.string().optional(),
@@ -57,6 +54,13 @@ export interface RuntimeCheckpointSaver extends BaseCheckpointSaver {
   ): Promise<RunnableConfig | null>;
   recordTurn(sessionId: string, messageId: string, record: CheckpointTurnRecord): Promise<void>;
   cancelTurn(sessionId: string, messageId: string, events: readonly AgentEvent[]): Promise<void>;
+  /**
+   * Keeps only what the session needs once a new message starts from `head`: the turns before
+   * the head are forgotten, except a turn awaiting an approval. Other sessions are kept.
+   */
+  compactSession(sessionId: string, head: RunnableConfig | null): Promise<void>;
+  /** Forgets a session its owner knows is closed, unless one of its turns awaits an approval. */
+  forgetClosedSession(sessionId: string): Promise<void>;
 }
 
 export interface CheckpointFileOperations {
@@ -89,7 +93,34 @@ export class MemoryTurnSaver extends MemorySaver implements RuntimeCheckpointSav
     checkpoint: Checkpoint,
     metadata: CheckpointMetadata,
   ): Promise<RunnableConfig> {
-    return super.put(config, checkpoint, metadataWithMessageId(config, metadata));
+    const saved = await super.put(config, checkpoint, metadataWithMessageId(config, metadata));
+    pruneSupersededCheckpoints(this, checkpointConfigSchema.parse(saved.configurable).thread_id);
+    return saved;
+  }
+
+  compactSession(sessionId: string, head: RunnableConfig | null): Promise<void> {
+    const headId = head === null ? null : checkpointConfigSchema.parse(head.configurable);
+    pruneBeforeHead(
+      this,
+      sessionId,
+      headId?.checkpoint_id ?? null,
+      (messageId) => this.turns.get(turnKey(sessionId, messageId))?.state === "pending-approval",
+    );
+    return Promise.resolve();
+  }
+
+  async forgetClosedSession(sessionId: string): Promise<void> {
+    const turns = [...this.turns].filter(([key]) => key.startsWith(threadPrefix(sessionId)));
+    if (turns.some(([, record]) => record.state === "pending-approval")) return;
+    if (awaitsInterrupt(this, sessionId)) return;
+    await this.deleteThread(sessionId);
+  }
+
+  override async deleteThread(threadId: string): Promise<void> {
+    await super.deleteThread(threadId);
+    for (const key of this.turns.keys()) {
+      if (key.startsWith(threadPrefix(threadId))) this.turns.delete(key);
+    }
   }
 
   findTurn(sessionId: string, messageId: string): CheckpointTurnRecord | null {
@@ -132,6 +163,8 @@ export class MemoryTurnSaver extends MemorySaver implements RuntimeCheckpointSav
     events: readonly AgentEvent[],
   ): Promise<void> {
     await this.removeTurnCheckpoints(sessionId, messageId);
+    // Writes may still arrive for a step of the turn after its next step replaced it.
+    pruneOrphanWrites(this);
     this.turns.set(turnKey(sessionId, messageId), {
       state: "cancelled",
       events: structuredClone(events),
@@ -169,11 +202,8 @@ export class MemoryTurnSaver extends MemorySaver implements RuntimeCheckpointSav
     if (thread === undefined) throw invalidCheckpointState();
     const namespace = thread[checkpointNamespace];
     if (namespace === undefined) throw invalidCheckpointState();
+    // Its writes are dropped with the other orphans once the turn's checkpoints are gone.
     Reflect.deleteProperty(namespace, checkpointId);
-    Reflect.deleteProperty(
-      this.writes,
-      JSON.stringify([threadId, checkpointNamespace, checkpointId]),
-    );
     if (Object.keys(namespace).length === 0) {
       Reflect.deleteProperty(thread, checkpointNamespace);
     }
@@ -187,6 +217,7 @@ export class DurableFileSaver extends MemoryTurnSaver {
   private readonly statePath: string;
   private readonly fileOperations: CheckpointFileOperations;
   private pendingPersist: Promise<void> = Promise.resolve();
+  private queuedPersist: Promise<void> | undefined;
 
   constructor(
     statePath: string,
@@ -219,9 +250,6 @@ export class DurableFileSaver extends MemoryTurnSaver {
 
   override async deleteThread(threadId: string): Promise<void> {
     await super.deleteThread(threadId);
-    for (const key of this.turns.keys()) {
-      if (key.startsWith(`${JSON.stringify(threadId)}\u0000`)) this.turns.delete(key);
-    }
     await this.persist();
   }
 
@@ -243,6 +271,11 @@ export class DurableFileSaver extends MemoryTurnSaver {
     await this.persist();
   }
 
+  override async compactSession(sessionId: string, head: RunnableConfig | null): Promise<void> {
+    await super.compactSession(sessionId, head);
+    await this.persist();
+  }
+
   private load(): void {
     if (!existsSync(this.statePath)) {
       return;
@@ -254,20 +287,36 @@ export class DurableFileSaver extends MemoryTurnSaver {
     this.storage = state.storage;
     this.writes = state.writes;
     this.importTurns(state.turns);
+    // A store written before pruning is pruned once on opening, so it stops growing.
+    const pruned = Object.keys(this.storage).filter((threadId) =>
+      pruneSupersededCheckpoints(this, threadId),
+    );
+    if (pruned.length > 0 || pruneOrphanWrites(this))
+      persistCheckpointState(this.statePath, this.serializedState(), this.fileOperations);
   }
 
-  private async persist(): Promise<void> {
-    const scheduled = this.pendingPersist.then(() => {
-      const serializedState = serialize({
-        version: 1,
-        storage: this.storage,
-        writes: this.writes,
-        turns: this.exportTurns(),
-      });
-      persistCheckpointState(this.statePath, serializedState, this.fileOperations);
+  private serializedState(): Uint8Array {
+    return serialize({
+      version: 1,
+      storage: this.storage,
+      writes: this.writes,
+      turns: this.exportTurns(),
     });
+  }
+
+  /**
+   * Every change is written before its caller continues. Changes made while a write is running
+   * share the next one, which has not started yet and so captures all of them.
+   */
+  private persist(): Promise<void> {
+    if (this.queuedPersist !== undefined) return this.queuedPersist;
+    const scheduled = this.pendingPersist.then(() => {
+      this.queuedPersist = undefined;
+      persistCheckpointState(this.statePath, this.serializedState(), this.fileOperations);
+    });
+    this.queuedPersist = scheduled;
     this.pendingPersist = scheduled.catch(() => undefined);
-    await scheduled;
+    return scheduled;
   }
 }
 
@@ -337,122 +386,10 @@ function metadataWithMessageId(
     : metadata;
 }
 
+function threadPrefix(sessionId: string): string {
+  return `${JSON.stringify(sessionId)}\u0000`;
+}
+
 function turnKey(sessionId: string, messageId: string): string {
-  return `${JSON.stringify(sessionId)}\u0000${JSON.stringify(messageId)}`;
-}
-
-function createPersistedStateSchema() {
-  const agentEventSchema = z.discriminatedUnion("type", [
-    z.object({ type: z.literal("assistant-text-delta"), text: z.string() }).strict(),
-    z
-      .object({
-        type: z.literal("tool-approval-required"),
-        reviewId: z.string().min(1),
-        toolName: z.string().min(1),
-        arguments: z.record(z.string(), z.string()),
-        description: z.string().min(1),
-        allowedDecisions: z.tuple([z.literal("approve"), z.literal("amend"), z.literal("reject")]),
-        actions: z
-          .array(
-            z
-              .object({
-                index: z.number().int().nonnegative(),
-                toolName: z.string().min(1),
-                arguments: z.record(z.string(), z.string()),
-                description: z.string().min(1),
-              })
-              .strict(),
-          )
-          .min(1)
-          .optional(),
-      })
-      .strict()
-      // Journals written before approvals listed their actions describe exactly one. Approvals are
-      // always rebuilt from the graph interrupt, so this only keeps such a journal well typed.
-      .transform((event) => ({
-        ...event,
-        // Stryker disable all: no reader takes the actions of a journaled approval.
-        actions: event.actions ?? [
-          {
-            index: 0,
-            toolName: event.toolName,
-            arguments: event.arguments,
-            description: event.description,
-          },
-        ],
-        // Stryker restore all
-      })),
-    z
-      .object({
-        type: z.literal("tool-approval-submitted"),
-        decision: z.enum(["approve", "amend", "reject"]),
-      })
-      .strict(),
-    z.object({ type: z.literal("turn-completed") }).strict(),
-    z.object({ type: z.literal("turn-cancelled") }).strict(),
-  ]);
-  return z
-    .object({
-      version: z.literal(1),
-      storage: z.record(
-        z.string(),
-        z.record(z.string(), z.record(z.string(), checkpointEntrySchema)),
-      ),
-      writes: z.record(z.string(), z.record(z.string(), writeEntrySchema)),
-      turns: z
-        .record(
-          z.string(),
-          z
-            .object({
-              state: z.enum(["pending-approval", "in-progress", "completed", "cancelled"]),
-              events: z.array(agentEventSchema),
-              superseded: z
-                .object({ keptLength: z.number().int().nonnegative(), text: z.string() })
-                .strict()
-                .optional(),
-            })
-            .strict(),
-        )
-        .default({}),
-    })
-    .strict();
-}
-
-type PersistedCheckpointState = z.infer<ReturnType<typeof createPersistedStateSchema>>;
-
-/**
- * Reading and decoding are separated on purpose: filesystem failures stay
- * visible as filesystem errors, so a caller can tell an unreadable checkpoint
- * from a damaged one. Only decoding and schema failures report
- * `invalid-checkpoint-state`.
- */
-function readPersistedState(statePath: string): PersistedCheckpointState | null {
-  const size = statSync(statePath).size;
-  if (size === 0) {
-    return null;
-  }
-  assertCheckpointStateSize(size);
-  return decodePersistedState(readFileSync(statePath));
-}
-
-function decodePersistedState(raw: Uint8Array): PersistedCheckpointState {
-  try {
-    const decoded: unknown = deserialize(raw);
-    return createPersistedStateSchema().parse(decoded);
-  } catch {
-    throw invalidCheckpointState();
-  }
-}
-
-export function assertCheckpointStateSize(size: number): void {
-  if (size > MAX_CHECKPOINT_STATE_BYTES) {
-    throw invalidCheckpointState();
-  }
-}
-
-function invalidCheckpointState(): AgentAdapterError {
-  return new AgentAdapterError(
-    "invalid-checkpoint-state",
-    "The checkpoint state is invalid or exceeds the supported size.",
-  );
+  return `${threadPrefix(sessionId)}${JSON.stringify(messageId)}`;
 }

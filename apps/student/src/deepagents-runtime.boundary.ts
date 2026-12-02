@@ -3,12 +3,13 @@ import { deniesWrite, socraticOptions } from "./operation-mediator.js";
 import { OperationMediator } from "./operation-mediator.js";
 import { rejectionReason } from "./rejection-reason.js";
 import { textAfter } from "./turn-text.js";
-import { writeRequestProblem, type WriteRequest } from "./write-request.js";
 import { parseApprovalId, parseWriteRequest, StudentAgentBridgeError } from "./bridge-parsing.js";
 export { StudentAgentBridgeError } from "./bridge-parsing.js";
+import { ApprovalToolMediator, INTERNAL_WRITE_TOOL_NAME } from "./write-mediator.js";
 import type { OperationTurn } from "./operation-contracts.js";
 import {
   createAgentRuntime,
+  forgetClosedSession,
   QUESTION_TOOL_NAME,
   parseQuestions,
   questionAnswers,
@@ -16,7 +17,6 @@ import {
   type AgentEvent as DeepAgentEvent,
   type AgentRuntime as DeepAgentRuntime,
   type AgentRuntimeOptions as DeepAgentRuntimeOptions,
-  type ApprovalTool,
   type ReadOnlyTool,
 } from "@marea/deepagents-adapter";
 import {
@@ -42,8 +42,6 @@ import type {
   WorkspaceWrite,
 } from "./contracts.js";
 
-const INTERNAL_WRITE_TOOL_NAME = "marea_write_file";
-
 export type DeepAgentRuntimeFactory = (options: DeepAgentRuntimeOptions) => DeepAgentRuntime;
 
 export interface DeepAgentsStudentRuntimeOptions {
@@ -60,9 +58,6 @@ export interface DeepAgentsStudentRuntimeOptions {
   readonly readOnlyTools?: (runId: RunId, snapshot: StudentRunSnapshot) => readonly ReadOnlyTool[];
 }
 
-interface AuthorizedWrite extends WriteRequest {
-  readonly result: WorkspaceWrite;
-}
 interface RunContext {
   readonly assistantText: Map<string, string>;
   readonly mediator: ApprovalToolMediator;
@@ -76,47 +71,6 @@ interface RunContexts {
   readonly conversation: RunContext | undefined;
 }
 
-class ApprovalToolMediator implements ApprovalTool {
-  readonly name = INTERNAL_WRITE_TOOL_NAME;
-  readonly description =
-    "Write approved text content to a file in the student workspace. Arguments: file_path, content. Use a project-relative path such as main.py or src/main.py; /main.py also refers to the project root. Parent traversal is not allowed.";
-  /** Every approved write of one turn; a batch may approve several. */
-  // Stryker disable next-line ArrayDeclaration: an entry that is not a write never matches one.
-  private authorized: AuthorizedWrite[] = [];
-
-  authorize(request: WriteRequest, result: WorkspaceWrite): void {
-    this.authorized.push({ content: request.content, path: request.path, result });
-  }
-
-  clearAuthorization(): void {
-    // Stryker disable next-line ArrayDeclaration: see the field.
-    this.authorized = [];
-  }
-
-  validate(arguments_: Readonly<Record<string, string>>): string | null {
-    return writeRequestProblem(arguments_);
-  }
-
-  // The upstream tool contract is asynchronous even though this mediator performs no I/O.
-  // eslint-disable-next-line @typescript-eslint/require-await
-  async execute(arguments_: Readonly<Record<string, string>>): Promise<string> {
-    const request = parseWriteRequest(arguments_);
-    const index = this.authorized.findIndex(
-      (write) => write.path === request.path && write.content === request.content,
-    );
-    const authorized = this.authorized[index];
-    if (authorized === undefined) {
-      // Stryker disable next-line ArrayDeclaration: see the field.
-      this.authorized = [];
-      throw new StudentAgentBridgeError(
-        "DeepAgents attempted a workspace write that was not approved.",
-      );
-    }
-    this.authorized.splice(index, 1);
-    return JSON.stringify(authorized.result);
-  }
-}
-
 class DeepAgentsStudentRuntime implements AgentRuntime {
   private readonly skills = new RequiredSkillContext();
   private readonly contexts = new Map<RunId, RunContexts>();
@@ -124,6 +78,11 @@ class DeepAgentsStudentRuntime implements AgentRuntime {
 
   constructor(private readonly options: DeepAgentsStudentRuntimeOptions) {
     this.createRuntime = options.createRuntime ?? createAgentRuntime;
+  }
+
+  forgetRun(runId: RunId): Promise<void> {
+    this.contexts.delete(runId);
+    return forgetClosedSession(this.options.checkpoint, runId);
   }
 
   prepare(turn: Pick<AgentMessageTurn, "runId" | "snapshot">, signal: AbortSignal): Promise<void> {

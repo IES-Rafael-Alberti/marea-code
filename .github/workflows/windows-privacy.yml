@@ -64,6 +64,8 @@ jobs:
           Copy-Item apps/dashboard/dist reports/windows-smoke/dashboard -Recurse
           # Server setup installs the shipped example skill from the release's skills folder.
           Copy-Item content/skills reports/windows-smoke/skills -Recurse
+          # Like the release build, the student reports the release it belongs to.
+          'export const INJECTED_RELEASE_VERSION: string | undefined = "0.1.0-preview.1";' | Set-Content apps/student/src/release-version.ts -Encoding utf8NoBOM
           $entries = @{
             'marea-admin' = 'apps/teacher-server/cli-entry.ts'
             'marea-teacher' = 'apps/teacher-server/teacher-host-entry.ts'
@@ -92,6 +94,12 @@ jobs:
       - name: Exercise managed launcher
         if: ${{ !cancelled() && steps.programs.outcome == 'success' }}
         run: bun scripts/release/preview-launcher-smoke.mjs reports/windows-smoke
+      - name: Exercise command launcher without PowerShell
+        if: ${{ !cancelled() }}
+        run: bun scripts/release/windows-launcher-smoke.mjs
+      - name: Exercise an update followed by marea under a restricted policy
+        if: ${{ !cancelled() }}
+        run: bun scripts/release/windows-update-launcher-smoke.mjs
       - name: Exercise fresh server setup and recovery
         if: ${{ !cancelled() && steps.programs.outcome == 'success' && matrix.runner == 'windows-2025' && !inputs.student_only }}
         run: bun scripts/release/preview-setup-smoke.mjs reports/windows-smoke

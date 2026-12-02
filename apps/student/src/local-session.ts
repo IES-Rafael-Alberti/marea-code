@@ -22,6 +22,7 @@ import type {
   StudentStateStore,
   WorkspaceWrite,
 } from "./contracts.js";
+import { withClosedRun, withoutClosedRun } from "./closed-runs.js";
 import { pendingStoredTurn } from "./pending-turn.js";
 import { narrowStoredDelivery, setAsideFirstPending } from "./local-session-outbox.js";
 import { assertActivationCompatible } from "./local-session-recovery.js";
@@ -429,15 +430,33 @@ export class LocalSession {
     }));
   }
 
-  finishClose(response: CloseRunResponse): Promise<null> {
+  /** A close the server confirmed also records the cleanup of the run's tutor memory. */
+  finishClose(response: CloseRunResponse, confirmed: boolean): Promise<null> {
     return this.mutate((state) => {
       const run = state.run;
       if (run === null) throw new Error("No local student run exists.");
       if (run.runId !== response.runId) {
         throw new Error("The close response addressed another run.");
       }
-      return { state: { ...state, run: null }, value: null };
+      const closed = { ...state, run: null };
+      return { state: confirmed ? withClosedRun(closed, response.runId) : closed, value: null };
     });
+  }
+
+  closedRuns(): Promise<readonly RunId[]> {
+    return this.load().then((state) => state.closedRuns ?? []);
+  }
+
+  /** A run that never received its identifier has no tutor memory to forget. */
+  rememberClosedRun(runId: RunId | null): Promise<null> {
+    return this.mutate((state) => ({
+      state: runId === null ? state : withClosedRun(state, runId),
+      value: null,
+    }));
+  }
+
+  forgotRun(runId: RunId): Promise<null> {
+    return this.mutate((state) => ({ state: withoutClosedRun(state, runId), value: null }));
   }
 
   /** Forgets a run the server never confirmed opening and has since closed. */

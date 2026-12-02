@@ -135,12 +135,15 @@ it("secures new roots, verifies private signature snapshots, and preserves immut
   expect(lstatSync(join(release, "binary")).mode & 0o777).toBe(0o500);
   expect(lstatSync(join(release, "assets/index.html")).mode & 0o777).toBe(0o400);
   expect(lstatSync(join(f.request.root, "active.json")).mode & 0o777).toBe(0o600);
-  expect(readdirSync(f.request.root)).toEqual(["active.json", "student-1.2.3"]);
+  expect(readdirSync(f.request.root)).toEqual(["active.json", "active.txt", "student-1.2.3"]);
+  // Launchers that cannot parse JSON read the same activation as plain text.
+  expect(readFileSync(join(f.request.root, "active.txt"), "utf8")).toBe("student-1.2.3\r\n");
   await uninstallRelease(f.request.root, "student", f.ports);
   expect(f.ports.privateDirectory).toHaveBeenCalledTimes(2);
   expect(f.backup).not.toHaveBeenCalled();
   expect(closeSync).toHaveBeenCalledTimes(2);
   expect(existsSync(release)).toBe(false);
+  expect(existsSync(join(f.request.root, "active.txt"))).toBe(false);
   expect(rmSync).toHaveBeenCalledWith(release, { recursive: true, force: true });
 });
 it("does not repair an existing root and treats OS privacy rejection as fatal", async () => {

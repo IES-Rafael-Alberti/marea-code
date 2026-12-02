@@ -18,6 +18,7 @@ import { dirname, join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { inspectPrivatePath, securePrivatePath } from "@marea/private-filesystem";
+import { writeActivePointer } from "./active-pointer.js";
 import { verifyFiles } from "./files.boundary.js";
 import { selectRelease, signingIdentity, type ReleaseManifest } from "./manifest.js";
 
@@ -153,6 +154,7 @@ export async function installRelease(
         { flag: "wx", mode: 0o600 },
       );
       renameSync(pointer, join(root, "active.json"));
+      writeActivePointer(root, name);
       return Promise.resolve();
     };
     if (manifest.component === "server" && (previous !== null || request.update === true))
@@ -180,6 +182,7 @@ export async function uninstallRelease(
     if (!active.current.startsWith(`${selected}-`)) throw new Error("Component selection mismatch");
     const deactivate = (): Promise<void> => {
       rmSync(join(root, "active.json"));
+      writeActivePointer(root, null);
       for (const name of readdirSync(root)) {
         if (name.startsWith(`${selected}-`) && /^(?:student|server)-[0-9A-Za-z.-]+$/u.test(name)) {
           rmSync(join(root, name), { recursive: true, force: true });

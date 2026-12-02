@@ -2,7 +2,7 @@ import type { AgentRuntime as DeepAgentRuntime } from "@marea/deepagents-adapter
 
 import { parseApprovalId, parseWriteRequest, StudentAgentBridgeError } from "./bridge-parsing.js";
 import type { AgentApprovalTurn } from "./contracts.js";
-import type { ApprovalId, StudentRunSnapshot } from "@marea/protocol";
+import { boundApprovalSummary, type ApprovalId, type StudentRunSnapshot } from "@marea/protocol";
 import type { WriteRequest } from "./write-request.js";
 
 const INTERNAL_WRITE_TOOL_NAME = "marea_write_file";
@@ -55,7 +55,7 @@ export async function approvalStateFor(
     approvalId,
     messageId: turn.messageId,
     reviewId: event.reviewId,
-    summary: event.description,
+    summary: boundApprovalSummary(event.description),
   };
   assertPersistedApprovalContext(turn, pending);
   return pending;

@@ -89,6 +89,10 @@ const englishCatalog = {
   "student.git.not-root-instruction": 'Run cd "{{root}}" and start marea again.',
   "student.git.not-root-exit": "Exit",
   "student.git.not-root-create": "Create a new repository in {{current}}",
+  "student.approval.summary.write": "Write a project file",
+  "student.approval.summary.edit_file": "Change a project file",
+  "student.approval.summary.execute": "Run a command in the project",
+  "student.approval.summary.delete": "Delete a project file",
   "student.version.mismatch":
     "The Marea version on this computer ({{client}}) is not the same as the teacher server version ({{server}}).",
   "student.version.recommendation":
@@ -163,6 +167,12 @@ const englishCatalog = {
   "student.tui.failure.invalid-response":
     "The AI model's response could not be read. Type /retry to try again.",
   "student.tui.failure.model-failed": "The AI model's response failed.",
+  "student.tui.failure.credit-exhausted":
+    "The school's AI service has run out of credit; tell your teacher.",
+  "student.tui.failure.request-rejected":
+    "The AI service rejected this request. If it happens again, tell your teacher.",
+  "student.tui.failure.model-unavailable":
+    "The AI model chosen for the class is not available; tell your teacher.",
   "student.tui.failure.empty-response": "The model returned no answer. Type /retry to try again.",
   "student.tui.failure.context-exceeded":
     "The tutor cannot answer: the class materials do not fit in the chosen model's context, even after summarizing the conversation. Tell your teacher so they can reduce them or choose a model with a larger context.",

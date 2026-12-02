@@ -1,6 +1,10 @@
 export { createAgentRuntime, createMareaGatewayModel } from "./upstream.boundary.js";
 export { normalizeDiagnosticCause } from "./upstream.boundary.js";
-export { closeAgentCheckpoint, createLocalCheckpoint } from "./checkpoint.boundary.js";
+export {
+  closeAgentCheckpoint,
+  createLocalCheckpoint,
+  forgetClosedSession,
+} from "./checkpoint.boundary.js";
 export { AgentAdapterError, ModelStreamError, ReadOnlyToolInputError } from "./contracts.js";
 export type {
   AgentAdapterErrorCode,

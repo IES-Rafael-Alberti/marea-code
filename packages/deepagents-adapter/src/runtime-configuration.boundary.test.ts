@@ -50,6 +50,7 @@ describe("upstream tool configuration boundary", () => {
         : {
             [unusedTool.name]: {
               allowedDecisions: ["approve", "edit", "reject"],
+              description: unusedTool.name,
               when: anyFunction,
             },
           },
@@ -79,6 +80,7 @@ it.each([true, false])(
         : {
             [unusedTool.name]: {
               allowedDecisions: ["approve", "edit", "reject"],
+              description: unusedTool.name,
               when: anyFunction,
             },
             marea_ask_user: {

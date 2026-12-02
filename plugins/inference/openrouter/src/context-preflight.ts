@@ -6,9 +6,12 @@ import {
   type ProviderModel,
 } from "@marea/plugin-api";
 
+import { createModelCatalog } from "./model-catalog.js";
+
 /** Admission with Marea's shared token estimate plus framing, the same one the student's
  * compaction uses. Never truncate messages. Reserve output explicitly, including on unlimited
- * budget routes. A model without a known window is assumed to have the default one.
+ * budget routes. A model without a known window, or a catalog that never loaded, is assumed to
+ * have the default window.
  */
 const DEFAULT_OUTPUT_TOKENS = 8192;
 /** An admitted request, with the capacity of the model it was admitted for. */
@@ -18,23 +21,10 @@ export function createContextPreflight(
   models: (signal: AbortSignal) => Promise<readonly ProviderModel[]>,
   now: () => number = Date.now,
 ): (request: InferenceProviderRequest, signal: AbortSignal) => Promise<AdmittedRequest> {
-  let catalog: readonly ProviderModel[] | undefined;
-  let expiresAt = 0;
+  const current = createModelCatalog(models, now);
   return async (request, signal) => {
-    signal.throwIfAborted();
-    if (catalog === undefined || now() >= expiresAt) {
-      try {
-        catalog = await models(signal);
-      } catch {
-        throw new InferenceProviderError({
-          code: "context-unavailable",
-          message: "The model context capacity could not be verified. Retry before continuing.",
-          retryable: true,
-        });
-      }
-      expiresAt = now() + 300_000;
-    }
-    const model = catalog.find((model) => model.id === request.upstreamModel);
+    const catalog = await current(signal);
+    const model = catalog?.find((model) => model.id === request.upstreamModel);
     const capacity = model?.contextWindowTokens ?? DEFAULT_CONTEXT_WINDOW_TOKENS;
     const requested = request.maxOutputTokens ?? DEFAULT_OUTPUT_TOKENS;
     const output =

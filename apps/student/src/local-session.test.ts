@@ -99,25 +99,22 @@ describe("LocalSession", () => {
     await session.ensureOpening("Project One", { kind: "new" });
     const opening = store.state.run;
     if (opening === null) throw new Error("Fixture run was not created.");
+    const runId = RunIdSchema.parse("run:one");
     store.state = {
       ...store.state,
-      run: {
-        ...opening,
-        phase: "active",
-        runId: RunIdSchema.parse("run:one"),
-        runToken: RUN_TOKEN,
-      },
+      run: { ...opening, phase: "active", runId, runToken: RUN_TOKEN },
     };
-
-    await expect(
-      session.finishClose({
-        protocolVersion: "0.1",
-        requestId: new FixtureIds().request(),
-        runId: RunIdSchema.parse("run:other"),
-        state: "closed",
-        alreadyClosed: false,
-      }),
-    ).rejects.toThrow("another run");
+    const other = {
+      runId: RunIdSchema.parse("run:other"),
+      state: "closed",
+      alreadyClosed: false,
+    } as const;
+    const response = {
+      ...other,
+      protocolVersion: "0.1",
+      requestId: new FixtureIds().request(),
+    } as const;
+    await expect(session.finishClose(response, false)).rejects.toThrow("another run");
   });
 
   it("rejects lease and turn transitions addressed to invalid run state", async () => {

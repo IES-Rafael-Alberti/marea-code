@@ -101,6 +101,11 @@ jobs:
           '{"component":"student","version":"0.0.0-preview.0"}' | Set-Content reports/managed-smoke/manifest.json -Encoding utf8NoBOM
           bun scripts/release/preview-launcher-smoke.mjs reports/managed-smoke
           if ($LASTEXITCODE -ne 0) { throw 'Managed launcher and uninstall failed' }
+      - name: Command launcher arguments, exit codes and legacy replacement
+        if: ${{ !inputs.bootstrap_only }}
+        run: |
+          bun scripts/release/windows-launcher-smoke.mjs
+          if ($LASTEXITCODE -ne 0) { throw 'Command launcher acceptance failed' }
       - name: Exercise real server setup, locking, recovery and purge
         if: ${{ matrix.server && !inputs.bootstrap_only }}
         run: |

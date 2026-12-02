@@ -40,11 +40,17 @@ import { runForeground } from "./preview-process.boundary.js";
 import { configurePosixPath } from "./preview-path.boundary.js";
 import { installationProgress } from "./preview-progress.boundary.js";
 import {
+  launcherName,
   posixLauncher,
   powershellLiteral,
   shellLiteral,
   windowsLauncher,
 } from "./preview-launchers.js";
+import {
+  handOverWindowsLaunchers,
+  refreshWindowsLaunchers,
+  repairWindowsLaunchers,
+} from "./windows-launchers.boundary.js";
 
 const executableSuffix = () => (process.platform === "win32" ? ".exe" : "");
 
@@ -147,25 +153,18 @@ async function fetchAndInstall(
 function writeLaunchers(stage: string, root: string, selected: string): void {
   const bin = join(stage, "bin");
   mkdirSync(bin, { mode: 0o700 });
-  const name = selected === "student" ? "marea" : "marea-teacher";
-  if (process.platform === "win32") {
-    writeFileSync(join(bin, `${name}.ps1`), windowsLauncher(root, selected), {
+  const name = launcherName(selected);
+  if (process.platform === "win32")
+    writeFileSync(join(bin, `${name}.cmd`), windowsLauncher(selected), {
       flag: "wx",
       mode: 0o600,
     });
-    writeFileSync(
-      join(bin, `${name}.cmd`),
-      `@echo off\r\npowershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0${name}.ps1" %*\r\n`,
-      { flag: "wx", mode: 0o600 },
-    );
-  } else {
-    writeFileSync(join(bin, name), posixLauncher(root, selected), { flag: "wx", mode: 0o700 });
-  }
+  else writeFileSync(join(bin, name), posixLauncher(root, selected), { flag: "wx", mode: 0o700 });
 }
 
 function configureInstalledPath(root: string, selected: string): void {
   const bin = join(root, "bin");
-  const name = selected === "student" ? "marea" : "marea-teacher";
+  const name = launcherName(selected);
   process.stdout.write(`Instalado: ${join(bin, name)}.\n`);
   if (process.platform === "win32") {
     runPrivateCommand("powershell.exe", [
@@ -307,12 +306,14 @@ async function updateBeforeStart(
   try {
     if (settings.installation !== undefined && !onboardingPending(root))
       await assertPreviewServerIdle(settings.installation);
-    return await fetchAndInstall(
+    const installed = await fetchAndInstall(
       root,
       settings,
       offered,
       join(release, `cosign${executableSuffix()}`),
     );
+    handOverWindowsLaunchers(root, installed, settings.component);
+    return installed;
   } catch (error) {
     if (settings.installation !== undefined && !onboardingPending(root))
       assertReadyAfterFailure(settings.installation, error);
@@ -387,6 +388,25 @@ function selectedServerSettings(
   return url === undefined ? settings : { ...settings, serverUrl: serverOrigin(url) };
 }
 
+/**
+ * `repair-launcher` and `uninstall` act on the installation itself and end the command. Every
+ * other command first brings the launchers up to date and then continues.
+ */
+async function launcherMaintenance(
+  root: string,
+  settings: PreviewSettings,
+  forwarded: readonly string[],
+): Promise<boolean> {
+  if (forwarded[0] === "repair-launcher") {
+    repairWindowsLaunchers(root, settings.component);
+    return true;
+  }
+  refreshWindowsLaunchers(root, settings.component);
+  if (forwarded[0] !== "uninstall") return false;
+  await uninstallPreview(root, settings, forwarded.slice(1));
+  return true;
+}
+
 export async function previewMain(argv: readonly string[]): Promise<void> {
   const request = parsePreviewArguments(argv);
   if (request.forwarded.includes("--help") || request.forwarded.includes("-h")) {
@@ -414,8 +434,7 @@ export async function previewMain(argv: readonly string[]): Promise<void> {
     JSON.parse(readFileSync(join(root, "preview.json"), "utf8")),
   );
   if (settings.component !== request.selected) throw new Error("Component selection mismatch");
-  if (request.forwarded[0] === "uninstall")
-    return uninstallPreview(root, settings, request.forwarded.slice(1));
+  if (await launcherMaintenance(root, settings, request.forwarded)) return;
   recoverBeforeLaunch(root, settings, request);
   let release = activeRelease(root);
   const current = previewVersion.parse(

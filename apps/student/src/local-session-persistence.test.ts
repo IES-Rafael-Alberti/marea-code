@@ -436,24 +436,30 @@ describe("LocalSession persistence", () => {
 
     expect(second.closeReason).toBe("cancelled");
     expect(second.closeRequestId).toBe(first.closeRequestId);
-    const closed = await local.finishClose({
-      protocolVersion: "0.1",
-      requestId: first.closeRequestId ?? new FixtureIds().request(),
-      runId: first.runId ?? RunIdSchema.parse("missing"),
-      state: "closed",
-      alreadyClosed: false,
-    });
+    const closed = await local.finishClose(
+      {
+        protocolVersion: "0.1",
+        requestId: first.closeRequestId ?? new FixtureIds().request(),
+        runId: first.runId ?? RunIdSchema.parse("missing"),
+        state: "closed",
+        alreadyClosed: false,
+      },
+      false,
+    );
     expect(closed).toBeNull();
     expect(await local.load()).toEqual({ version: fixture.state.state.version, run: null });
     await expect(local.beginClose("fatal-error")).rejects.toThrow("No local student run exists.");
     await expect(
-      local.finishClose({
-        protocolVersion: "0.1",
-        requestId: new FixtureIds().request(),
-        runId: RunIdSchema.parse("missing"),
-        state: "closed",
-        alreadyClosed: true,
-      }),
+      local.finishClose(
+        {
+          protocolVersion: "0.1",
+          requestId: new FixtureIds().request(),
+          runId: RunIdSchema.parse("missing"),
+          state: "closed",
+          alreadyClosed: true,
+        },
+        false,
+      ),
     ).rejects.toThrow("No local student run exists.");
   });
 

@@ -33,8 +33,8 @@ import {
   type AgentCheckpoint,
   type MareaModelGateway,
 } from "./contracts.js";
+import { assertCheckpointStateSize } from "./checkpoint-state.boundary.js";
 import {
-  assertCheckpointStateSize,
   type CheckpointFileOperations,
   createCheckpointFileOperations,
   DurableFileSaver,
@@ -188,7 +188,7 @@ describe("local checkpoint boundary", () => {
     mkdirSync(projectDirectory);
     mkdirSync(storageDirectory);
     writeFileSync(checkpointPath, serialize({ version: 1, storage: {}, writes: {} }));
-    truncateSync(checkpointPath, 64 * 1024 * 1024 + 1);
+    truncateSync(checkpointPath, 512 * 1024 * 1024 + 1);
 
     expectAdapterError(
       () => {
@@ -198,11 +198,11 @@ describe("local checkpoint boundary", () => {
       "invalid-checkpoint-state",
     );
     expect(() => {
-      assertCheckpointStateSize(64 * 1024 * 1024);
+      assertCheckpointStateSize(512 * 1024 * 1024);
     }).not.toThrow();
     expectAdapterError(
       () => {
-        assertCheckpointStateSize(64 * 1024 * 1024 + 1);
+        assertCheckpointStateSize(512 * 1024 * 1024 + 1);
       },
       "The checkpoint state is invalid or exceeds the supported size.",
       "invalid-checkpoint-state",

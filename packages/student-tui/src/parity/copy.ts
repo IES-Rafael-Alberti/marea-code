@@ -124,6 +124,12 @@ interface FailureCopy {
   readonly modelFailed: string;
   /** Even compacted, the session does not fit the model: the class materials are too large. */
   readonly contextExceeded: string;
+  /** The school's AI provider account has no credit; only the teacher can fix it. */
+  readonly creditExhausted: string;
+  /** The AI provider refused this request; sending it again fails the same way. */
+  readonly requestRejected: string;
+  /** The AI provider does not offer the model selected for the class. */
+  readonly modelUnavailable: string;
   /** Takes `{{path}}`. */
   readonly logLocation: string;
   readonly deadlineExceeded: string;

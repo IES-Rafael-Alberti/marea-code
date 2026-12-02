@@ -1,12 +1,4 @@
-import {
-  existsSync,
-  lstatSync,
-  readFileSync,
-  readdirSync,
-  rmSync,
-  rmdirSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, lstatSync, readdirSync, rmSync, rmdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, sep } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -17,7 +9,7 @@ import {
   type OwnedInstallation,
 } from "../../apps/teacher-server/src/platform/operator-cli/installation-lock.js";
 import type { PreviewSettings } from "./preview-channel.js";
-import { powershellLiteral, windowsLauncher } from "./preview-launchers.js";
+import { launcherName, powershellLiteral } from "./preview-launchers.js";
 import { removePosixPath } from "./preview-path.boundary.js";
 import { question } from "./preview-terminal.boundary.js";
 import { isPreviewDownloadScratch } from "./preview-scratch.js";
@@ -30,24 +22,15 @@ import {
 type UninstallSettings = Pick<PreviewSettings, "component" | "installation">;
 
 function prepareWindowsUninstall(root: string, settings: UninstallSettings): void {
-  // On Windows an executable cannot remove itself. New launchers run uninstall from a temporary copy.
+  // On Windows an executable cannot remove itself. The launcher runs uninstall from a temporary
+  // copy; an older launcher did not, and it has just been replaced by the current one.
   if (
     process.platform === "win32" &&
     process.execPath.toLowerCase().startsWith(`${root}${sep}`.toLowerCase())
-  ) {
-    const path = join(
-      root,
-      "bin",
-      `${settings.component === "student" ? "marea" : "marea-teacher"}.ps1`,
-    );
-    if (!lstatSync(path).isFile() || lstatSync(path).nlink !== 1)
-      throw new Error("Windows launcher was replaced with a link");
-    if (readFileSync(path, "utf8") === windowsLauncher(root, settings.component, false))
-      writeFileSync(path, windowsLauncher(root, settings.component));
+  )
     throw new Error(
-      "Close this command and run uninstall again through the installed PowerShell launcher (it uses a temporary executable).",
+      `Vuelve a escribir ${launcherName(settings.component)} uninstall: el lanzador ya está actualizado y desinstala desde una copia temporal.`,
     );
-  }
 }
 
 function removeManagedPath(bin: string): void {

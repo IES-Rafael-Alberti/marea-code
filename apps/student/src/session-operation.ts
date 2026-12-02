@@ -1,3 +1,5 @@
+import { boundApprovalSummary } from "@marea/protocol";
+
 import type { AgentEvent } from "./contracts.js";
 import { resolvedReply } from "./approval-reply.js";
 import type { OperationRequest, OperationExecutor } from "./operation-contracts.js";
@@ -54,7 +56,7 @@ export async function decideOperation(
       approvalId: request.approvalId,
       messageId: identity.messageId,
       tool: request.tool,
-      summary: request.summary.slice(0, 2048),
+      summary: boundApprovalSummary(request.summary),
       content: JSON.stringify(request.arguments, null, 2).slice(0, 65_536),
       truncated: JSON.stringify(request.arguments, null, 2).length > 65_536,
     }),

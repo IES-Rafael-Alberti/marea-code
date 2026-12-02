@@ -1,3 +1,4 @@
+import { translate } from "@marea/i18n";
 import type { StudentRunSnapshot } from "@marea/protocol";
 import type { ApprovalTool, AgentRuntimeOptions } from "@marea/deepagents-adapter";
 import { operationArgumentsProblem } from "./operation-arguments.js";
@@ -20,6 +21,7 @@ export class OperationMediator implements ApprovalTool {
   readonly lifecycle = "external";
   readonly name: string;
   readonly description: string;
+  readonly approvalSummary: string;
   /** Every approved action of one turn; a batch may approve several of this operation. */
   private authorizations: { arguments: Readonly<Record<string, string>>; result: string }[] = [];
   constructor(
@@ -27,6 +29,7 @@ export class OperationMediator implements ApprovalTool {
     platform: NodeJS.Platform = process.platform,
   ) {
     this.name = `marea_${operation}`;
+    this.approvalSummary = translate(`student.approval.summary.${operation}`);
     this.description =
       operation === "execute"
         ? `Run a shell command from the project directory after explicit student authorization. Arguments: command. Deadline ${String(COMMAND_DEADLINE_MS / 60_000)} minutes; the student can cancel earlier and the command is then stopped. Output is bounded: only the first ${String(COMMAND_OUTPUT_HEAD_CHARACTERS)} and the last ${String(COMMAND_OUTPUT_TAIL_CHARACTERS)} characters are kept, with the middle reported as omitted. Commands have the student's OS permissions. ${shellNote(platform)}`

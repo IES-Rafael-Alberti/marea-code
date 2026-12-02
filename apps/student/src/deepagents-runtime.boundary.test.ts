@@ -51,6 +51,55 @@ describe("DeepAgents student runtime bridge", () => {
     }
   });
 
+  it("resumes a stored review whose upstream text exceeds the summary bound", async () => {
+    const instance = harness();
+    instance.deep.messages = [approvalRequired({ description: "d".repeat(2_049) })];
+    const events = await collect(
+      instance.runtime.streamMessage(message(), new AbortController().signal),
+    );
+    expect(events).toMatchObject([{ summary: "d".repeat(2_049) }]);
+    const turn = { ...approval("approved", effect), summary: "d".repeat(2_048) };
+    await collect(instance.runtime.resumeApproval(turn, new AbortController().signal));
+    expect(instance.deep.resumes).toHaveLength(1);
+  });
+
+  it("gives the write tool a short Spanish review text", async () => {
+    const instance = harness();
+    await collect(instance.runtime.streamMessage(message(), new AbortController().signal));
+    expect(instance.options[0]?.approvalTool.approvalSummary).toBe(
+      "Escribir un fichero del proyecto",
+    );
+  });
+
+  it("forgets a closed run's memory and its cached runtime", async () => {
+    const root = mkdtempSync(join(tmpdir(), "marea-forget-"));
+    try {
+      const projectDirectory = join(root, "project");
+      mkdirSync(projectDirectory);
+      const local = createLocalCheckpoint({
+        projectDirectory,
+        storageDirectory: join(root, "state"),
+      });
+      const deep = harness();
+      const runtime = createDeepAgentsStudentRuntime({
+        checkpoint: local,
+        createRuntime: (value) => {
+          deep.options.push(value);
+          return deep.deep;
+        },
+        model,
+      });
+      await collect(runtime.streamMessage(message(), new AbortController().signal));
+      await runtime.forgetRun?.(runId);
+      await collect(runtime.streamMessage(message(), new AbortController().signal));
+      expect(deep.options).toHaveLength(2);
+      closeAgentCheckpoint(local);
+      await expect(runtime.forgetRun?.(runId)).rejects.toThrow("checkpoint handle");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it("rejects a changed snapshot when resuming an existing runtime", async () => {
     const instance = harness();
     await collect(instance.runtime.streamMessage(message(), new AbortController().signal));

@@ -24,6 +24,7 @@ import {
   ApprovalIdSchema,
   EffectIdSchema,
   IdempotencyKeySchema,
+  MAX_APPROVAL_SUMMARY_LENGTH,
   MessageIdSchema,
   RequestIdSchema,
   RunIdSchema,
@@ -107,7 +108,7 @@ const StoredPendingApprovalSchema = z
     effectId: EffectIdSchema,
     messageId: MessageIdSchema,
     path: z.string().min(1).max(512),
-    summary: z.string().min(1).max(2_048),
+    summary: z.string().min(1).max(MAX_APPROVAL_SUMMARY_LENGTH),
   })
   .strict()
   .readonly();
@@ -229,6 +230,7 @@ const StudentStateSchema = z
   .object({
     legacy: LegacyDataSchema.optional(),
     run: StoredRunSchema.nullable(),
+    closedRuns: z.array(RunIdSchema).min(1).max(64).readonly().optional(),
     version: z.literal(CURRENT_STUDENT_STATE_VERSION),
   })
   .strict()

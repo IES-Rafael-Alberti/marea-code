@@ -1,6 +1,7 @@
 import { ActivityDetails } from "./conversation-activity.js";
 import { Markdown } from "./markdown.js";
 import { TurnDiagnostic } from "./turn-diagnostic.js";
+import { isCreditExhausted } from "./credit-notice.js";
 import type { CanonicalRunEvent } from "@marea/protocol";
 import type { SessionsMessages } from "./sessions-messages.js";
 /** Model text remains React text, never HTML or executable links. */
@@ -102,13 +103,14 @@ function EvidenceEvent({
       heading = event.state === "cancelled" ? m.interrupted : m.turnEnded;
       break;
     case "turn-failed":
-      heading = m.turnFailed;
+      heading = isCreditExhausted(event) ? m.creditHeading : m.turnFailed;
       content = `${event.category} · ${event.retryable ? m.retryable : m.notRetryable}`;
       break;
   }
   return (
     <article className={`conversation-event event-${event.eventType}`}>
       <EventHeading heading={heading} date={event.occurredAt} content={content} />
+      {isCreditExhausted(event) && <p className="credit-notice">{m.creditNotice}</p>}
       {event.eventType === "project-change" && (
         <details>
           <summary>{m.diff}</summary>

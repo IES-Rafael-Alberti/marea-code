@@ -28,7 +28,7 @@ function providerError(retryAfterMs?: number) {
 describe("teacher host retry scheduler", () => {
   it("waits for the provider delay or the configured delay, capped by the maximum", async () => {
     vi.useFakeTimers();
-    const scheduler = createRetryScheduler({ delayMs: 100, maxDelayMs: 250 });
+    const scheduler = createRetryScheduler({ delayMs: 100, maxDelayMs: 250 }, () => 0);
     for (const [error, delay] of [
       [providerError(), 100],
       [providerError(40), 40],
@@ -36,7 +36,7 @@ describe("teacher host retry scheduler", () => {
     ] as const) {
       let settled = false;
       const signal = new AbortController().signal;
-      const waiting = scheduler.wait(error, signal).then(() => {
+      const waiting = scheduler.wait(error, signal, 1).then(() => {
         settled = true;
       });
       expect(getEventListeners(signal, "abort")).toHaveLength(1);
@@ -49,15 +49,34 @@ describe("teacher host retry scheduler", () => {
     }
   });
 
+  it("doubles the wait after each failed attempt and adds up to half of it at random", async () => {
+    vi.useFakeTimers();
+    const waits = async (random: number, error: InferenceProviderError, attempt: number) => {
+      const scheduler = createRetryScheduler({ delayMs: 100, maxDelayMs: 1_000 }, () => random);
+      const started = Date.now();
+      const waiting = scheduler.wait(error, new AbortController().signal, attempt);
+      await vi.runAllTimersAsync();
+      await waiting;
+      return Date.now() - started;
+    };
+    expect(await waits(0, providerError(), 1)).toBe(100);
+    expect(await waits(0, providerError(), 2)).toBe(200);
+    expect(await waits(0, providerError(), 3)).toBe(400);
+    expect(await waits(0.5, providerError(), 2)).toBe(250);
+    expect(await waits(0.999, providerError(), 1)).toBe(149);
+    expect(await waits(0.5, providerError(40), 3)).toBe(50);
+    expect(await waits(0.999, providerError(), 4)).toBe(1_000);
+  });
+
   it("rejects with the abort reason before or while waiting", async () => {
     vi.useFakeTimers();
     const scheduler = createRetryScheduler({ delayMs: 100, maxDelayMs: 250 });
     const reason = new Error("cancelled");
     const aborted = new AbortController();
     aborted.abort(reason);
-    await expect(scheduler.wait(providerError(), aborted.signal)).rejects.toBe(reason);
+    await expect(scheduler.wait(providerError(), aborted.signal, 1)).rejects.toBe(reason);
     const later = new AbortController();
-    const waiting = scheduler.wait(providerError(), later.signal);
+    const waiting = scheduler.wait(providerError(), later.signal, 1);
     later.abort(reason);
     await expect(waiting).rejects.toBe(reason);
     expect(vi.getTimerCount()).toBe(0);
