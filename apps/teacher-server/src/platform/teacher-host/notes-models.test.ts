@@ -187,3 +187,21 @@ it("keeps a known 32,000-token window through a catalog outage, without waiting 
   expect(await lookup("teacher", "class:one", signal)).toBe(32_000);
   expect(f.listModels).toHaveBeenCalledTimes(2);
 });
+
+it("consults no catalog without a saved connection or a provider that lists models", async () => {
+  const f = fixture();
+  const catalogs = vi.fn(() => Promise.resolve(undefined));
+  const signal = new AbortController().signal;
+  await expect(
+    notesModels(f.configurations, f.settings, catalogs).contextWindow("missing", "m", signal),
+  ).resolves.toBeUndefined();
+  const unlisted = { manifest: provider.manifest, create: provider.create };
+  await expect(
+    notesModels(f.configurations, { ...f.settings, catalog: [unlisted] }, catalogs).contextWindow(
+      provider.manifest.id,
+      "synthetic/common",
+      signal,
+    ),
+  ).resolves.toBeUndefined();
+  expect(catalogs).not.toHaveBeenCalled();
+});
