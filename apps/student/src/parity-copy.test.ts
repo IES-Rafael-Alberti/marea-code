@@ -55,6 +55,7 @@ function expectedCopy(translator: Translator) {
       emptyResponse: text("student.tui.failure.empty-response"),
       invalidResponse: text("student.tui.failure.invalid-response"),
       modelFailed: text("student.tui.failure.model-failed"),
+      contextExceeded: text("student.tui.failure.context-exceeded"),
       logLocation: text("student.tui.failure.log-location"),
       sessionUnavailable: text("errors.run.unavailable"),
       sessionEndedByTeacher: text("student.tui.failure.session-ended-by-teacher"),

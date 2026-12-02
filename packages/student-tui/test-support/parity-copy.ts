@@ -56,7 +56,7 @@ export const PARITY_TEST_COPY: ParityCopy = Object.freeze({
       "No se ha podido leer la respuesta del modelo de IA. Escribe /retry para intentarlo de nuevo.",
     modelFailed: "Ha fallado la respuesta del modelo de IA.",
     contextExceeded:
-      "El tutor no puede responder: los materiales de la clase no caben en el contexto del modelo elegido.",
+      "El tutor no puede responder: los materiales de la clase no caben en el contexto del modelo elegido, ni siquiera resumiendo la conversación. Avisa a tu profesor para que los reduzca o elija un modelo con más contexto.",
     logLocation: "Registro de fallos en este equipo: {{path}}",
     sessionUnavailable: "La sesión ya no está disponible.",
     sessionEndedByTeacher: "Tu docente ha finalizado esta sesión.",
