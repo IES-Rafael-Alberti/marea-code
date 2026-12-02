@@ -40,7 +40,7 @@ if (process.env.MAREA_STUB_ACTION === "lock-copy") {
   writeFileSync(held, "held");
   const holder = spawn(
     "powershell.exe",
-    ["-NoProfile", "-Command", "$f=[IO.File]::Open($env:MAREA_HELD,'Open','Read','None'); New-Item -ItemType File -Path ($env:MAREA_HELD + '.ready') | Out-Null; Start-Sleep 30"],
+    ["-NoProfile", "-Command", "$f=[IO.File]::Open($env:MAREA_HELD,'Open','Read','None'); New-Item -ItemType File -Path ($env:MAREA_HELD + '.ready') | Out-Null; Start-Sleep 15"],
     { detached: true, stdio: "ignore", env: { ...process.env, MAREA_HELD: held } },
   );
   holder.unref();
@@ -258,5 +258,6 @@ try {
     "Windows command launcher passed: arguments, exit codes, restricted PowerShell, rejected pointers, portable uninstall and legacy replacement.\n",
   );
 } finally {
-  rmSync(scratch, { recursive: true, force: true });
+  // The process that held the uninstall copy may take a moment to release the folder.
+  rmSync(scratch, { recursive: true, force: true, maxRetries: 30, retryDelay: 1000 });
 }
