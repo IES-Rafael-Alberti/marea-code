@@ -288,7 +288,7 @@ describe("marea command", () => {
           warnings: [],
           content: "Proposed notes",
           path: "notes.md",
-          summary: "Create notes",
+          summary: "Write a project file",
         },
         "message:retry",
         "attempt:one",

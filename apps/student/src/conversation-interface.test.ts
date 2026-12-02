@@ -83,6 +83,20 @@ describe("conversation student interface", () => {
       summary: "Write notes.",
     };
     await expect(studentInterface.confirmWrite(approvalPrompt)).resolves.toBe("approved");
+    const describeApproval = vi.fn(() => "Write a project file");
+    await createConversationStudentInterface({
+      authentication,
+      conversation: controller,
+      describeApproval,
+    }).confirmWrite(approvalPrompt);
+    expect(describeApproval).toHaveBeenCalledWith(approvalPrompt);
+    expect(controller.requestApproval).toHaveBeenLastCalledWith(
+      expect.objectContaining({ path: "notes.txt", summary: "Write a project file" }),
+      "message:one",
+      "attempt:one",
+    );
+    // The summary kept with the approval, which a restart compares, is never translated.
+    expect(approvalPrompt.summary).toBe("Write notes.");
     const batch = { position: 1, total: 2, remaining: ["execute dir"] };
     await studentInterface.confirmWrite({ ...approvalPrompt, batch });
     expect(controller.requestApproval).toHaveBeenLastCalledWith(
