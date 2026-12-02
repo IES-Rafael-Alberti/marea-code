@@ -1,10 +1,7 @@
 import { AIMessage, type BaseMessage, HumanMessage, ToolMessage } from "@langchain/core/messages";
 import { expect, it } from "vitest";
 
-import { estimateTokens } from "@marea/plugin-api";
-
 import { compactionBudget, SHORTENED_NOTE } from "./compaction-budget.boundary.js";
-import { SUMMARY_INSTRUCTIONS } from "./compaction-summary.boundary.js";
 
 /** A student message of exactly `tokens` estimated tokens (three ASCII bytes each). */
 const human = (tokens: number) => new HumanMessage("h".repeat(tokens * 3));
@@ -128,11 +125,15 @@ it("keeps a result exactly at the shared cap whole", () => {
   expect(sent[2]).toBe(first);
 });
 
-it("sizes summary requests to the window less the reserve and the instructions", () => {
-  const input = 16_000 - 12_288 - estimateTokens(SUMMARY_INSTRUCTIONS);
-  expect(budget(16_000, 60, "", []).summaryCharacters).toBe(Math.floor((input * 3) / 2));
-  expect(budget(256_000, 60, "", []).summaryCharacters).toBeGreaterThan(60_000);
-  expect(budget(10_000, 60, "", []).summaryCharacters).toBe(1_000);
+it("sizes summary requests and checks the materials against the window less the reserve", () => {
+  expect(budget(16_000, 60, "", []).summaryTokens).toBe(16_000 - 12_288);
+  const materials = "s".repeat(3 * 3_712);
+  expect(budget(16_000, 60, materials, []).materialsExceed).toBe(false);
+  expect(budget(16_000, 60, `${materials}sss`, []).materialsExceed).toBe(true);
+  // A window learned from a refusal replaces the reported one.
+  const learned = compactionBudget({ contextWindowTokens: () => 256_000 }, "", [], 20_000);
+  expect(learned.summaryTokens).toBe(20_000 - 12_288);
+  expect(learned.estimate([human(10), human(5)])).toBe(15 + 12_288);
 });
 
 it("keeps the newest messages up to exactly the room", () => {

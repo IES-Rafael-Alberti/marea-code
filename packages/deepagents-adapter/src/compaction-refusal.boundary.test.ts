@@ -27,6 +27,7 @@ async function call(
   messages: BaseMessage[],
   answers: (() => Promise<AIMessage>)[],
   options: Parameters<typeof createCompactionMiddleware>[0] = {},
+  system = "Teach.",
 ) {
   const sent: BaseMessage[][] = [];
   const handler = vi.fn((request: { readonly messages: BaseMessage[] }) => {
@@ -41,7 +42,7 @@ async function call(
   if (wrap === undefined) throw new Error("Compaction must wrap model calls.");
   const request = {
     messages,
-    systemMessage: new SystemMessage("Teach."),
+    systemMessage: new SystemMessage(system),
     model: { invoke },
     state: { messages },
   };
@@ -124,13 +125,13 @@ const fileTurn = () => [
   new ToolMessage({ content: "a".repeat(150_000), tool_call_id: "read-1" }),
 ];
 
-it("gives up after three more refusals, each with a smaller request", async () => {
+it("gives up after six refusals, each with a smaller request", async () => {
   const failure = refusal();
-  const answers = Array.from({ length: 6 }, () => () => Promise.reject(failure));
+  const answers = Array.from({ length: 10 }, () => () => Promise.reject(failure));
   const { length } = answers;
-  // The assumed 256,000-token window halves to 128,000, 64,000 and 32,000 tokens.
+  // The assumed 256,000-token window shrinks after every refusal, and so does the request.
   await expect(call(fileTurn(), answers)).rejects.toBe(failure);
-  expect(length - answers.length).toBe(4);
+  expect(length - answers.length).toBe(7);
 });
 
 it("stops without resending a refused request that cannot get smaller", async () => {
@@ -150,4 +151,20 @@ it("rethrows another failure during recovery without retrying", async () => {
       contextWindowTokens: () => 48_000,
     }),
   ).rejects.toBe(failure);
+});
+
+it("reports materials that cannot fit the reported window before any paid call", async () => {
+  const answers = [() => Promise.resolve(new AIMessage("never"))];
+  const outcome = call(
+    conversation(),
+    answers,
+    { contextWindowTokens: () => 32_000 },
+    "m".repeat(60_000),
+  );
+  await expect(outcome).rejects.toMatchObject({
+    streamCode: "materials-exceed-context",
+    streamRetryable: false,
+  });
+  expect(answers).toHaveLength(1);
+  expect(summaries.at(-1)).not.toHaveBeenCalled();
 });

@@ -6,7 +6,6 @@ import {
 } from "@marea/plugin-api";
 import { DEFAULT_COMPACTION_PERCENT, MAX_MODEL_GATEWAY_REQUEST_BYTES } from "@marea/protocol";
 
-import { SUMMARY_INSTRUCTIONS } from "./compaction-summary.boundary.js";
 import { ModelStreamError } from "./contracts.js";
 import { deepestCause } from "./error-chain.boundary.js";
 
@@ -23,8 +22,12 @@ export interface CompactionOptions {
 export interface CompactionBudget {
   /** The request reaches the compaction threshold. */
   readonly exceeded: boolean;
-  /** Transcript characters one summary request may carry: its window less output and framing. */
-  readonly summaryCharacters: number;
+  /** Estimated tokens one summary request may carry: its window less output and framing. */
+  readonly summaryTokens: number;
+  /** The class materials alone leave no room for any request in this window. */
+  readonly materialsExceed: boolean;
+  /** Estimated tokens a request with these messages takes, framing and output included. */
+  estimate(messages: readonly BaseMessage[]): number;
   /**
    * Where the verbatim tail starts: recent messages within half the room the system prompt
    * leaves below the threshold. A turn in progress of up to 40 messages stays verbatim with the
@@ -41,7 +44,7 @@ export interface CompactionBudget {
 }
 
 /** Framing and output a request reserves, as the provider admission does. */
-const REQUEST_RESERVE_TOKENS = 4096 + 8192;
+export const REQUEST_RESERVE_TOKENS = 4096 + 8192;
 /** Left in a shortened tool result, so the tutor knows to ask for specific parts. */
 export const SHORTENED_NOTE = "\n[recortado: el fichero es demasiado grande para el contexto]\n";
 
@@ -53,19 +56,21 @@ function transportTokens(): number {
   return Math.floor(MAX_MODEL_GATEWAY_REQUEST_BYTES / 2 / ESTIMATED_BYTES_PER_TOKEN);
 }
 
+/** The window reported for the model, or the default one when none was reported. */
+export function assumedWindow(options: CompactionOptions): number {
+  return options.contextWindowTokens?.() ?? DEFAULT_CONTEXT_WINDOW_TOKENS;
+}
+
 /**
- * `scale` shrinks the window after the server refused a request the estimate admitted: the
- * real window is smaller than the one reported or assumed.
+ * `window` is smaller than the assumed one once the server refused a request the estimate
+ * admitted: the real window is below that request.
  */
 export function compactionBudget(
   options: CompactionOptions,
   systemPrompt: string,
   messages: readonly BaseMessage[],
-  scale = 1,
+  window = assumedWindow(options),
 ): CompactionBudget {
-  const window = Math.floor(
-    (options.contextWindowTokens?.() ?? DEFAULT_CONTEXT_WINDOW_TOKENS) * scale,
-  );
   const percent = options.percent ?? DEFAULT_COMPACTION_PERCENT;
   // Never above what the provider admits once framing and output are reserved.
   const threshold = Math.min(
@@ -77,7 +82,11 @@ export function compactionBudget(
   const used = messages.reduce((total, message) => total + messageTokens(message), system);
   return {
     exceeded: used > threshold,
-    summaryCharacters: summaryCharacters(window),
+    summaryTokens: window - REQUEST_RESERVE_TOKENS,
+    materialsExceed: system + REQUEST_RESERVE_TOKENS > window,
+    estimate: (all) =>
+      all.reduce((total, message) => total + messageTokens(message), system) +
+      REQUEST_RESERVE_TOKENS,
     fit: (all) => fitted(all, threshold - system),
     keep: (all, refused) => {
       const room = refused ? 0 : (threshold - system) / 2;
@@ -103,12 +112,6 @@ function latestQuestion(messages: readonly BaseMessage[]): number {
     0,
     messages.findLastIndex((message) => HumanMessage.isInstance(message)),
   );
-}
-
-/** Half the summary request's input room in characters, so two-byte text fits too. */
-function summaryCharacters(window: number): number {
-  const input = window - REQUEST_RESERVE_TOKENS - estimateTokens(SUMMARY_INSTRUCTIONS);
-  return Math.max(1_000, Math.floor((input * ESTIMATED_BYTES_PER_TOKEN) / 2));
 }
 
 /** Tool results of the turn in progress: after the student's latest message. */

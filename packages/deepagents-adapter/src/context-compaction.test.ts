@@ -24,6 +24,34 @@ function admitted(request: ModelGatewayRequest, window: number): boolean {
   return input + 4096 + 8192 <= window;
 }
 
+/** The server refusing a request for its context. */
+function refusal(request: ModelGatewayRequest) {
+  return streamOf([
+    gatewayChunk(request, 0, "started"),
+    gatewayChunk(request, 1, "failed", {
+      code: "context-exceeded",
+      message: "The complete session exceeds the model context.",
+      retryable: false,
+    }),
+  ]);
+}
+
+/** Two turns on a plain agent over `gateway`, both expected to complete. */
+async function askTwice(gateway: ScriptedGateway): Promise<void> {
+  const agent = createAgentRuntime({
+    model: createMareaGatewayModel({ gateway, nextRequestId: requestIds() }),
+    checkpoint: createInMemoryCheckpointForTest(),
+    approvalTool: unusedTool,
+    systemPrompt: "Teach clearly.",
+  });
+  for (const [index, text] of ["Explícamelo todo", "Gracias"].entries()) {
+    const events = await collect(
+      agent.streamMessage({ sessionId: "s", messageId: `m-${String(index)}`, text }, signal()),
+    );
+    expect(events.at(-1)).toEqual({ type: "turn-completed" });
+  }
+}
+
 /** A ~20 KB Python file with Spanish comments; accents take two UTF-8 bytes. */
 const FILE = "# Función que calcula el área\nprint('año')\n".repeat(450);
 
@@ -40,15 +68,7 @@ function tutor(window: number, reportWindow: boolean, refuseAfterSummary = 0): S
   const step: GatewayScript = (request, streamSignal) => {
     const refuse = summarized && request.tools.length > 0 && refusals > 0;
     if (refuse) refusals -= 1;
-    if (refuse || !admitted(request, window))
-      return streamOf([
-        gatewayChunk(request, 0, "started"),
-        gatewayChunk(request, 1, "failed", {
-          code: "context-exceeded",
-          message: "The complete session exceeds the model context.",
-          retryable: false,
-        }),
-      ]);
+    if (refuse || !admitted(request, window)) return refusal(request);
     if (request.tools.length === 0) {
       summarized = true;
       return textResponse("Resumen.")(request, streamSignal);
@@ -176,18 +196,7 @@ const longAnswer: GatewayScript = (request) =>
 
 it("keeps a session usable after an answer longer than 65,536 characters", async () => {
   const gateway = new ScriptedGateway(longAnswer, textResponse("Vale."));
-  const agent = createAgentRuntime({
-    model: createMareaGatewayModel({ gateway, nextRequestId: requestIds() }),
-    checkpoint: createInMemoryCheckpointForTest(),
-    approvalTool: unusedTool,
-    systemPrompt: "Teach clearly.",
-  });
-  for (const [index, text] of ["Explícamelo todo", "Gracias"].entries()) {
-    const events = await collect(
-      agent.streamMessage({ sessionId: "s", messageId: `m-${String(index)}`, text }, signal()),
-    );
-    expect(events.at(-1)).toEqual({ type: "turn-completed" });
-  }
+  await askTwice(gateway);
   expect(gateway.requests[1]?.messages.some((message) => message.content.length > 65_536)).toBe(
     true,
   );
@@ -215,4 +224,25 @@ it("remembers the context window the server last reported", async () => {
   expect(model.contextWindowTokens).toBe(128_000);
   await model.invoke([new HumanMessage("hello")]);
   expect(model.contextWindowTokens).toBe(128_000);
+});
+
+it("recovers when the summary itself is refused by a window smaller than assumed", async () => {
+  // Nothing reports the window: 256,000 tokens are assumed while the model takes 16,000, and
+  // every request, summaries included, faces the real admission. The first answer is the
+  // 80,000-character one.
+  const script: GatewayScript = (request, streamSignal) => {
+    if (!admitted(request, 16_000)) return refusal(request);
+    if (request.tools.length === 0) return textResponse("Resumen.")(request, streamSignal);
+    return (request.messages.length > 2 ? textResponse("De nada.") : longAnswer)(
+      request,
+      streamSignal,
+    );
+  };
+  const gateway = new ScriptedGateway(...Array.from({ length: 30 }, () => script));
+  await askTwice(gateway);
+  const summaries = gateway.requests.filter((request) => request.tools.length === 0);
+  expect(summaries.some((request) => !admitted(request, 16_000))).toBe(true);
+  const accepted = summaries.at(-1);
+  expect(accepted !== undefined && admitted(accepted, 16_000)).toBe(true);
+  expect(gateway.requests.at(-1)?.messages.at(-1)?.content).toBe("Gracias");
 });
