@@ -154,13 +154,38 @@ describe("evaluation review surface", () => {
       if (evaluation.state === "failed")
         expect(html).toContain("Generation was interrupted. A new attempt needs a new draft.");
       const elements = reviewElements(view);
-      expect(reviewButton(elements, "Generate new draft").props.disabled).toBe(
-        evaluation.state === "queued" || evaluation.state === "running",
-      );
+      const active = evaluation.state === "queued" || evaluation.state === "running";
+      expect(reviewButton(elements, "Generate new draft").props.disabled).toBe(active);
+      expect(html.includes("Cancel evaluation")).toBe(active);
       if (evaluation.state === "approved")
         expect(elements.find((element) => element.type === "fieldset")?.props.disabled).toBe(true);
     }
   });
+
+  it.each(["queued", "running"] as const)(
+    "lets the teacher cancel a %s evaluation unless another action is in progress",
+    (variant) => {
+      const evaluation = TeacherEvaluationSchema.parse({ ...METADATA, state: variant });
+      const { controller, state } = setup({ evaluation, draft: null });
+      const cancel = vi.spyOn(controller, "cancel").mockResolvedValue();
+      const button = reviewButton(
+        reviewElements(<EvaluationModule locale="es" state={state} controller={controller} />),
+        "Cancelar evaluación",
+      );
+      expect(button.props.disabled).toBe(false);
+      button.props.onClick?.();
+      expect(cancel).toHaveBeenCalledOnce();
+      const busy = setup({ evaluation, draft: null, busy: true });
+      expect(
+        reviewButton(
+          reviewElements(
+            <EvaluationModule locale="en" state={busy.state} controller={busy.controller} />,
+          ),
+          "Cancel evaluation",
+        ).props.disabled,
+      ).toBe(true);
+    },
+  );
 
   it.each(["generate", "approve"] as const)(
     "locks edits after an uncertain %s and exposes only its matching retry",

@@ -100,6 +100,17 @@ export const ApproveEvaluationRequestSchema = z
   .strict()
   .readonly();
 
+/** Stops a queued or running evaluation; it becomes failed as interrupted and can be regenerated. */
+export const CancelEvaluationRequestSchema = z
+  .object({
+    ...envelope,
+    kind: z.literal("evaluation-cancel"),
+    runId: RunIdSchema,
+    evaluationId: EvaluationIdSchema,
+  })
+  .strict()
+  .readonly();
+
 export const EvaluationResponseSchema = z
   .object({
     ...envelope,
@@ -114,4 +125,5 @@ export type EvaluationFailure = z.infer<typeof EvaluationFailureSchema>;
 export type EvaluationQuery = z.infer<typeof EvaluationQuerySchema>;
 export type GenerateEvaluationRequest = z.infer<typeof GenerateEvaluationRequestSchema>;
 export type ApproveEvaluationRequest = z.infer<typeof ApproveEvaluationRequestSchema>;
+export type CancelEvaluationRequest = z.infer<typeof CancelEvaluationRequestSchema>;
 export type EvaluationResponse = z.infer<typeof EvaluationResponseSchema>;

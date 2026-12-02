@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
-import { evaluationFixture, NOW } from "../../test-support/evaluation-fixture.js";
+import {
+  cancelRequest,
+  evaluationFixture,
+  NOW,
+  teacher,
+} from "../../test-support/evaluation-fixture.js";
 import { SqliteUsageLedger } from "../platform/persistence/sqlite-usage-ledger.js";
 import { createEvaluationModule } from "./evaluation-module.js";
 import { EvaluationGenerationError } from "./generation-error.js";
@@ -46,6 +51,43 @@ describe("evaluation composition lifecycle", () => {
       await vi.advanceTimersByTimeAsync(10);
       expect(closeAbandonedRuns).toHaveBeenCalledTimes(2);
       await module.stop();
+    } finally {
+      vi.useRealTimers();
+      test.database.close();
+    }
+  });
+  it("lets a teacher cancel a generation that never ends and frees its slot", async () => {
+    vi.useFakeTimers();
+    const test = evaluationFixture();
+    try {
+      const cancellations: boolean[] = [];
+      const module = createEvaluationModule({
+        ...moduleOptions(test),
+        providers: {
+          resolve: () => ({
+            // A provider that never answers and ignores cancellation.
+            stream: (_request, cancellation) => ({
+              [Symbol.asyncIterator]: () => ({
+                next: () => {
+                  cancellation.subscribe(() => cancellations.push(cancellation.aborted));
+                  return new Promise<IteratorResult<never>>(() => undefined);
+                },
+              }),
+            }),
+          }),
+        },
+      });
+      test.queue();
+      module.start();
+      await vi.advanceTimersByTimeAsync(10);
+      expect(test.repository.latest(teacher, "run:b")).toMatchObject({ state: "running" });
+      expect(module.service.cancel(teacher, cancelRequest()).evaluation).toMatchObject({
+        state: "failed",
+        failure: "interrupted",
+      });
+      expect(cancellations).toEqual([true]);
+      await module.stop();
+      expect(test.repository.latest(teacher, "run:b")).toMatchObject({ failure: "interrupted" });
     } finally {
       vi.useRealTimers();
       test.database.close();

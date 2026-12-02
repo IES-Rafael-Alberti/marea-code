@@ -147,6 +147,9 @@ export function createServices(provider: InferenceProvider): TeacherProductServi
       approve() {
         throw new TeacherDomainError("run.unavailable");
       },
+      cancel() {
+        throw new TeacherDomainError("run.unavailable");
+      },
     },
     notices: {
       lookup() {

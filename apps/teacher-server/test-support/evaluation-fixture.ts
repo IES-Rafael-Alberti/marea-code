@@ -1,5 +1,6 @@
 import {
   ApproveEvaluationRequestSchema,
+  CancelEvaluationRequestSchema,
   CanonicalRunEventSchema,
   EvaluationDraftSchema,
   GenerateEvaluationRequestSchema,
@@ -39,6 +40,16 @@ export function reviewRequest(evaluationId = "evaluation:1") {
     evaluationId,
     idempotencyKey: "review:1",
     draft: EVALUATION_DRAFT,
+  });
+}
+
+export function cancelRequest(evaluationId = "evaluation:1") {
+  return CancelEvaluationRequestSchema.parse({
+    kind: "evaluation-cancel",
+    protocolVersion: "0.1",
+    requestId: "request:cancel",
+    runId: "run:b",
+    evaluationId,
   });
 }
 

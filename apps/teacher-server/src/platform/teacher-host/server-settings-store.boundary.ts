@@ -3,6 +3,7 @@ import {
   existsSync,
   fsyncSync,
   linkSync,
+  lstatSync,
   openSync,
   renameSync,
   unlinkSync,
@@ -19,13 +20,28 @@ import {
   type ServerSettingsStore,
 } from "../../server-settings/contracts.js";
 
+/** Everything that changes when a path is replaced, rewritten, re-owned or re-permissioned
+ * (on Windows an ACL change updates the change time). */
+function identity(path: string): string {
+  const status = lstatSync(path, { bigint: true });
+  return `${String(status.dev)}:${String(status.ino)}:${String(status.mode)}:${String(status.uid)}:${String(status.size)}:${String(status.mtimeNs)}:${String(status.ctimeNs)}`;
+}
+
 /** Used only while the host or offline CLI owns the installation lock. */
 export function serverSettingsStore(root: string): ServerSettingsStore {
-  const path = join(root, "config", "server-settings.json");
+  const directory = join(root, "config");
+  const path = join(directory, "server-settings.json");
+  // The full privacy inspection is a PowerShell ACL audit on Windows. It runs at the first read
+  // and again whenever the settings file or its directory changes, never on every request.
+  let verified: string | undefined;
   const read = (): ServerSettings | null => {
     if (!existsSync(path)) return null;
-    if (privateDescendantKind(root, path, currentUid()) !== "file")
-      throw new ServerSettingsError(503);
+    const current = `${identity(directory)}|${identity(path)}`;
+    if (current !== verified) {
+      if (privateDescendantKind(root, path, currentUid()) !== "file")
+        throw new ServerSettingsError(503);
+      verified = current;
+    }
     return ServerSettingsSchema.parse(
       JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(readBoundedBytes(path, 262144))),
     );
