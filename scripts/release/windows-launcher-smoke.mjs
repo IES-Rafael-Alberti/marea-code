@@ -24,6 +24,18 @@ import {
 // Runs the generated marea.cmd with the real cmd.exe and PowerShell, against a compiled stub
 // standing in for marea-install.exe, so arguments, exit codes and file replacement are observable.
 assert.equal(process.platform, "win32");
+/** The process that held the uninstall copy may take a few seconds more to release it. */
+async function removeScratch() {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      rmSync(scratch, { recursive: true, force: true });
+      return;
+    } catch (error) {
+      if (attempt >= 60) throw error;
+      await sleep(1000);
+    }
+  }
+}
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), "marea-command-launcher-")));
 const stubSource = join(scratch, "stub.mjs");
 writeFileSync(
@@ -258,6 +270,5 @@ try {
     "Windows command launcher passed: arguments, exit codes, restricted PowerShell, rejected pointers, portable uninstall and legacy replacement.\n",
   );
 } finally {
-  // The process that held the uninstall copy may take a moment to release the folder.
-  rmSync(scratch, { recursive: true, force: true, maxRetries: 30, retryDelay: 1000 });
+  await removeScratch();
 }
