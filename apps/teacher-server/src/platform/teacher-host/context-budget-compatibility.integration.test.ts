@@ -5,11 +5,12 @@ import {
   OpenRunResponseSchema,
 } from "@marea/protocol";
 vi.mock("bun:sqlite", () => import("../operations/retention/retention-bun-sqlite.fixture.js"));
-import { teachingConfiguration } from "../../../test-support/teaching-fixture.js";
-import { request, openRequest } from "../../product-http/product-http.fixture.js";
-import { composedHost, login, seededDatabase } from "./teacher-services.fixture.js";
 import { syntheticOperatorPolicy } from "../../teaching/configuration/dashboard-module.fixture.js";
+import { openRequest, request } from "../../product-http/product-http.fixture.js";
+import { teachingConfiguration } from "../../../test-support/teaching-fixture.js";
+import { composedHost, login, seededDatabase } from "./teacher-services.fixture.js";
 
+/** A host whose class freezes `compactionPercent` into new tutoring snapshots. */
 async function hostWith(compactionPercent: number | undefined) {
   const base = teachingConfiguration("tutoring");
   const host = await composedHost(
