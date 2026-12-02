@@ -145,6 +145,11 @@ const englishCatalog = {
   "student.tui.command.usage-description": "show or hide the tokens used in this session",
   "student.tui.composer.placeholder": "Write to Marea…",
   "student.tui.failure.recovery-pending": "A saved turn is waiting for explicit resumption.",
+  "student.tui.failure.startup-failed": "The tutor could not prepare its introduction.",
+  "student.tui.failure.startup-next":
+    "Write your question to start with it, or use /retry to try again.",
+  "student.tui.failure.startup-read-only":
+    "During its introduction the tutor can only read the project, but it tried to change it.",
   "student.tui.failure.deadline-exceeded":
     "The configured time limit for this request was reached.",
   "student.tui.failure.budget-exhausted":

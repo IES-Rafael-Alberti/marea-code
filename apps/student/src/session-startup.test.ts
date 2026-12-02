@@ -260,7 +260,11 @@ describe("durable internal tutor startup", () => {
     expect(rejection).toBeInstanceOf(TurnAttemptFailed);
     if (rejection instanceof TurnAttemptFailed) {
       expect(rejection.prefix).toBe("I will help. ");
-      expect(rejection.cause.message).toBe("Tutor startup cannot request workspace writes.");
+      expect(rejection.cause).toMatchObject({
+        diagnosticCode: "startup.read-only",
+        message: "Tutor startup can only read the project.",
+        name: "StartupReadOnlyError",
+      });
     }
     expect(test.workspace.calls).toEqual([]);
     expect(test.studentInterface.prompts).toEqual([]);

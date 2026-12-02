@@ -16,19 +16,30 @@ export function prepareStoredStartup(run: StoredRun, response: OpenRunResponse):
     }
     return run;
   }
-  if (progress === "started")
-    throw new Error("Tutor startup cannot resume without its durable local checkpoint.");
+  // Without its local copy, a startup the server saw begin starts over; its start is not repeated.
+  const started = progress === "started";
   return {
     ...run,
+    ...(started ? { eventKeys: [...run.eventKeys, "startup:started"] } : {}),
     turns: [
       ...run.turns,
       {
         kind: "startup",
         messageId: STARTUP_MESSAGE_ID,
-        state: progress === "pending" ? "started" : progress,
+        state: progress === "pending" || started ? "started" : progress,
       },
     ],
   };
+}
+
+/** Refuses workspace changes while the tutor prepares its read-only introduction. */
+export class StartupReadOnlyError extends Error {
+  readonly diagnosticCode = "startup.read-only";
+
+  constructor() {
+    super("Tutor startup can only read the project.");
+    this.name = "StartupReadOnlyError";
+  }
 }
 
 export function recordStartupProgress(

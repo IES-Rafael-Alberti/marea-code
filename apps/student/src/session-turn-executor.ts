@@ -39,6 +39,7 @@ import { StoredTurnFailure } from "./contracts.js";
 import { attemptFailure } from "./turn-failure.boundary.js";
 import { appendText, restartText } from "./turn-text.js";
 import { LocalSession } from "./local-session.js";
+import { StartupReadOnlyError } from "./local-startup.js";
 type WriteApprovalEvent = Extract<AgentEvent, { readonly type: "write-approval-required" }>;
 type ApprovalRequest = Omit<WriteApprovalEvent, "type">;
 export interface ActiveRun {
@@ -71,7 +72,9 @@ export class SessionTurnExecutor {
   ): Promise<void> {
     if (identity.messageId === STARTUP_MESSAGE_ID)
       throw new Error("The tutor startup identity is reserved.");
-    if ((await this.options.localSession.findTurn(STARTUP_MESSAGE_ID))?.state === "started") {
+    // A failed startup gives way to the student's question, which supersedes it.
+    const startup = await this.options.localSession.findTurn(STARTUP_MESSAGE_ID);
+    if (startup?.state === "started" && startup.lastFailure === undefined) {
       throw new Error("Tutor startup must finish before student messages.");
     }
     return this.sendTurn(identity, { startup: false, text }, signal);
@@ -186,8 +189,10 @@ export class SessionTurnExecutor {
     }
   }
 
+  /** The student may always try the tutor startup again; it changes nothing in the project. */
   private assertRetryAllowed(turn: StoredTurn | null): void {
-    if (turn?.lastFailure?.retryable === false) throw new StoredTurnFailure(turn.lastFailure);
+    if (turn?.lastFailure?.retryable === false && turn.kind !== "startup")
+      throw new StoredTurnFailure(turn.lastFailure);
   }
 
   private async clearFailure(turn: StoredTurn | null): Promise<void> {
@@ -312,8 +317,9 @@ export class SessionTurnExecutor {
         assistantText,
         allowWrites,
       );
+    if (!allowWrites) throw new StartupReadOnlyError();
     if (event.type === "operation-approval-required") {
-      if (!allowWrites || this.options.operations === undefined)
+      if (this.options.operations === undefined)
         throw new Error("Operations are unavailable in this turn.");
       return resolveOperation(
         this.options,
@@ -325,7 +331,6 @@ export class SessionTurnExecutor {
         signal,
       );
     }
-    if (!allowWrites) throw new Error("Tutor startup cannot request workspace writes.");
     if (event.type === "approval-batch-required") {
       const decideWrite = this.batchWrite(active, identity, assistantText, signal);
       return batchEvents(

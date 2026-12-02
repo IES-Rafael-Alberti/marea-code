@@ -57,6 +57,24 @@ function appendMessage(
   return Object.freeze([...messages, Object.freeze(message)]);
 }
 
+/**
+ * A tutor startup that failed never blocks the conversation: the student can always retry it or
+ * write a question instead, unless the session itself is gone.
+ */
+function startupFailure(failure: TurnFailureInfo | undefined): TurnFailureInfo | undefined {
+  if (failure?.recoverable === false) return failure;
+  return {
+    ...(failure ?? { detail: "", hasPrefix: false, kind: "unexpected", recoverable: true }),
+    retryable: true,
+    startup: true,
+  };
+}
+
+function initialFailure(initialTurn: ConversationPendingTurn | undefined) {
+  if (initialTurn?.failure === undefined) return undefined;
+  return initialTurn.kind === "startup" ? startupFailure(initialTurn.failure) : initialTurn.failure;
+}
+
 function initialSnapshot(initialTurn: ConversationPendingTurn | undefined): ConversationSnapshot {
   const messages: ConversationMessage[] = [];
   if (initialTurn !== undefined) {
@@ -66,17 +84,21 @@ function initialSnapshot(initialTurn: ConversationPendingTurn | undefined): Conv
       messages.push({ author: "marea", text: initialTurn.assistantText });
     }
   }
-  return Object.freeze({
-    approval: null,
-    messages: Object.freeze(messages.map((message) => Object.freeze(message))),
-    ...(initialTurn?.failure === undefined ? {} : { failure: initialTurn.failure }),
-    status:
-      initialTurn?.failure !== undefined
-        ? "failed"
-        : initialTurn === undefined
-          ? "ready"
-          : "streaming",
-  });
+  return Object.freeze(
+    withFailure(
+      {
+        approval: null,
+        messages: Object.freeze(messages.map((message) => Object.freeze(message))),
+        status:
+          initialTurn?.failure !== undefined
+            ? "failed"
+            : initialTurn === undefined
+              ? "ready"
+              : "streaming",
+      },
+      initialFailure(initialTurn),
+    ),
+  );
 }
 
 export function createConversationController(
@@ -95,6 +117,8 @@ export function createConversationController(
     options.initialTurn?.failure === undefined ? (options.initialTurn ?? null) : null;
   let pendingApproval: PendingApproval | null = null;
   const automaticRetries = new AutomaticRetries(options.automaticRetries);
+  const startupMessageId =
+    options.initialTurn?.kind === "startup" ? options.initialTurn.messageId : null;
   let current = initialSnapshot(options.initialTurn);
   const questions = createQuestionChannel();
 
@@ -152,9 +176,10 @@ export function createConversationController(
     failedTurn = { messageId: failed.messageId, text: failed.text };
     // An unclassified rejection carries no failure key; the presentation
     // renders its generic message and the key stays absent (no stale data).
-    const snapshot = withFailure({ ...current, approval: null, status: "failed" }, failure);
+    const shown = failed.messageId === startupMessageId ? startupFailure(failure) : failure;
+    const snapshot = withFailure({ ...current, approval: null, status: "failed" }, shown);
     if (pendingApproval?.messageId === failed.messageId) {
-      resolveApproval("rejected", "failed", failure);
+      resolveApproval("rejected", "failed", shown);
     } else {
       update(snapshot);
     }
