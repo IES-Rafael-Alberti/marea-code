@@ -1,7 +1,7 @@
-import { ModelStreamError, type AgentMessageTurn } from "@marea/deepagents-adapter";
+import { ModelStreamError } from "@marea/deepagents-adapter";
 import { expect, it } from "vitest";
 
-import type { AgentEvent } from "./contracts.js";
+import type { AgentEvent, AgentMessageTurn } from "./contracts.js";
 import { createFixtureController } from "./student.fixture.js";
 import { StartupFixtureAgent, StartupFixtureServer } from "./startup.fixture.js";
 
