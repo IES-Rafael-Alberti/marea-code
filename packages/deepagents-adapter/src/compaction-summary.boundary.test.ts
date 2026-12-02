@@ -1,8 +1,10 @@
 import { type BaseMessage, HumanMessage } from "@langchain/core/messages";
+import { estimateRequestTokens } from "@marea/plugin-api";
 import { expect, it, vi } from "vitest";
 
 import {
   requestTokens,
+  SUMMARY_INSTRUCTIONS,
   summarize,
   type SummaryAllowance,
   type SummaryModel,
@@ -142,4 +144,17 @@ it("admits a request estimated at exactly the allowance", async () => {
   const allowance = { tokens: requestTokens(text), ledger: ledger() };
   await summarize(exact, turns(1, 300, "€"), allowance);
   expect(sent).toEqual([text]);
+});
+
+it("estimates a summary request as the provider receives it after the gateway", () => {
+  const text = 'Tool result: "a\\b"\n';
+  expect(requestTokens(text)).toBe(
+    estimateRequestTokens({
+      messages: [
+        { content: SUMMARY_INSTRUCTIONS, role: "system" },
+        { content: text, role: "user" },
+      ],
+      tools: [],
+    }),
+  );
 });

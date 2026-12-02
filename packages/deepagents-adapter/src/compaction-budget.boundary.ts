@@ -89,7 +89,7 @@ export function compactionBudget(
   return {
     exceeded: used > threshold,
     summaryTokens: window - REQUEST_RESERVE_TOKENS,
-    materialsExceed: reported !== undefined && system + REQUEST_FRAMING_TOKENS > reported,
+    materialsExceed: system + REQUEST_FRAMING_TOKENS > (reported ?? Number.POSITIVE_INFINITY),
     estimate: (all) =>
       all.reduce((total, message) => total + messageTokens(message), system) +
       REQUEST_RESERVE_TOKENS,
