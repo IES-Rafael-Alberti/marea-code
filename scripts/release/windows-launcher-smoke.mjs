@@ -13,6 +13,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
+import { setTimeout as sleep } from "node:timers/promises";
 import {
   ACTIVE_POINTER,
   legacyWindowsCommand,
@@ -27,11 +28,24 @@ const scratch = realpathSync(mkdtempSync(join(tmpdir(), "marea-command-launcher-
 const stubSource = join(scratch, "stub.mjs");
 writeFileSync(
   stubSource,
-  `import { appendFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+  `import { spawn } from "node:child_process";
+import { appendFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 appendFileSync(process.env.MAREA_STUB_RECEIPT, JSON.stringify({ argv: process.argv.slice(2), exe: process.execPath }) + "\\n");
 const bin = process.env.MAREA_STUB_BIN;
 if (process.env.MAREA_STUB_ACTION === "remove-bin") rmSync(bin, { recursive: true, force: true });
+if (process.env.MAREA_STUB_ACTION === "lock-copy") {
+  // Keeps a file next to the temporary copy open, so the launcher cannot remove that folder.
+  const held = join(dirname(process.execPath), "held.bin");
+  writeFileSync(held, "held");
+  const holder = spawn(
+    "powershell.exe",
+    ["-NoProfile", "-Command", "$f=[IO.File]::Open($env:MAREA_HELD,'Open','Read','None'); Start-Sleep 20"],
+    { detached: true, stdio: "ignore", env: { ...process.env, MAREA_HELD: held } },
+  );
+  holder.unref();
+  await new Promise((resolve) => setTimeout(resolve, 4000));
+}
 if (process.env.MAREA_STUB_ACTION === "rewrite") {
   // The same replacement the installer performs while the legacy launcher is still running.
   const next = join(bin, "marea.cmd.next");
@@ -184,6 +198,18 @@ try {
     const refused = throughCmd("uninstall", { MAREA_STUB_EXIT: code });
     assert.equal(refused.status, Number(code), refused.stderr);
     assert.deepEqual(readdirSync(temp), []);
+  }
+  // A copy that cannot be removed does not hide uninstall's own outcome.
+  const locked = throughCmd("uninstall", { MAREA_STUB_ACTION: "lock-copy", MAREA_STUB_EXIT: "7" });
+  assert.equal(locked.status, 7, locked.stderr);
+  assert.equal(readdirSync(temp).length, 1, "The locked temporary copy should remain");
+  for (let attempt = 0; readdirSync(temp).length > 0; attempt += 1) {
+    assert.ok(attempt < 60, "The locked temporary copy was never released");
+    try {
+      rmSync(join(temp, readdirSync(temp)[0]), { recursive: true, force: true });
+    } catch {
+      await sleep(1000);
+    }
   }
   const removed = throughCmd("uninstall --yes", {
     MAREA_STUB_ACTION: "remove-bin",

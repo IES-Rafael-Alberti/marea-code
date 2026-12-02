@@ -122,6 +122,32 @@ try {
       readFileSync(join(root, "programs", ACTIVE_POINTER), "utf8"),
       `${studentCurrent}\r\n`,
     );
+    // A launcher edited by hand, first line included, is kept until the student runs the exact
+    // repair command the notice prints, which works whatever the launcher does.
+    const edited = windowsLauncher("student").replace(
+      "setlocal DisableDelayedExpansion\r\n",
+      "setlocal DisableDelayedExpansion\r\nset MAREA_CUSTOM=1\r\n",
+    );
+    writeFileSync(launcher, edited);
+    const kept = launch("--version");
+    assert.equal(kept.status, 0, kept.stderr);
+    assert.equal(readFileSync(launcher, "utf8"), edited);
+    const repair = kept.stderr.trimEnd().split("\n").at(-1);
+    assert.match(
+      repair,
+      /marea-install\.exe" preview run student --root ".+" -- repair-launcher$/u,
+    );
+    rmSync(launcher);
+    const repaired = spawnSync("cmd.exe", ["/d", "/s", "/c", `"${repair}"`], {
+      encoding: "utf8",
+      timeout: 60_000,
+      windowsVerbatimArguments: true,
+      env: { ...process.env, HOME: scratch, USERPROFILE: scratch },
+    });
+    assert.equal(repaired.status, 0, repaired.stderr);
+    assert.equal(repaired.stdout, "Lanzador preparado. Ya puedes escribir marea.\n");
+    assert.equal(readFileSync(launcher, "utf8"), windowsLauncher("student"));
+    assert.equal(launch("--version").stderr, "");
   }
   const version = launch("--version");
   assert.equal(version.status, 0, `Managed launcher failed: ${version.stderr}`);

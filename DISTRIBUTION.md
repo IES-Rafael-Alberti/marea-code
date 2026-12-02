@@ -581,8 +581,11 @@ the active release from the plain-text pointer `programs/active.txt`, which ever
 install, update and rollback writes after `active.json` and which must hold exactly
 one line. Each start rewrites an outdated `.cmd`, removes the previous `marea.ps1`
 and repairs the pointer. An update also starts the release it has just installed,
-before it finishes, so `marea` works straight away. Launchers edited by hand are
-never replaced: Marea reports them and recreates them only after you delete them.
+before it finishes, so `marea` works straight away. Launchers edited by hand, even when their first line is unchanged, are kept: Marea
+leaves them in place, warns on each start and prints the command that replaces them.
+That command runs the installed program directly, so it works whatever the launchers
+do. For the default student installation it looks like this (in `cmd.exe`):
+`"%USERPROFILE%\.marea-preview\student\programs\student-<version>\marea-install.exe" preview run student --root "%USERPROFILE%\.marea-preview\student" -- repair-launcher`.
 An installation on preview 49 or earlier performs its next update with its own,
 older program, which cannot do this hand-over: it is converted the next time Marea
 starts. Until then, students blocked by the policy can type `marea.cmd` (also

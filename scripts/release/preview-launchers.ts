@@ -53,9 +53,6 @@ exit $LASTEXITCODE
   ];
 }
 
-/** First line of every command launcher written from preview 50 on, whatever its version. */
-export const WINDOWS_LAUNCHER_HEADER = "@rem Marea launcher";
-
 /** The `.cmd` written up to preview 49: it started the PowerShell launcher next to it. */
 export const legacyWindowsCommand = (selected: string): string =>
   `@echo off\r\npowershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0${launcherName(selected)}.ps1" %*\r\n`;
@@ -69,7 +66,7 @@ export const legacyWindowsCommand = (selected: string): string =>
  */
 export function windowsLauncher(selected: string): string {
   const jump = "@goto marea_run\r\n";
-  const header = WINDOWS_LAUNCHER_HEADER;
+  const header = "@rem Marea launcher";
   const padding = legacyWindowsCommand(selected).length - header.length - jump.length - 2;
   const program = `preview run ${selected} --root "%MAREA_ROOT%" -- %*`;
   const findstr = '"%SystemRoot%\\System32\\findstr.exe"';
@@ -102,9 +99,10 @@ export function windowsLauncher(selected: string): string {
     'md "%MAREA_COPY%" || exit /b 1',
     'copy /b /y "%MAREA_PROGRAM%" "%MAREA_COPY%\\marea-install.exe" >nul || (rd /s /q "%MAREA_COPY%" & exit /b 1)',
     // Uninstall removes this file. A batch file that disappears fails on its next read, so
-    // `(goto)` first leaves it; the rest of the line still runs, removes the copy and reports
-    // uninstall's own exit code, which `call` reads only after the program ended.
-    `"%MAREA_COPY%\\marea-install.exe" ${program} & (goto) 2>nul & rd /s /q "%MAREA_COPY%" 2>nul & call "%SystemRoot%\\System32\\cmd.exe" /d /c exit %%ERRORLEVEL%%`,
+    // `(goto)` first leaves it; the rest of the line still runs. `call` saves uninstall's exit
+    // code as soon as it returns, before the best-effort removal of the copy, and reports it.
+    // Leaving the file also ends `setlocal`, so a calling cmd.exe session keeps that variable.
+    `"%MAREA_COPY%\\marea-install.exe" ${program} & (goto) 2>nul & call set "MAREA_UNINSTALL_CODE=%%ERRORLEVEL%%" & rd /s /q "%MAREA_COPY%" 2>nul & call "%SystemRoot%\\System32\\cmd.exe" /d /c exit %%MAREA_UNINSTALL_CODE%%`,
     ":marea_invalid",
     "echo Marea no encuentra su programa activo. Vuelve a ejecutar el instalador. 1>&2",
     "exit /b 1",

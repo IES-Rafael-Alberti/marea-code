@@ -46,7 +46,11 @@ import {
   shellLiteral,
   windowsLauncher,
 } from "./preview-launchers.js";
-import { handOverWindowsLaunchers, refreshWindowsLaunchers } from "./windows-launchers.boundary.js";
+import {
+  handOverWindowsLaunchers,
+  refreshWindowsLaunchers,
+  repairWindowsLaunchers,
+} from "./windows-launchers.boundary.js";
 
 const executableSuffix = () => (process.platform === "win32" ? ".exe" : "");
 
@@ -411,6 +415,8 @@ export async function previewMain(argv: readonly string[]): Promise<void> {
     JSON.parse(readFileSync(join(root, "preview.json"), "utf8")),
   );
   if (settings.component !== request.selected) throw new Error("Component selection mismatch");
+  if (request.forwarded[0] === "repair-launcher")
+    return repairWindowsLaunchers(root, request.selected);
   refreshWindowsLaunchers(root, request.selected);
   if (request.forwarded[0] === "uninstall")
     return uninstallPreview(root, settings, request.forwarded.slice(1));

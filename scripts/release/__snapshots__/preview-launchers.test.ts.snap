@@ -139,7 +139,7 @@ rem Windows cannot remove a running program, so uninstall runs from a temporary 
 set "MAREA_COPY=%TEMP%\\marea-%RANDOM%%RANDOM%%RANDOM%"
 md "%MAREA_COPY%" || exit /b 1
 copy /b /y "%MAREA_PROGRAM%" "%MAREA_COPY%\\marea-install.exe" >nul || (rd /s /q "%MAREA_COPY%" & exit /b 1)
-"%MAREA_COPY%\\marea-install.exe" preview run server --root "%MAREA_ROOT%" -- %* & (goto) 2>nul & rd /s /q "%MAREA_COPY%" 2>nul & call "%SystemRoot%\\System32\\cmd.exe" /d /c exit %%ERRORLEVEL%%
+"%MAREA_COPY%\\marea-install.exe" preview run server --root "%MAREA_ROOT%" -- %* & (goto) 2>nul & call set "MAREA_UNINSTALL_CODE=%%ERRORLEVEL%%" & rd /s /q "%MAREA_COPY%" 2>nul & call "%SystemRoot%\\System32\\cmd.exe" /d /c exit %%MAREA_UNINSTALL_CODE%%
 :marea_invalid
 echo Marea no encuentra su programa activo. Vuelve a ejecutar el instalador. 1>&2
 exit /b 1
@@ -169,7 +169,7 @@ rem Windows cannot remove a running program, so uninstall runs from a temporary 
 set "MAREA_COPY=%TEMP%\\marea-%RANDOM%%RANDOM%%RANDOM%"
 md "%MAREA_COPY%" || exit /b 1
 copy /b /y "%MAREA_PROGRAM%" "%MAREA_COPY%\\marea-install.exe" >nul || (rd /s /q "%MAREA_COPY%" & exit /b 1)
-"%MAREA_COPY%\\marea-install.exe" preview run student --root "%MAREA_ROOT%" -- %* & (goto) 2>nul & rd /s /q "%MAREA_COPY%" 2>nul & call "%SystemRoot%\\System32\\cmd.exe" /d /c exit %%ERRORLEVEL%%
+"%MAREA_COPY%\\marea-install.exe" preview run student --root "%MAREA_ROOT%" -- %* & (goto) 2>nul & call set "MAREA_UNINSTALL_CODE=%%ERRORLEVEL%%" & rd /s /q "%MAREA_COPY%" 2>nul & call "%SystemRoot%\\System32\\cmd.exe" /d /c exit %%MAREA_UNINSTALL_CODE%%
 :marea_invalid
 echo Marea no encuentra su programa activo. Vuelve a ejecutar el instalador. 1>&2
 exit /b 1

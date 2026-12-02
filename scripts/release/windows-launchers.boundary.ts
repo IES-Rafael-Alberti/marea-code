@@ -8,7 +8,6 @@ import {
   launcherName,
   legacyPowershellLaunchers,
   legacyWindowsCommand,
-  WINDOWS_LAUNCHER_HEADER,
   windowsLauncher,
 } from "./preview-launchers.js";
 
@@ -16,18 +15,19 @@ function currentContent(path: string): string | undefined {
   return existsSync(path) ? readFileSync(path, "utf8") : undefined;
 }
 
-/** Missing, or written by Marea in any released form; anything else was edited by hand. */
-function generatedByMarea(
-  content: string | undefined,
-  generated: readonly string[],
-  header?: string,
-): boolean {
-  return (
-    content === undefined ||
-    generated.includes(content) ||
-    (header !== undefined && content.startsWith(header))
-  );
+/** Missing, or exactly a form Marea released; anything else was edited by hand. */
+function generatedByMarea(content: string | undefined, generated: readonly string[]): boolean {
+  return content === undefined || generated.includes(content);
 }
+
+/**
+ * Every command launcher Marea released: the one that started PowerShell, then the current one.
+ * When the current launcher changes, its previous body must stay in this list.
+ */
+const releasedCommandLaunchers = (selected: string): readonly string[] => [
+  legacyWindowsCommand(selected),
+  windowsLauncher(selected),
+];
 
 /**
  * Brings an installed Windows launcher folder to the current form on every start, so updates
@@ -36,8 +36,8 @@ function generatedByMarea(
  * over the `.cmd` and its script policy may block, is removed. Launchers edited by hand are kept
  * and reported. A failure keeps the old launchers.
  */
-export function refreshWindowsLaunchers(root: string, selected: string): void {
-  if (process.platform !== "win32") return;
+export function refreshWindowsLaunchers(root: string, selected: string, repair = false): boolean {
+  if (process.platform !== "win32") return true;
   const bin = join(root, "bin");
   try {
     const programs = join(root, "programs");
@@ -49,13 +49,20 @@ export function refreshWindowsLaunchers(root: string, selected: string): void {
     const script = join(bin, `${name}.ps1`);
     const existing = currentContent(command);
     if (
-      !generatedByMarea(existing, [legacyWindowsCommand(selected)], WINDOWS_LAUNCHER_HEADER) ||
-      !generatedByMarea(currentContent(script), legacyPowershellLaunchers(root, selected))
+      !repair &&
+      (!generatedByMarea(existing, releasedCommandLaunchers(selected)) ||
+        !generatedByMarea(currentContent(script), legacyPowershellLaunchers(root, selected)))
     ) {
+      // The running program is the installed one, so this command repairs whatever launcher
+      // the student uses, and it keeps the custom launchers until the student runs it.
+      const program =
+        activation === null
+          ? `${name}.cmd`
+          : `"${join(programs, activation.current, "marea-install.exe")}" preview run ${selected} --root "${root}" --`;
       process.stderr.write(
-        `Marea no ha cambiado los lanzadores de ${bin} porque se han modificado a mano. Si quieres el lanzador que no necesita PowerShell, borra ${name}.cmd y ${name}.ps1: Marea los creará la próxima vez que se inicie.\n`,
+        `Marea no ha cambiado los lanzadores de ${bin} porque se han modificado a mano. Para sustituirlos por el lanzador que no necesita PowerShell, ejecuta:\n${program} repair-launcher\n`,
       );
-      return;
+      return false;
     }
     const content = windowsLauncher(selected);
     if (existing !== content) {
@@ -64,12 +71,23 @@ export function refreshWindowsLaunchers(root: string, selected: string): void {
       renameSync(next, command);
     }
     rmSync(script, { force: true });
+    return true;
   } catch {
     // Starting Marea matters more than the launcher form; the next start tries again.
     process.stderr.write(
       `No se ha podido actualizar el lanzador de Marea en ${bin}. Marea se inicia igualmente y lo reintentará la próxima vez.\n`,
     );
+    return false;
   }
+}
+
+/** `repair-launcher`: replaces the launchers, including hand-edited ones, at the student's request. */
+export function repairWindowsLaunchers(root: string, selected: string): void {
+  if (!refreshWindowsLaunchers(root, selected, true)) {
+    process.exitCode = 1;
+    return;
+  }
+  process.stdout.write(`Lanzador preparado. Ya puedes escribir ${launcherName(selected)}.\n`);
 }
 
 /**

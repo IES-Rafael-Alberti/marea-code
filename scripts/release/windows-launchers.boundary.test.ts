@@ -26,7 +26,11 @@ import {
   legacyWindowsCommand,
   windowsLauncher,
 } from "./preview-launchers.js";
-import { handOverWindowsLaunchers, refreshWindowsLaunchers } from "./windows-launchers.boundary.js";
+import {
+  handOverWindowsLaunchers,
+  refreshWindowsLaunchers,
+  repairWindowsLaunchers,
+} from "./windows-launchers.boundary.js";
 
 const platform = Object.getOwnPropertyDescriptor(process, "platform");
 const roots: string[] = [];
@@ -127,18 +131,19 @@ it.each([0, 1, 2, 3])("recognizes the released PowerShell launcher shape %s", (s
   expect(readdirSync(join(root, "bin"))).toEqual(["marea.cmd"]);
 });
 
-it("replaces an earlier command launcher of the current kind", () => {
-  const root = legacyInstallation("server", "marea-teacher");
-  rmSync(join(root, "bin", "marea-teacher.ps1"));
-  writeFileSync(join(root, "bin", "marea-teacher.cmd"), "@rem Marea launcher\r\nolder\r\n");
-  refreshWindowsLaunchers(root, "server");
-  expect(readFileSync(join(root, "bin", "marea-teacher.cmd"), "utf8")).toBe(
-    windowsLauncher("server"),
+/** The current launcher with one line a teacher might add, its first line unchanged. */
+const editedLauncher = (selected: string) =>
+  windowsLauncher(selected).replace(
+    "setlocal DisableDelayedExpansion\r\n",
+    "setlocal DisableDelayedExpansion\r\nset MAREA_CUSTOM=1\r\n",
   );
-});
+
+const notice = (root: string, program: string) =>
+  `Marea no ha cambiado los lanzadores de ${join(root, "bin")} porque se han modificado a mano. Para sustituirlos por el lanzador que no necesita PowerShell, ejecuta:\n${program} repair-launcher\n`;
 
 it.each([
   ["marea.cmd", "@echo off\r\necho my own launcher\r\n"],
+  ["marea.cmd", editedLauncher("student")],
   ["marea.ps1", "Write-Host 'my own launcher'\r\n"],
   ["marea.ps1", "undefined launcher\r\n"],
   ["marea.ps1", legacyPowershellLaunchers("C:\\other", "student")[3] ?? ""],
@@ -157,9 +162,44 @@ it.each([
     "student-0.1.0-preview.2\r\n",
   );
   expect(errors).toHaveBeenCalledExactlyOnceWith(
-    `Marea no ha cambiado los lanzadores de ${join(root, "bin")} porque se han modificado a mano. Si quieres el lanzador que no necesita PowerShell, borra marea.cmd y marea.ps1: Marea los creará la próxima vez que se inicie.\n`,
+    notice(
+      root,
+      `"${join(root, "programs", "student-0.1.0-preview.2", "marea-install.exe")}" preview run student --root "${root}" --`,
+    ),
   );
   errors.mockRestore();
+});
+
+it("repairs hand-edited launchers only when asked, and then keeps them current", () => {
+  const errors = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+  const output = vi.spyOn(process.stdout, "write").mockReturnValue(true);
+  const root = legacyInstallation("server", "marea-teacher");
+  rmSync(join(root, "programs", "active.json"));
+  const command = join(root, "bin", "marea-teacher.cmd");
+  writeFileSync(command, editedLauncher("server"));
+  expect(refreshWindowsLaunchers(root, "server")).toBe(false);
+  expect(errors).toHaveBeenCalledExactlyOnceWith(notice(root, "marea-teacher.cmd"));
+  expect(readFileSync(command, "utf8")).toBe(editedLauncher("server"));
+  repairWindowsLaunchers(root, "server");
+  expect(readdirSync(join(root, "bin"))).toEqual(["marea-teacher.cmd"]);
+  expect(readFileSync(command, "utf8")).toBe(windowsLauncher("server"));
+  expect(output).toHaveBeenCalledExactlyOnceWith(
+    "Lanzador preparado. Ya puedes escribir marea-teacher.\n",
+  );
+  expect(process.exitCode).toBeUndefined();
+  expect(refreshWindowsLaunchers(root, "server")).toBe(true);
+  expect(errors).toHaveBeenCalledOnce();
+  rmSync(join(root, "bin"), { recursive: true });
+  repairWindowsLaunchers(root, "server");
+  expect(process.exitCode).toBe(1);
+  expect(output).toHaveBeenCalledOnce();
+  process.exitCode = undefined;
+  if (platform) Object.defineProperty(process, "platform", platform);
+  Object.defineProperty(process, "platform", { value: "linux" });
+  repairWindowsLaunchers(root, "student");
+  expect(output).toHaveBeenLastCalledWith("Lanzador preparado. Ya puedes escribir marea.\n");
+  errors.mockRestore();
+  output.mockRestore();
 });
 
 it("hands the launchers over to the release an update activated", () => {

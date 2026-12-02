@@ -25,3 +25,14 @@ it("brings installed Windows launchers up to date on every start, after an updat
   await expect(previewMain(run("student"))).rejects.toThrow("Component selection mismatch");
   expect(ports.refreshWindowsLaunchers).toHaveBeenCalledTimes(2);
 });
+
+it("repairs the launchers on request without starting Marea", async () => {
+  state.selected = "student";
+  ports.refreshWindowsLaunchers.mockClear();
+  await previewMain(run("student", ["repair-launcher"]));
+  expect(ports.repairWindowsLaunchers.mock.calls).toEqual([["/private", "student"]]);
+  expect(ports.refreshWindowsLaunchers).not.toHaveBeenCalled();
+  expect(ports.runForeground).not.toHaveBeenCalled();
+  await previewMain(run("student", ["--version", "repair-launcher"]));
+  expect(ports.repairWindowsLaunchers).toHaveBeenCalledOnce();
+});
