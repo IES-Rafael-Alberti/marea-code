@@ -9,6 +9,7 @@ import { EvaluationReview } from "../evaluation/evaluation-module.js";
 import type { SessionsController } from "./sessions-controller.js";
 import { sessionsMessages } from "./sessions-messages.js";
 import { ConversationEvent } from "./conversation-events.js";
+import { CreditNotice } from "./credit-notice.js";
 import { NoticePanel } from "./notice-panel.js";
 import { VersionMismatch } from "./version-mismatch.js";
 import { sessionTime } from "./session-time.js";
@@ -160,6 +161,7 @@ export function SessionsModule({
           <h2>{selected?.studentDisplayName ?? m.conversation}</h2>
           <p>{selected?.projectDisplayName}</p>
           <VersionMismatch messages={m} run={selected} />
+          <CreditNotice events={state.events} messages={m} />
           <SelectedClosure controller={controller} locale={locale} selected={selected} />
           {controller.exportClient && state.runId !== null && (
             <SessionExportPanel

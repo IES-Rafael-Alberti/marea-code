@@ -401,6 +401,13 @@ button:disabled {
 .session-back {
   display: none;
 }
+.credit-notice {
+  border-left: 3px solid var(--color-accent);
+  background: var(--color-shoal);
+  color: var(--color-heading);
+  margin: 0.5rem 0;
+  padding: 0.6rem 0.8rem;
+}
 .connection-stale {
   color: var(--color-accent);
 }
