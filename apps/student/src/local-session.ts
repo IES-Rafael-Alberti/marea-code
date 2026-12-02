@@ -447,8 +447,12 @@ export class LocalSession {
     return this.load().then((state) => state.closedRuns ?? []);
   }
 
-  rememberClosedRun(runId: RunId): Promise<null> {
-    return this.mutate((state) => ({ state: withClosedRun(state, runId), value: null }));
+  /** A run that never received its identifier has no tutor memory to forget. */
+  rememberClosedRun(runId: RunId | null): Promise<null> {
+    return this.mutate((state) => ({
+      state: runId === null ? state : withClosedRun(state, runId),
+      value: null,
+    }));
   }
 
   forgotRun(runId: RunId): Promise<null> {

@@ -41,6 +41,7 @@ import { isRunUnavailable, openForClose } from "./run-refusal.js";
 import { LocalSession, type ReopenStoredRun } from "./local-session.js";
 import { SerialOperationQueue } from "./serial-operation-queue.js";
 import { SessionPresence } from "./session-presence.js";
+import { closedByServer, forgetClosedRuns, rememberIfClosed } from "./closed-runs.js";
 import { SharedLeaseCheck, signInRequired } from "./lease-check.js";
 import { negotiateSessionCapabilities } from "./session-capabilities.js";
 import { bootstrapClass, discoverProviders, exchangeExternal } from "./session-sign-in.js";
@@ -251,7 +252,7 @@ export class StudentSessionController {
     const authenticated = await this.authenticate();
     this.sessionToken = authenticated.token;
     let bootstrap = authenticated.bootstrap;
-    await this.forgetClosedRuns();
+    await forgetClosedRuns(this.options.localSession, this.options.agent);
     let pending: ReopenStoredRun | null = (await this.options.localSession.load()).run;
     if (pending?.phase === "closing") {
       await this.settlePendingClose(pending);
@@ -334,8 +335,7 @@ export class StudentSessionController {
       )
         throw error;
       // A refusal naming why the server closed the run confirms it; any other one keeps its memory.
-      if (error.runClosedReason !== undefined && local.runId !== null)
-        await this.options.localSession.rememberClosedRun(local.runId);
+      await rememberIfClosed(this.options.localSession, error, local.runId);
       const fallbackRunId = context.serverRunId === local.runId ? null : context.serverRunId;
       const fresh = await this.options.localSession.ensureOpening(
         context.projectDisplayName,
@@ -651,7 +651,7 @@ export class StudentSessionController {
       // more can be delivered and leaving it is already complete. Its undeliverable events
       // are discarded with the run, as after any other refused close. Only a refusal that names
       // why the server closed the run confirms it; another one may hide a run still open.
-      await this.finishClose(closed, error.runClosedReason !== undefined);
+      await this.finishClose(closed, closedByServer(error));
       return;
     }
     const request = {
@@ -661,7 +661,6 @@ export class StudentSessionController {
     } as const;
     const sessionToken = await this.closeSessionToken(run);
     let response: CloseRunResponse;
-    let confirmed = true;
     try {
       response =
         sessionToken !== null
@@ -680,10 +679,10 @@ export class StudentSessionController {
         throw error;
       }
       // An expired sign-in or another account does not prove the run was closed on the server.
-      response = closed;
-      confirmed = error.runClosedReason !== undefined;
+      await this.finishClose(closed, closedByServer(error));
+      return;
     }
-    await this.finishClose(response, confirmed);
+    await this.finishClose(response, true);
   }
 
   /**
@@ -693,19 +692,7 @@ export class StudentSessionController {
    */
   private async finishClose(response: CloseRunResponse, confirmed: boolean): Promise<void> {
     await this.options.localSession.finishClose(response, confirmed);
-    await this.forgetClosedRuns();
-  }
-
-  /** Forgets the tutor's memory of every run the server confirmed closed, as far as it can. */
-  private async forgetClosedRuns(): Promise<void> {
-    for (const runId of await this.options.localSession.closedRuns()) {
-      try {
-        await this.options.agent.forgetRun?.(runId);
-        await this.options.localSession.forgotRun(runId);
-      } catch {
-        // The conversation merely stays on disk until a later start retries.
-      }
-    }
+    await forgetClosedRuns(this.options.localSession, this.options.agent);
   }
 
   private openRequest(run: StoredRun) {
