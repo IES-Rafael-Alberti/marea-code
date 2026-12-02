@@ -35,7 +35,12 @@ export function createEvaluationModule(options: EvaluationModuleOptions) {
   });
   let started = false;
   return Object.freeze({
-    service: new EvaluationService(options),
+    service: new EvaluationService({
+      ...options,
+      cancelRunning: (evaluationId) => {
+        worker.cancel(evaluationId);
+      },
+    }),
     /** Only the exclusive database-owning bootstrap may call this, before serving requests.
      * This also settles unfinished usage reservations as unknown, never refunds them.
      */

@@ -157,6 +157,16 @@ export class EvaluationController {
     });
   }
 
+  /** Stops a queued or running evaluation; the server records it as interrupted. */
+  public cancel(): Promise<void> {
+    const evaluation = this.state.evaluation;
+    if (evaluation?.state !== "queued" && evaluation?.state !== "running") return Promise.resolve();
+    const { runId, evaluationId } = evaluation;
+    return this.perform(async () => {
+      this.accept(await this.client.cancel(runId, evaluationId, this.abort.signal));
+    });
+  }
+
   public dispose(): void {
     this.abort.abort();
   }

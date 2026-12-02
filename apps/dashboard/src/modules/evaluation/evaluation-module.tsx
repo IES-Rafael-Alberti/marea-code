@@ -114,33 +114,47 @@ export function EvaluationReview({ locale, state, controller }: EvaluationModule
               }}
             />
           )}
-          <div className="evaluation-actions">
-            <button
-              disabled={
-                state.busy ||
-                record?.state === "queued" ||
-                record?.state === "running" ||
-                state.pendingKind === "approve"
-              }
-              onClick={() => {
-                void controller.generate();
-              }}
-            >
-              {state.pendingKind === "generate" ? m.retry : m.generate}
-            </button>
-            {record?.state === "draft" && (
-              <button
-                disabled={state.busy || state.pendingKind === "generate"}
-                onClick={() => {
-                  void controller.approve();
-                }}
-              >
-                {state.pendingKind === "approve" ? m.retry : m.approve}
-              </button>
-            )}
-          </div>
+          <EvaluationActions locale={locale} state={state} controller={controller} />
           <EvaluationEvidence locale={locale} state={state} controller={controller} />
         </>
+      )}
+    </div>
+  );
+}
+
+function EvaluationActions({ locale, state, controller }: EvaluationModuleProperties) {
+  const m = evaluationMessages(locale);
+  const record = state.evaluation;
+  const active = record?.state === "queued" || record?.state === "running";
+  return (
+    <div className="evaluation-actions">
+      <button
+        disabled={state.busy || active || state.pendingKind === "approve"}
+        onClick={() => {
+          void controller.generate();
+        }}
+      >
+        {state.pendingKind === "generate" ? m.retry : m.generate}
+      </button>
+      {active && (
+        <button
+          disabled={state.busy}
+          onClick={() => {
+            void controller.cancel();
+          }}
+        >
+          {m.cancel}
+        </button>
+      )}
+      {record?.state === "draft" && (
+        <button
+          disabled={state.busy || state.pendingKind === "generate"}
+          onClick={() => {
+            void controller.approve();
+          }}
+        >
+          {state.pendingKind === "approve" ? m.retry : m.approve}
+        </button>
       )}
     </div>
   );

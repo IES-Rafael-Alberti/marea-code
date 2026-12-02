@@ -1,7 +1,7 @@
-import type { EvaluationWorker } from "./evaluation-worker.js";
+import { EVALUATION_CONCURRENCY, type EvaluationWorker } from "./evaluation-worker.js";
 
 export interface EvaluationRuntimeOptions {
-  readonly worker: Pick<EvaluationWorker, "discoverClosedRuns" | "runBatch">;
+  readonly worker: Pick<EvaluationWorker, "discoverClosedRuns" | "runNext">;
   /** Runs first in every tick, so runs it closes are discovered by the same tick. */
   readonly beforeTick?: () => void;
   readonly intervalMs: number;
@@ -9,14 +9,16 @@ export interface EvaluationRuntimeOptions {
   readonly onError: () => void;
 }
 
-/** One scheduler per host, evaluating a bounded batch per tick. Stop and await it before
- * closing the database.
+/** One scheduler per host. Stop and await it before closing the database.
+ * Every tick runs housekeeping and discovery, then fills each free evaluation slot. Slots are
+ * independent and have no time limit: a generation that never ends only occupies its own slot,
+ * and never delays housekeeping, discovery or the other slots.
  * Recovery of abandoned claims belongs to exclusive server bootstrap, not each worker start.
  */
 export class EvaluationRuntime {
   private controller: AbortController | undefined;
   private timer: ReturnType<typeof setTimeout> | undefined;
-  private active: Promise<void> = Promise.resolve();
+  private readonly slots = new Set<Promise<void>>();
 
   public constructor(private readonly options: EvaluationRuntimeOptions) {
     if (
@@ -40,30 +42,41 @@ export class EvaluationRuntime {
     if (controller === undefined) return;
     controller.abort();
     clearTimeout(this.timer);
-    await this.active;
+    await Promise.all(this.slots);
     this.controller = undefined;
   }
 
   private schedule(controller: AbortController): void {
     this.timer = setTimeout(() => {
-      this.active = this.tick(controller);
+      // Stopping clears this timer, so a tick never runs after its controller aborted.
+      this.tick(controller.signal);
+      this.schedule(controller);
     }, this.options.intervalMs);
   }
 
-  private async tick(controller: AbortController): Promise<void> {
+  private tick(signal: AbortSignal): void {
+    // A failed housekeeping or discovery step never prevents queued evaluations from progressing.
+    this.guard(() => this.options.beforeTick?.());
+    this.guard(() => this.options.worker.discoverClosedRuns());
+    while (this.slots.size < EVALUATION_CONCURRENCY) {
+      const slot: Promise<void> = this.options.worker
+        .runNext(signal)
+        .then(
+          () => undefined,
+          () => {
+            this.options.onError();
+          },
+        )
+        .finally(() => this.slots.delete(slot));
+      this.slots.add(slot);
+    }
+  }
+
+  private guard(step: () => unknown): void {
     try {
-      try {
-        this.options.beforeTick?.();
-      } catch {
-        // A failed housekeeping step never prevents queued evaluations from progressing.
-        this.options.onError();
-      }
-      this.options.worker.discoverClosedRuns();
-      await this.options.worker.runBatch(controller.signal);
+      step();
     } catch {
       this.options.onError();
-    } finally {
-      if (!controller.signal.aborted) this.schedule(controller);
     }
   }
 }

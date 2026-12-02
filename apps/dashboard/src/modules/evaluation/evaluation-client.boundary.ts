@@ -2,6 +2,7 @@ import { browserRandomUUID } from "../../browser-random-uuid.js";
 import { dashboardPost } from "../../dashboard-post.js";
 import {
   ApproveEvaluationRequestSchema,
+  CancelEvaluationRequestSchema,
   EvaluationQuerySchema,
   EvaluationResponseSchema,
   GenerateEvaluationRequestSchema,
@@ -45,6 +46,7 @@ export interface EvaluationClient {
     idempotencyKey: string,
     signal: AbortSignal,
   ): Promise<EvaluationResponse>;
+  cancel(runId: string, evaluationId: string, signal: AbortSignal): Promise<EvaluationResponse>;
 }
 
 export function createEvaluationClient(
@@ -136,6 +138,21 @@ export function createEvaluationClient(
         response.evaluation.evaluationId !== evaluationId
       )
         throw new Error("The approval response does not confirm the reviewed evaluation.");
+      return response;
+    },
+    async cancel(runId, evaluationId, signal) {
+      const body = CancelEvaluationRequestSchema.parse({
+        ...envelope(),
+        kind: "evaluation-cancel",
+        runId,
+        evaluationId,
+      });
+      const response = matchRun(
+        await post("evaluations/cancel", body, EvaluationResponseSchema, signal),
+        runId,
+      );
+      if (response.evaluation?.evaluationId !== evaluationId)
+        throw new Error("The cancellation response does not confirm the cancelled evaluation.");
       return response;
     },
   });

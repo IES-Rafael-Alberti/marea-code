@@ -11,79 +11,116 @@ describe("hosted evaluation scheduling", () => {
     vi.useFakeTimers();
     const worker = {
       discoverClosedRuns: vi.fn(() => 0),
-      runBatch: vi.fn().mockResolvedValue(0),
+      runNext: vi.fn().mockResolvedValue(false),
     };
     const runtime = new EvaluationRuntime({ worker, intervalMs, onError: vi.fn() });
     runtime.start();
     await vi.advanceTimersByTimeAsync(intervalMs);
-    expect(worker.runBatch).toHaveBeenCalledOnce();
+    expect(worker.runNext).toHaveBeenCalledTimes(4);
     await runtime.stop();
     runtime.start();
     await vi.advanceTimersByTimeAsync(intervalMs);
-    expect(worker.runBatch).toHaveBeenCalledTimes(2);
+    expect(worker.runNext).toHaveBeenCalledTimes(8);
     await runtime.stop();
     expect(vi.getTimerCount()).toBe(0);
   });
-  it("runs bounded batches outside requests, starts once and waits for cancellation before stopping", async () => {
+
+  it("fills four slots outside requests, starts once and waits for every slot before stopping", async () => {
     vi.useFakeTimers();
-    let finish: (() => void) | undefined;
-    let signal: AbortSignal | undefined;
+    const finishes: (() => void)[] = [];
+    const signals: AbortSignal[] = [];
     const worker = {
       discoverClosedRuns: vi.fn(() => 1),
-      runBatch: vi.fn((input: AbortSignal) => {
-        signal = input;
-        return new Promise<number>((resolve) => {
-          finish = () => {
-            resolve(1);
-          };
+      runNext: vi.fn((input: AbortSignal) => {
+        signals.push(input);
+        return new Promise<boolean>((resolve) => {
+          finishes.push(() => {
+            resolve(true);
+          });
         });
       }),
     };
     const runtime = new EvaluationRuntime({ worker, intervalMs: 10, onError: vi.fn() });
     runtime.start();
     runtime.start();
-    expect(worker.runBatch).not.toHaveBeenCalled();
+    expect(worker.runNext).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(10);
     expect(worker.discoverClosedRuns).toHaveBeenCalledTimes(1);
-    expect(worker.runBatch).toHaveBeenCalledTimes(1);
+    expect(worker.runNext).toHaveBeenCalledTimes(4);
+    // Busy slots are never doubled, while discovery keeps running every tick.
     await vi.advanceTimersByTimeAsync(100);
-    expect(worker.runBatch).toHaveBeenCalledTimes(1);
+    expect(worker.runNext).toHaveBeenCalledTimes(4);
+    expect(worker.discoverClosedRuns).toHaveBeenCalledTimes(11);
     let stopped = false;
     const stopping = runtime.stop().then(() => {
       stopped = true;
     });
-    expect(signal?.aborted).toBe(true);
+    expect(signals.every((signal) => signal.aborted)).toBe(true);
+    for (const finish of finishes.slice(0, 3)) finish();
+    await vi.advanceTimersByTimeAsync(0);
     expect(stopped).toBe(false);
-    finish?.();
+    finishes[3]?.();
     await stopping;
     await vi.advanceTimersByTimeAsync(100);
-    expect(worker.runBatch).toHaveBeenCalledTimes(1);
+    expect(worker.runNext).toHaveBeenCalledTimes(4);
     await runtime.stop();
     runtime.start();
     await Promise.all([runtime.stop(), runtime.stop()]);
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it("reports safe failures and continues subsequent ticks without overlapping", async () => {
+  it("keeps closing abandoned runs and evaluating in the other slots while one evaluation never ends", async () => {
+    vi.useFakeTimers();
+    const beforeTick = vi.fn();
+    let release = (): void => undefined;
+    const hung = new Promise<boolean>((resolve) => {
+      release = () => {
+        resolve(true);
+      };
+    });
+    const worker = {
+      discoverClosedRuns: vi.fn(() => 0),
+      runNext: vi.fn().mockReturnValueOnce(hung).mockResolvedValue(true),
+    };
+    const runtime = new EvaluationRuntime({
+      worker,
+      beforeTick,
+      intervalMs: 60_000,
+      onError: vi.fn(),
+    });
+    runtime.start();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(beforeTick).toHaveBeenCalledTimes(1);
+    expect(worker.runNext).toHaveBeenCalledTimes(4);
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(beforeTick).toHaveBeenCalledTimes(11);
+    expect(worker.discoverClosedRuns).toHaveBeenCalledTimes(11);
+    // The hung slot stays occupied; the three others are refilled on every tick.
+    expect(worker.runNext).toHaveBeenCalledTimes(4 + 10 * 3);
+    release();
+    await runtime.stop();
+  });
+
+  it("reports safe failures of a slot and refills it on the next tick", async () => {
     vi.useFakeTimers();
     const worker = {
       discoverClosedRuns: vi.fn(() => 0),
-      runBatch: vi
+      runNext: vi
         .fn()
         .mockRejectedValueOnce(new Error("private provider data"))
-        .mockResolvedValue(0),
+        .mockResolvedValue(false),
     };
     const onError = vi.fn();
     const runtime = new EvaluationRuntime({ worker, intervalMs: 10, onError });
     runtime.start();
     await vi.advanceTimersByTimeAsync(20);
-    expect(worker.runBatch).toHaveBeenCalledTimes(2);
+    expect(worker.runNext).toHaveBeenCalledTimes(8);
     expect(onError.mock.calls).toEqual([[]]);
     await runtime.stop();
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it("runs the housekeeping step before discovery in every tick", async () => {
+  it("runs housekeeping before discovery and evaluation in every tick", async () => {
     vi.useFakeTimers();
     const order: string[] = [];
     const worker = {
@@ -91,9 +128,9 @@ describe("hosted evaluation scheduling", () => {
         order.push("discover");
         return 0;
       }),
-      runBatch: vi.fn(() => {
-        order.push("batch");
-        return Promise.resolve(0);
+      runNext: vi.fn(() => {
+        order.push("slot");
+        return Promise.resolve(false);
       }),
     };
     const runtime = new EvaluationRuntime({
@@ -107,21 +144,17 @@ describe("hosted evaluation scheduling", () => {
     runtime.start();
     await vi.advanceTimersByTimeAsync(20);
     await runtime.stop();
-    expect(order).toEqual([
-      "housekeeping",
-      "discover",
-      "batch",
-      "housekeeping",
-      "discover",
-      "batch",
-    ]);
+    const tick = ["housekeeping", "discover", "slot", "slot", "slot", "slot"];
+    expect(order).toEqual([...tick, ...tick]);
   });
 
-  it("reports a failed housekeeping step and still evaluates queued work", async () => {
+  it("reports failed housekeeping and discovery and still evaluates queued work", async () => {
     vi.useFakeTimers();
     const worker = {
-      discoverClosedRuns: vi.fn(() => 0),
-      runBatch: vi.fn().mockResolvedValue(0),
+      discoverClosedRuns: vi.fn(() => {
+        throw new Error("private discovery detail");
+      }),
+      runNext: vi.fn().mockResolvedValue(false),
     };
     const onError = vi.fn();
     const runtime = new EvaluationRuntime({
@@ -135,9 +168,9 @@ describe("hosted evaluation scheduling", () => {
     runtime.start();
     await vi.advanceTimersByTimeAsync(10);
     await runtime.stop();
-    expect(onError.mock.calls).toEqual([[]]);
+    expect(onError.mock.calls).toEqual([[], []]);
     expect(worker.discoverClosedRuns).toHaveBeenCalledOnce();
-    expect(worker.runBatch).toHaveBeenCalledOnce();
+    expect(worker.runNext).toHaveBeenCalledTimes(4);
   });
 
   it.each([0, -1, 1.5, 2_147_483_648, Number.MAX_SAFE_INTEGER + 1])(
@@ -146,7 +179,7 @@ describe("hosted evaluation scheduling", () => {
       expect(
         () =>
           new EvaluationRuntime({
-            worker: { discoverClosedRuns: () => 0, runBatch: () => Promise.resolve(0) },
+            worker: { discoverClosedRuns: () => 0, runNext: () => Promise.resolve(false) },
             intervalMs,
             onError: () => undefined,
           }),

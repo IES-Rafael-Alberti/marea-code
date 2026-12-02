@@ -1,10 +1,12 @@
 import {
   ApproveEvaluationRequestSchema,
+  CancelEvaluationRequestSchema,
   CURRENT_PROTOCOL_VERSION,
   EvaluationQuerySchema,
   EvaluationResponseSchema,
   GenerateEvaluationRequestSchema,
   type ApproveEvaluationRequest,
+  type CancelEvaluationRequest,
   type EvaluationQuery,
   type GenerateEvaluationRequest,
 } from "@marea/protocol";
@@ -18,6 +20,8 @@ export class EvaluationService {
       readonly repository: EvaluationRepository;
       readonly clock: Clock;
       readonly ids: IdGenerator;
+      /** Releases the slot of a cancelled evaluation that is still generating. */
+      readonly cancelRunning: (evaluationId: string) => void;
     },
   ) {}
 
@@ -50,6 +54,17 @@ export class EvaluationService {
         now: this.options.clock.now(),
       }),
     );
+  }
+
+  public cancel(identity: AuthenticatedIdentity, request: CancelEvaluationRequest) {
+    const parsed = CancelEvaluationRequestSchema.parse(request);
+    const evaluation = this.options.repository.cancel({
+      identity,
+      request: parsed,
+      now: this.options.clock.now(),
+    });
+    this.options.cancelRunning(parsed.evaluationId);
+    return this.response(parsed.requestId, evaluation);
   }
 
   private response(requestId: string, evaluation: ReturnType<EvaluationRepository["latest"]>) {
