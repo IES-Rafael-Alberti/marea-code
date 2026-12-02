@@ -49,3 +49,12 @@ it("names the interpreter of this machine in the command description", () => {
     "Arguments: file_path, old_string, new_string.",
   );
 });
+it("asks the student about each operation in Spanish, without the call arguments", () => {
+  expect(new OperationMediator("execute").approvalSummary).toBe(
+    "Ejecutar un comando en el proyecto",
+  );
+  expect(new OperationMediator("edit_file").approvalSummary).toBe(
+    "Modificar un fichero del proyecto",
+  );
+  expect(new OperationMediator("delete").approvalSummary).toBe("Borrar un fichero del proyecto");
+});

@@ -318,6 +318,9 @@ it.each([
   ["usage-invalid", "request-failed"],
   ["invalid-response", "request-failed"],
   ["empty-response", "request-failed"],
+  ["credit-exhausted", "request-failed"],
+  ["request-rejected", "request-failed"],
+  ["model-unavailable", "request-failed"],
 ])("preserves the explicit %s cause and refusal over a saved prefix", (code, kind) => {
   const failure = classifyTurnFailure(new TurnAttemptFailed("Saved", streamFailure({ code })));
   expect(failure).toEqual({

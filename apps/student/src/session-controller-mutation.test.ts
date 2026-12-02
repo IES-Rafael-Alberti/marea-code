@@ -107,11 +107,15 @@ it("passes the complete already-closed response to local settlement", async () =
     new StudentHttpError(401, "auth.invalid", false),
   );
   await restarted.controller.start("Project");
-  expect(finish).toHaveBeenCalledExactlyOnceWith({
-    protocolVersion: "0.1",
-    requestId: closing.closeRequestId,
-    runId: closing.runId,
-    state: "closed",
-    alreadyClosed: true,
-  });
+  expect(finish).toHaveBeenCalledExactlyOnceWith(
+    {
+      protocolVersion: "0.1",
+      requestId: closing.closeRequestId,
+      runId: closing.runId,
+      state: "closed",
+      alreadyClosed: true,
+    },
+    // An expired sign-in does not prove that the server closed the run.
+    false,
+  );
 });

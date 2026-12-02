@@ -360,6 +360,8 @@ export interface AgentRuntime {
   ): AsyncIterable<AgentEvent>;
   resumeApproval(turn: AgentApprovalTurn, signal: AbortSignal): AsyncIterable<AgentEvent>;
   streamMessage(turn: AgentMessageTurn, signal: AbortSignal): AsyncIterable<AgentEvent>;
+  /** Forgets the tutor's memory of a run that is closed; it will never be resumed. */
+  forgetRun?(runId: RunId): Promise<void>;
 }
 
 export interface StoredEffect {
@@ -459,6 +461,8 @@ export interface SessionUsage {
 
 export interface StudentState {
   readonly run: StoredRun | null;
+  /** Runs the server confirmed closed whose tutor memory is still to be forgotten. */
+  readonly closedRuns?: readonly RunId[] | undefined;
   readonly legacy?: Readonly<Record<string, LegacyValue>> | undefined;
   readonly version: typeof CURRENT_STUDENT_STATE_VERSION;
 }

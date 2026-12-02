@@ -2,6 +2,7 @@ import type { ToolLifecycleEvent } from "./tool-events.boundary.js";
 import { expect, it } from "vitest";
 import type { WhenPredicate } from "langchain";
 import { createControlledTools } from "./controlled-tools.boundary.js";
+import type { ApprovalTool } from "./contracts.js";
 import { QUESTION_TOOL_NAME } from "./questions.boundary.js";
 it.each([QUESTION_TOOL_NAME, "duplicate"])(
   "rejects a controlled tool collision with %s",
@@ -51,7 +52,7 @@ it("asks approval for every effect and gates it only when a blocking predicate i
   };
   const decisions = ["approve", "edit", "reject"];
   expect(createControlledTools([effect], () => undefined).interrupts).toEqual({
-    write_note: { allowedDecisions: decisions },
+    write_note: { allowedDecisions: decisions, description: "write_note" },
   });
   let blocked = true;
   const request: Parameters<WhenPredicate>[0] = Object.freeze({}) as Parameters<WhenPredicate>[0];
@@ -70,4 +71,20 @@ it("asks approval for every effect and gates it only when a blocking predicate i
   blocked = false;
   expect(await gated?.when?.(request)).toBe(true);
   expect(seen).toEqual([request, request]);
+});
+
+it("gives each approval a short review text within the protocol bound, never the call arguments", () => {
+  const effect = (approvalSummary: string): ApprovalTool => ({
+    name: "write_note",
+    description: "Synthetic",
+    approvalSummary,
+    execute: () => Promise.resolve("done"),
+  });
+  const short = createControlledTools(
+    [effect("Escribir un fichero del proyecto")],
+    () => undefined,
+  );
+  expect(short.interrupts.write_note?.description).toBe("Escribir un fichero del proyecto");
+  const long = createControlledTools([effect("x".repeat(2_049))], () => undefined);
+  expect(long.interrupts.write_note?.description).toBe("x".repeat(2_048));
 });

@@ -224,7 +224,7 @@ describe("model gateway service", () => {
     const chunks = await collect(createService(provider, wait));
 
     expect(provider.attempts).toBe(2);
-    expect(wait).toHaveBeenCalledWith(firstError, expect.any(AbortSignal));
+    expect(wait).toHaveBeenCalledWith(firstError, expect.any(AbortSignal), 1);
     expect(chunks.map((chunk) => chunk.event)).toEqual(["started", "completed"]);
   });
 

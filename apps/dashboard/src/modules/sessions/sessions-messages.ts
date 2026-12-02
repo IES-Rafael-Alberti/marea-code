@@ -19,6 +19,9 @@ const en = {
   copied: "Copied",
   retryable: "Retry available",
   notRetryable: "Cannot retry this turn",
+  creditHeading: "The AI service has run out of credit",
+  creditNotice:
+    "The school's AI service has run out of credit, so students get no answers. Top up the provider account (OpenRouter) and ask students to try again.",
 
   all: "All classes",
   choose: "Choose a session to follow the conversation.",
@@ -126,6 +129,9 @@ const es: typeof en = {
   copied: "Copiado",
   retryable: "Se puede reintentar",
   notRetryable: "No se puede reintentar este turno",
+  creditHeading: "El servicio de IA se ha quedado sin crédito",
+  creditNotice:
+    "El servicio de IA del centro se ha quedado sin crédito y el alumnado no recibe respuestas. Recarga el saldo de la cuenta del proveedor (OpenRouter) y pide al alumnado que lo intente de nuevo.",
 
   all: "Todas las clases",
   choose: "Selecciona una sesión para seguir la conversación.",
@@ -234,6 +240,9 @@ const eu: SessionsMessages = {
   copied: "Kopiatuta",
   retryable: "Berriro saiatzeko aukera",
   notRetryable: "Txanda hau ezin da berriro saiatu",
+  creditHeading: "IA zerbitzuak kreditua agortu du",
+  creditNotice:
+    "Ikastetxeko IA zerbitzuak kreditua agortu du eta ikasleek ez dute erantzunik jasotzen. Kargatu hornitzailearen kontuko saldoa (OpenRouter) eta eskatu ikasleei berriro saiatzeko.",
   all: "Ikasgela guztiak",
   choose: "Aukeratu saio bat elkarrizketa jarraitzeko.",
   active: "Irekita",

@@ -4,10 +4,14 @@ import {
   type ProviderModel,
 } from "@marea/plugin-api";
 
+import { createModelCatalog } from "./model-catalog.js";
+
 /** Conservative admission, not token counting: one UTF-8 byte per token plus framing.
  * Never truncate messages. Reserve output explicitly, including on unlimited budget routes.
  */
 const DEFAULT_OUTPUT_TOKENS = 8192;
+/** The context window assumed while the provider's model catalog has never loaded. */
+const UNKNOWN_CONTEXT_WINDOW_TOKENS = 256_000;
 /** An admitted request, with the capacity of the model it was admitted for. */
 export type AdmittedRequest = InferenceProviderRequest & { readonly contextWindowTokens?: number };
 
@@ -15,23 +19,14 @@ export function createContextPreflight(
   models: (signal: AbortSignal) => Promise<readonly ProviderModel[]>,
   now: () => number = Date.now,
 ): (request: InferenceProviderRequest, signal: AbortSignal) => Promise<AdmittedRequest> {
-  let catalog: readonly ProviderModel[] | undefined;
-  let expiresAt = 0;
+  const current = createModelCatalog(models, now);
   return async (request, signal) => {
-    signal.throwIfAborted();
-    if (catalog === undefined || now() >= expiresAt) {
-      try {
-        catalog = await models(signal);
-      } catch {
-        throw new InferenceProviderError({
-          code: "context-unavailable",
-          message: "The model context capacity could not be verified. Retry before continuing.",
-          retryable: true,
-        });
-      }
-      expiresAt = now() + 300_000;
-    }
-    const model = catalog.find((model) => model.id === request.upstreamModel);
+    const catalog = await current(signal);
+    // With no catalog ever loaded, the model is assumed to have the default context window.
+    const model: Pick<ProviderModel, "contextWindowTokens" | "maxOutputTokens"> | undefined =
+      catalog === undefined
+        ? { contextWindowTokens: UNKNOWN_CONTEXT_WINDOW_TOKENS }
+        : catalog.find((model) => model.id === request.upstreamModel);
     if (model?.contextWindowTokens === undefined) {
       throw new InferenceProviderError({
         code: "context-unavailable",

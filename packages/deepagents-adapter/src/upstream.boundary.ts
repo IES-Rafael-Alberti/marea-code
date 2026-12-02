@@ -348,6 +348,8 @@ async function* streamMessageWithRecovery(
         : continuationConfig(config, sessionHead);
     // A question whose turn failed stays in the conversation, without its partial answer.
     const unanswered = await withUnansweredInputs(checkpointer, getState, turn, sessionHead);
+    // The head holds the conversation: older turns and other sessions are no longer needed.
+    await checkpointer.compactSession(turn.sessionId, sessionHead);
     run = () => start(runConfig, unanswered);
   } else {
     const continuation = beginContinuation(turn.assistantText, recovered);

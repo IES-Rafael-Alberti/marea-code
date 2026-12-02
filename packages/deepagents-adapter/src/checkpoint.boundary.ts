@@ -46,6 +46,19 @@ export function closeAgentCheckpoint(checkpoint: AgentCheckpoint): void {
   checkpointRegistry.delete(checkpoint);
 }
 
+/**
+ * Forgets a session that its owner knows is closed, so its conversation stops taking space.
+ * A session with a turn still awaiting an approval is kept.
+ */
+export async function forgetClosedSession(
+  checkpoint: AgentCheckpoint,
+  sessionId: string,
+): Promise<void> {
+  const registered = checkpointRegistry.get(checkpoint);
+  if (registered === undefined) throw invalidCheckpoint();
+  await registered.saver.forgetClosedSession(sessionId);
+}
+
 export function createInMemoryCheckpointForTest(): AgentCheckpoint {
   return registerCheckpoint(new MemoryTurnSaver());
 }

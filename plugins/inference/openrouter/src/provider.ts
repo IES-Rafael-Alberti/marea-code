@@ -12,6 +12,7 @@ import type { OpenRouterHttpPort, OpenRouterHttpResponse } from "./contracts.js"
 import type { OpenRouterConfiguration } from "./configuration.js";
 import { parseOpenRouterData } from "./openrouter-http.boundary.js";
 import { safeCode } from "./chunk-shape.boundary.js";
+import { errorTypeOf } from "./error-body.boundary.js";
 import { readSseData } from "./sse.boundary.js";
 import { ToolCallAccumulator } from "./tool-calls.boundary.js";
 
@@ -40,21 +41,47 @@ function retryAfterMilliseconds(headers: Headers): number | undefined {
   return Number.isSafeInteger(seconds) && seconds <= 86_400 ? seconds * 1_000 : undefined;
 }
 
-function httpError(response: OpenRouterHttpResponse): InferenceProviderError {
-  if (response.status === 401 || response.status === 403) {
+/** Statuses that say what went wrong; none of them is fixed by sending the request again. */
+const FINAL_STATUSES: ReadonlyMap<number, readonly [InferenceProviderError["code"], string]> =
+  new Map([
+    [401, ["authentication-failed", "The inference provider rejected its server credential."]],
+    [403, ["authentication-failed", "The inference provider rejected its server credential."]],
+    [402, ["credit-exhausted", "The inference provider account has no credit left."]],
+    [400, ["request-rejected", "The inference provider rejected the request."]],
+    [404, ["model-unavailable", "The inference provider has no route for the selected model."]],
+  ]);
+
+/**
+ * A refusal because the request does not fit the model's context window. OpenRouter reports it
+ * as HTTP 400 with the typed reason `context_length_exceeded`; unlike other refusals, a smaller
+ * request (after compaction) can succeed.
+ */
+async function contextExceeded(response: OpenRouterHttpResponse): Promise<boolean> {
+  return (
+    response.status === 400 && (await errorTypeOf(response.body)) === "context_length_exceeded"
+  );
+}
+
+async function httpError(response: OpenRouterHttpResponse): Promise<InferenceProviderError> {
+  if (await contextExceeded(response))
     return providerError(
-      "authentication-failed",
-      "The inference provider rejected its server credential.",
+      "context-exceeded",
+      "The inference provider reported that the request exceeds the model context window.",
       false,
     );
-  }
+  const final = FINAL_STATUSES.get(response.status);
+  if (final !== undefined) return providerError(final[0], final[1], false);
+  const retryAfterMs = retryAfterMilliseconds(response.headers);
   if (response.status === 429) {
     return providerError(
       "rate-limited",
       "The inference provider rate limit was reached.",
       true,
-      retryAfterMilliseconds(response.headers),
+      retryAfterMs,
     );
+  }
+  if (response.status === 408) {
+    return providerError("unavailable", "The inference provider timed out.", true, retryAfterMs);
   }
   return response.status >= 500
     ? providerError("unavailable", "The inference provider is unavailable.", true)
@@ -218,7 +245,7 @@ export function createOpenRouterProviderWith(
             : providerError("unavailable", "The inference provider is unavailable.", true);
         }
         if (!response.ok) {
-          throw httpError(response);
+          throw await httpError(response);
         }
         try {
           yield* translateStream(response, admitted.requestId, admitted.contextWindowTokens);

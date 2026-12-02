@@ -27,6 +27,8 @@
   "conversation": "Conversation",
   "copied": "Copied",
   "copyDetail": "Copy technical detail",
+  "creditHeading": "The AI service has run out of credit",
+  "creditNotice": "The school's AI service has run out of credit, so students get no answers. Top up the provider account (OpenRouter) and ask students to try again.",
   "current": "Up to date",
   "diagnostics": "Session diagnostics",
   "diagnosticsHelp": "Recorded technical activity for this session. Historical records cannot supply activity that was never captured.",

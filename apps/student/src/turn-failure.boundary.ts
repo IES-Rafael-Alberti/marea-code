@@ -31,6 +31,19 @@ const DETERMINISTIC_REFUSAL_CODES: ReadonlySet<string> = new Set([
   "approval-message-mismatch",
 ]);
 
+/** Gateway codes for a request the model or its provider refused, not an interrupted answer. */
+const REQUEST_FAILURE_CODES: ReadonlySet<string> = new Set([
+  "authentication-failed",
+  "usage-invalid",
+  "invalid-response",
+  "empty-response",
+  "context-exceeded",
+  "context-unavailable",
+  "credit-exhausted",
+  "request-rejected",
+  "model-unavailable",
+]);
+
 /**
  * Wraps a failed stream read with its persisted prefix. The classifier
  * reads the prefix length and the cause; prose is never parsed.
@@ -84,12 +97,7 @@ function classifyRecognized(recognized: RecognizedFailure, prefix: string): Turn
         recognized.streamCode === "budget-exhausted" ||
         recognized.streamCode === "concurrency-limited"
           ? recognized.streamCode
-          : recognized.streamCode === "authentication-failed" ||
-              recognized.streamCode === "usage-invalid" ||
-              recognized.streamCode === "invalid-response" ||
-              recognized.streamCode === "empty-response" ||
-              recognized.streamCode === "context-exceeded" ||
-              recognized.streamCode === "context-unavailable"
+          : REQUEST_FAILURE_CODES.has(recognized.streamCode)
             ? "request-failed"
             : "provider-interrupted",
       recoverable: true,

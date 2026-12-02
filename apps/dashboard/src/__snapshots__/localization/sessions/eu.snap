@@ -27,6 +27,8 @@
   "conversation": "Elkarrizketa",
   "copied": "Kopiatuta",
   "copyDetail": "Kopiatu xehetasun teknikoa",
+  "creditHeading": "IA zerbitzuak kreditua agortu du",
+  "creditNotice": "Ikastetxeko IA zerbitzuak kreditua agortu du eta ikasleek ez dute erantzunik jasotzen. Kargatu hornitzailearen kontuko saldoa (OpenRouter) eta eskatu ikasleei berriro saiatzeko.",
   "current": "Eguneratuta",
   "diagnostics": "Saioaren diagnostikoa",
   "diagnosticsHelp": "Saio honetako jarduera teknikoa erregistratuta. Erregistro historikoek ezin dute inoiz jaso ez zen jarduerarik sortu.",

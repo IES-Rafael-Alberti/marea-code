@@ -89,6 +89,10 @@ const basqueCatalog = {
   "student.git.not-root-instruction": 'Exekutatu cd "{{root}}" eta abiarazi marea berriro.',
   "student.git.not-root-exit": "Irten",
   "student.git.not-root-create": "Sortu biltegi berri bat {{current}} karpetan",
+  "student.approval.summary.write": "Proiektuko fitxategi bat idatzi",
+  "student.approval.summary.edit_file": "Proiektuko fitxategi bat aldatu",
+  "student.approval.summary.execute": "Komando bat exekutatu proiektuan",
+  "student.approval.summary.delete": "Proiektuko fitxategi bat ezabatu",
   "student.version.mismatch":
     "Ekipo honetako Marearen bertsioa ({{client}}) ez da irakasleen zerbitzariarena ({{server}}) bera.",
   "student.version.recommendation":
@@ -162,6 +166,12 @@ const basqueCatalog = {
   "student.tui.failure.invalid-response":
     "Ezin izan da IA ereduaren erantzuna irakurri. Idatzi /retry berriro saiatzeko.",
   "student.tui.failure.model-failed": "IA ereduaren erantzunak huts egin du.",
+  "student.tui.failure.credit-exhausted":
+    "Ikastetxeko IA zerbitzuak kreditua agortu du; jakinarazi irakasleei.",
+  "student.tui.failure.request-rejected":
+    "IA zerbitzuak eskaera hau baztertu du. Berriro gertatzen bada, jakinarazi irakasleei.",
+  "student.tui.failure.model-unavailable":
+    "Klaserako aukeratutako IA eredua ez dago erabilgarri; jakinarazi irakasleei.",
   "student.tui.failure.empty-response":
     "Ereduak ez du erantzunik eman. Idatzi /retry berriro saiatzeko.",
   "student.tui.failure.log-location": "Ordenagailu honetako hutsegiteen erregistroa: {{path}}",

@@ -160,7 +160,13 @@ export type InferenceProviderErrorCode =
   | "rate-limited"
   | "unavailable"
   | "context-exceeded"
-  | "context-unavailable";
+  | "context-unavailable"
+  /** The provider account has no credit left; only the teacher can fix it. */
+  | "credit-exhausted"
+  /** The provider refused this request as invalid; sending it again fails the same way. */
+  | "request-rejected"
+  /** The provider has no route for the selected model; the teacher must select another. */
+  | "model-unavailable";
 
 export class InferenceProviderError extends Error {
   public readonly code: InferenceProviderErrorCode;
