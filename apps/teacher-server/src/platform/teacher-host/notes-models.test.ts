@@ -201,12 +201,13 @@ it("consults no catalog without a saved connection or a provider that lists mode
     ),
   ).resolves.toBeUndefined();
   const unlisted = { manifest: provider.manifest, create: provider.create };
+  const connected = fixture();
   await expect(
-    notesModels(f.configurations, { ...f.settings, catalog: [unlisted] }, catalogs).contextWindow(
-      provider.manifest.id,
-      "synthetic/common",
-      signal,
-    ),
+    notesModels(
+      connected.configurations,
+      { ...connected.settings, catalog: [unlisted] },
+      catalogs,
+    ).contextWindow(provider.manifest.id, "synthetic/common", signal),
   ).resolves.toBeUndefined();
   expect(catalogs).not.toHaveBeenCalled();
 });
