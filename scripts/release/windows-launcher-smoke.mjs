@@ -35,7 +35,7 @@ const bin = process.env.MAREA_STUB_BIN;
 if (process.env.MAREA_STUB_ACTION === "remove-bin") rmSync(bin, { recursive: true, force: true });
 if (process.env.MAREA_STUB_ACTION === "lock-copy") {
   // Denies deleting anything in the temporary copy's folder, so the launcher cannot remove it.
-  const denied = spawnSync("icacls", [dirname(process.execPath), "/deny", "*S-1-1-0:(OI)(CI)(DE,DC)"]);
+  const denied = spawnSync(join(process.env.SystemRoot, "System32", "icacls.exe"), [dirname(process.execPath), "/deny", "*S-1-1-0:(OI)(CI)(DE,DC)"]);
   if (denied.status !== 0) process.exit(90);
 }
 if (process.env.MAREA_STUB_ACTION === "rewrite") {
@@ -196,7 +196,12 @@ try {
   assert.equal(locked.status, 7, locked.stderr);
   const [leftover, ...others] = readdirSync(temp);
   assert.ok(leftover !== undefined && others.length === 0, "The undeletable copy should remain");
-  const reset = spawnSync("icacls", [join(temp, leftover), "/reset", "/T", "/Q"]);
+  const reset = spawnSync(join(process.env.SystemRoot ?? "C:\\Windows", "System32", "icacls.exe"), [
+    join(temp, leftover),
+    "/reset",
+    "/T",
+    "/Q",
+  ]);
   assert.equal(reset.status, 0, String(reset.stderr));
   rmSync(join(temp, leftover), { recursive: true, force: true });
   const removed = throughCmd("uninstall --yes", {
