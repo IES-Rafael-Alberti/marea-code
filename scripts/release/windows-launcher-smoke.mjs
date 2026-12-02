@@ -29,7 +29,7 @@ const stubSource = join(scratch, "stub.mjs");
 writeFileSync(
   stubSource,
   `import { spawn } from "node:child_process";
-import { appendFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 appendFileSync(process.env.MAREA_STUB_RECEIPT, JSON.stringify({ argv: process.argv.slice(2), exe: process.execPath }) + "\\n");
 const bin = process.env.MAREA_STUB_BIN;
@@ -40,11 +40,15 @@ if (process.env.MAREA_STUB_ACTION === "lock-copy") {
   writeFileSync(held, "held");
   const holder = spawn(
     "powershell.exe",
-    ["-NoProfile", "-Command", "$f=[IO.File]::Open($env:MAREA_HELD,'Open','Read','None'); Start-Sleep 20"],
+    ["-NoProfile", "-Command", "$f=[IO.File]::Open($env:MAREA_HELD,'Open','Read','None'); New-Item -ItemType File -Path ($env:MAREA_HELD + '.ready') | Out-Null; Start-Sleep 30"],
     { detached: true, stdio: "ignore", env: { ...process.env, MAREA_HELD: held } },
   );
   holder.unref();
-  await new Promise((resolve) => setTimeout(resolve, 4000));
+  // Exit only once the file is really held.
+  for (let waited = 0; !existsSync(held + ".ready"); waited += 250) {
+    if (waited > 60000) process.exit(90);
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
 }
 if (process.env.MAREA_STUB_ACTION === "rewrite") {
   // The same replacement the installer performs while the legacy launcher is still running.
