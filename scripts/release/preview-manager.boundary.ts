@@ -388,6 +388,25 @@ function selectedServerSettings(
   return url === undefined ? settings : { ...settings, serverUrl: serverOrigin(url) };
 }
 
+/**
+ * `repair-launcher` and `uninstall` act on the installation itself. Every other command first
+ * brings the launchers up to date and then continues.
+ */
+function launcherMaintenance(
+  root: string,
+  settings: PreviewSettings,
+  forwarded: readonly string[],
+): Promise<void> | undefined {
+  if (forwarded[0] === "repair-launcher") {
+    repairWindowsLaunchers(root, settings.component);
+    return Promise.resolve();
+  }
+  refreshWindowsLaunchers(root, settings.component);
+  return forwarded[0] === "uninstall"
+    ? uninstallPreview(root, settings, forwarded.slice(1))
+    : undefined;
+}
+
 export async function previewMain(argv: readonly string[]): Promise<void> {
   const request = parsePreviewArguments(argv);
   if (request.forwarded.includes("--help") || request.forwarded.includes("-h")) {
@@ -415,11 +434,8 @@ export async function previewMain(argv: readonly string[]): Promise<void> {
     JSON.parse(readFileSync(join(root, "preview.json"), "utf8")),
   );
   if (settings.component !== request.selected) throw new Error("Component selection mismatch");
-  if (request.forwarded[0] === "repair-launcher")
-    return repairWindowsLaunchers(root, request.selected);
-  refreshWindowsLaunchers(root, request.selected);
-  if (request.forwarded[0] === "uninstall")
-    return uninstallPreview(root, settings, request.forwarded.slice(1));
+  const maintenance = launcherMaintenance(root, settings, request.forwarded);
+  if (maintenance !== undefined) return maintenance;
   recoverBeforeLaunch(root, settings, request);
   let release = activeRelease(root);
   const current = previewVersion.parse(
