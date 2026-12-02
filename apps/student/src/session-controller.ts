@@ -683,11 +683,8 @@ export class StudentSessionController {
    */
   private async finishClose(response: CloseRunResponse): Promise<void> {
     await this.options.localSession.finishClose(response);
-    try {
-      await this.options.agent.forgetRun?.(response.runId);
-    } catch {
-      // The conversation stays on disk until a later close; nothing else depends on it.
-    }
+    // On failure the conversation merely stays on disk; nothing else depends on it.
+    await this.options.agent.forgetRun?.(response.runId).catch(() => undefined);
   }
 
   private openRequest(run: StoredRun) {
