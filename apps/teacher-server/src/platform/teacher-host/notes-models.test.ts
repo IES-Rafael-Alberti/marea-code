@@ -192,8 +192,13 @@ it("consults no catalog without a saved connection or a provider that lists mode
   const f = fixture();
   const catalogs = vi.fn(() => Promise.resolve(undefined));
   const signal = new AbortController().signal;
+  Reflect.deleteProperty(f.state.connections, provider.manifest.id);
   await expect(
-    notesModels(f.configurations, f.settings, catalogs).contextWindow("missing", "m", signal),
+    notesModels(f.configurations, f.settings, catalogs).contextWindow(
+      provider.manifest.id,
+      "synthetic/common",
+      signal,
+    ),
   ).resolves.toBeUndefined();
   const unlisted = { manifest: provider.manifest, create: provider.create };
   await expect(
