@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 
 import { errorTypeOf } from "./error-body.boundary.js";
 
@@ -44,4 +44,19 @@ it("reads a body of exactly 16 KiB", async () => {
   });
   expect(new TextEncoder().encode(text)).toHaveLength(16_384);
   await expect(errorTypeOf(body(text))).resolves.toBe("context_length_exceeded");
+});
+
+it("cancels an oversized body instead of reading it to the end", async () => {
+  const cancel = vi.fn();
+  let pulls = 0;
+  const endless = new ReadableStream<Uint8Array>({
+    pull(controller) {
+      pulls += 1;
+      controller.enqueue(new Uint8Array(4_096));
+    },
+    cancel,
+  });
+  await expect(errorTypeOf(endless)).resolves.toBeNull();
+  expect(cancel).toHaveBeenCalledOnce();
+  expect(pulls).toBeLessThan(10);
 });

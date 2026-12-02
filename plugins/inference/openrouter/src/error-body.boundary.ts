@@ -10,20 +10,20 @@ const ErrorBodySchema = z.object({
   }),
 });
 
-async function boundedText(body: ReadableStream<Uint8Array>): Promise<string | null> {
+/** The body as text; a body above the bound is cancelled unread and rejected. */
+async function boundedText(body: ReadableStream<Uint8Array>): Promise<string> {
   const reader = body.getReader();
   const chunks: Uint8Array[] = [];
   let size = 0;
-  try {
-    for (let part = await reader.read(); !part.done; part = await reader.read()) {
-      size += part.value.length;
-      if (size > MAX_ERROR_BODY_BYTES) return null;
-      chunks.push(part.value);
+  for (let part = await reader.read(); !part.done; part = await reader.read()) {
+    size += part.value.length;
+    if (size > MAX_ERROR_BODY_BYTES) {
+      await reader.cancel();
+      throw new RangeError("The error body exceeds its bound.");
     }
-    return new TextDecoder().decode(Buffer.concat(chunks));
-  } finally {
-    await reader.cancel();
+    chunks.push(part.value);
   }
+  return new TextDecoder().decode(Buffer.concat(chunks));
 }
 
 /**
@@ -32,15 +32,13 @@ async function boundedText(body: ReadableStream<Uint8Array>): Promise<string | n
  * not an error envelope. Only this bounded token is kept; the message is never read.
  */
 export async function errorTypeOf(body: ReadableStream<Uint8Array> | null): Promise<string | null> {
+  // Stryker disable next-line ConditionalExpression: a missing body also fails to read below.
   if (body === null) return null;
   try {
-    const text = await boundedText(body);
-    if (text === null) return null;
-    const parsed = ErrorBodySchema.safeParse(JSON.parse(text));
-    if (!parsed.success) return null;
-    const typed = parsed.data.error.metadata?.error_type;
+    const { error } = ErrorBodySchema.parse(JSON.parse(await boundedText(body)));
+    const typed = error.metadata?.error_type;
     if (typed !== undefined) return typed;
-    const code = errorTypeSchema.safeParse(parsed.data.error.code);
+    const code = errorTypeSchema.safeParse(error.code);
     return code.success ? code.data : null;
   } catch {
     return null;
