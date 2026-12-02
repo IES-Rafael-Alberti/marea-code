@@ -11,7 +11,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-const spawned = vi.hoisted(() => ({ status: 0, calls: [] as unknown[][] }));
+const spawned = vi.hoisted(() => {
+  const state: { status: number | null; calls: unknown[][] } = { status: 0, calls: [] };
+  return state;
+});
 vi.mock("node:child_process", () => ({
   spawnSync: (...args: unknown[]) => {
     spawned.calls.push(args);
