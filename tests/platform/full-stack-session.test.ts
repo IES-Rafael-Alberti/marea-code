@@ -278,6 +278,7 @@ describe("safe vertical slice", () => {
           repository: new SqliteEvaluationRepository(database),
           clock: values,
           ids: values,
+          cancelRunning: () => undefined,
         }),
         notices: new NoticeService({
           repository: new SqliteNoticeRepository(database),

@@ -100,7 +100,7 @@ export interface TeacherProductServices {
     import("../teaching/skills/workspace-service.boundary.js").SkillWorkspaceService,
     "execute"
   >;
-  readonly evaluations: Pick<EvaluationService, "query" | "generate" | "approve">;
+  readonly evaluations: Pick<EvaluationService, "query" | "generate" | "approve" | "cancel">;
   readonly runClosure?: Pick<RunClosureService, "closeRun" | "closeClassRuns">;
   readonly modelUsage: Pick<RunInferenceService, "providerFor">;
   readonly notices: Pick<NoticeService, "publish" | "pending" | "acknowledge" | "lookup">;

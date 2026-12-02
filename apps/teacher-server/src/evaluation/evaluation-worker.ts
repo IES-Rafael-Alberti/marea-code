@@ -13,11 +13,13 @@ export interface EvaluationWorkerOptions {
   readonly ids: IdGenerator;
 }
 
-/** Evaluations processed in parallel by one tick. Each keeps its own per-run budget. */
+/** Independent evaluation slots. Each evaluation keeps its own per-run budget. */
 export const EVALUATION_CONCURRENCY = 4;
 
 /** The host schedules bounded ticks; generation never runs in the session-close request. */
 export class EvaluationWorker {
+  private readonly running = new Map<string, AbortController>();
+
   public constructor(private readonly options: EvaluationWorkerOptions) {}
 
   public discoverClosedRuns(): number {
@@ -34,42 +36,56 @@ export class EvaluationWorker {
   }
 
   /**
-   * Claims and evaluates up to `EVALUATION_CONCURRENCY` queued evaluations at once. Every claim
-   * is one atomic repository statement, so two workers never receive the same evaluation, and
-   * the batch settles completely before it reports a failure so a stop never leaves one running.
+   * Stops waiting for a running evaluation that the teacher cancelled. Its slot is released at
+   * once, even when the provider never honours the cancellation; the repository already recorded
+   * the outcome, so the worker writes nothing more for it.
    */
-  public async runBatch(signal: AbortSignal): Promise<number> {
-    const settled = await Promise.allSettled(
-      Array.from({ length: EVALUATION_CONCURRENCY }, () => this.runNext(signal)),
-    );
-    let ran = 0;
-    for (const result of settled) {
-      if (result.status === "rejected") throw result.reason;
-      if (result.value) ran += 1;
-    }
-    return ran;
+  public cancel(evaluationId: string): void {
+    this.running.get(evaluationId)?.abort();
   }
 
+  /** Claims and evaluates one queued evaluation. Every claim is one atomic repository
+   * statement, so two slots never receive the same evaluation. There is no time limit. */
   public async runNext(signal: AbortSignal): Promise<boolean> {
-    const cancelled = () => signal.aborted;
-    if (cancelled()) return false;
+    if (signal.aborted) return false;
     const claim = this.options.repository.claim(
       this.options.ids.createId("event"),
       this.options.clock.now(),
     );
     if (claim === null) return false;
+    const cancellation = new AbortController();
+    this.running.set(claim.evaluationId, cancellation);
+    const stopped = AbortSignal.any([signal, cancellation.signal]);
     let result: EvaluationDraft | EvaluationFailure;
     try {
-      result = await this.options.generator.generate(claim, signal);
-      if (cancelled()) result = "interrupted";
+      const settled = await Promise.race([
+        this.options.generator.generate(claim, stopped),
+        abortion(stopped),
+      ]);
+      result = stopped.aborted ? "interrupted" : settled;
     } catch (error) {
-      result = cancelled()
+      result = stopped.aborted
         ? "interrupted"
         : error instanceof EvaluationGenerationError
           ? error.code
           : "inference-failed";
     }
-    this.options.repository.finish(claim, result, this.options.clock.now());
+    // Evaluation ids are unique, so a stale entry would only be memory, never consulted again.
+    // Stryker disable next-line CallExpression: releasing memory is not observable.
+    this.running.delete(claim.evaluationId);
+    if (!cancellation.signal.aborted)
+      this.options.repository.finish(claim, result, this.options.clock.now());
     return true;
   }
+}
+
+/** Settles as soon as the signal aborts, without waiting for a provider that ignores it. The
+ * signal is private to one claim, so its listener is released with it. */
+function abortion(signal: AbortSignal): Promise<EvaluationFailure> {
+  return new Promise((resolve) => {
+    signal.addEventListener("abort", () => {
+      // Stryker disable next-line StringLiteral: the caller records every aborted run as interrupted.
+      resolve("interrupted");
+    });
+  });
 }
