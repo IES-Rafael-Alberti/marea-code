@@ -148,6 +148,11 @@ const spanishCatalog = {
   "student.tui.command.usage-description": "mostrar u ocultar los tokens usados en la sesión",
   "student.tui.composer.placeholder": "Escribe a Marea…",
   "student.tui.failure.recovery-pending": "Hay un turno guardado pendiente de reanudación.",
+  "student.tui.failure.startup-failed": "El tutor no ha podido preparar su presentación inicial.",
+  "student.tui.failure.startup-next":
+    "Escribe tu pregunta para empezar con ella o usa /retry para intentarlo de nuevo.",
+  "student.tui.failure.startup-read-only":
+    "Durante la presentación inicial el tutor solo puede leer el proyecto, pero ha intentado modificarlo.",
   "student.tui.failure.deadline-exceeded": "Se ha alcanzado el tiempo máximo de esta petición.",
   "student.tui.failure.budget-exhausted":
     "La sesión no dispone de presupuesto suficiente para otra petición.",

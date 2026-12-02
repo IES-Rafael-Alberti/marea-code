@@ -134,6 +134,9 @@ Ireki Marea uneko proiektuan, irakurri irakaslearen irakurri gabeko feedbacka, m
   "student.tui.failure.resume-detail": "Txandari gordetako azken puntutik berrekin diezaiokezu.",
   "student.tui.failure.session-ended-by-teacher": "Zure irakasleak saio hau amaitu du. Exekutatu marea berriro saio berri bat hasteko.",
   "student.tui.failure.session-expired": "Saio hau iraungi da, inaktibo egon delako edo denbora-muga gainditu duelako. Exekutatu marea berriro saio berri bat hasteko.",
+  "student.tui.failure.startup-failed": "Tutoreak ezin izan du bere hasierako aurkezpena prestatu.",
+  "student.tui.failure.startup-next": "Idatzi zure galdera harekin hasteko, edo erabili /retry berriro saiatzeko.",
+  "student.tui.failure.startup-read-only": "Hasierako aurkezpenean tutoreak proiektua irakurri besterik ezin du egin, baina aldatzen saiatu da.",
   "student.tui.help": "## Komandoak
 
 - \`/help\` — erakutsi laguntza hau.

@@ -440,6 +440,14 @@ export class LocalSession {
     });
   }
 
+  /** Forgets a run the server never confirmed opening and has since closed. */
+  dropUnopenedRun(): Promise<null> {
+    return this.mutate((state) => {
+      if (state.run?.runId !== null) throw new Error("Only an unopened local run can be dropped.");
+      return { state: { ...state, run: null }, value: null };
+    });
+  }
+
   /** Adds one model call to the session totals and returns them. */
   recordUsage(call: CallUsage): Promise<SessionUsage> {
     return this.mutate((state) => {

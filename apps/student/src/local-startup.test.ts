@@ -52,16 +52,23 @@ describe("local startup reconciliation", () => {
     ).toThrow("An internal startup must use its reserved identity without student input.");
   });
 
-  it("refuses missing server progress or missing local state for an already started task", async () => {
+  it("refuses missing server progress and restarts a started startup without its local copy", async () => {
     const { run, response } = await fixture();
     const { startupState, ...missing } = response;
     expect(startupState).toBe("pending");
     expect(() => prepareStoredStartup(run, missing)).toThrow(
       "The server omitted durable tutor startup progress.",
     );
-    expect(() =>
-      prepareStoredStartup({ ...run, turns: [] }, { ...response, startupState: "started" }),
-    ).toThrow("Tutor startup cannot resume without its durable local checkpoint.");
+    const restarted = prepareStoredStartup(
+      { ...run, eventKeys: ["project-context"], turns: [] },
+      { ...response, startupState: "started" },
+    );
+    // The server already recorded the start, so the restarted startup must not send it again.
+    expect(restarted.eventKeys).toEqual(["project-context", "startup:started"]);
+    expect(restarted.turns).toEqual([
+      { kind: "startup", messageId: STARTUP_MESSAGE_ID, state: "started" },
+    ]);
+    expect(restarted.outbox).toEqual(run.outbox);
   });
 
   it("leaves free mode alone and reconciles pending startup among ordinary turns", async () => {
@@ -139,6 +146,7 @@ describe("local startup reconciliation", () => {
       );
       expect(reconciled.turns).toEqual([{ kind: "startup", messageId: STARTUP_MESSAGE_ID, state }]);
       expect(reconciled.outbox).toEqual([]);
+      expect(reconciled.eventKeys).toEqual(run.eventKeys);
       expect(prepareStoredStartup(reconciled, { ...response, startupState: state })).toBe(
         reconciled,
       );
