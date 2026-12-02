@@ -111,5 +111,12 @@ export function evaluationClientFixture() {
         }),
       ),
     ),
+    cancel: vi
+      .fn<EvaluationClient["cancel"]>()
+      .mockResolvedValue(
+        evaluationResponse(
+          TeacherEvaluationSchema.parse({ ...METADATA, state: "failed", failure: "interrupted" }),
+        ),
+      ),
   };
 }
