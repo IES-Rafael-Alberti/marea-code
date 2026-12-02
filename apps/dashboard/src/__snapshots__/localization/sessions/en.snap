@@ -4,6 +4,12 @@
   "all": "All classes",
   "any": "All sessions",
   "approval": "Authorization requested",
+  "approvalSummaries": {
+    "delete": "Delete a project file",
+    "edit_file": "Change a project file",
+    "execute": "Run a command in the project",
+    "write": "Write a project file",
+  },
   "approved": "Authorized",
   "arguments": "Arguments",
   "assistant": "Marea",

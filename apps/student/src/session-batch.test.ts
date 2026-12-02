@@ -291,10 +291,10 @@ describe("several approvals from one model message", () => {
           approvalId: ApprovalIdSchema.parse("r:0"),
           tool: "edit_file",
           arguments: {},
-          summary: "Edit something",
+          summary: "edit-project-file",
         },
       }),
-    ).toBe("edit_file Edit something");
+    ).toBe("edit_file");
     expect(
       batchSummary({
         index: 1,

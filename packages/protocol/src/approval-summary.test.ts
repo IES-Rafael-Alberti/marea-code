@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 
+import { APPROVAL_SUMMARIES, approvalAction } from "./approval-summary.js";
 import { boundApprovalSummary, CanonicalRunEventSchema } from "./events.js";
 
 const requested = (summary: string) =>
@@ -26,3 +27,23 @@ it("bounds an approval summary exactly as the event accepts it", () => {
   expect(requested(boundApprovalSummary("s".repeat(5_000)))).toBe(true);
   expect(requested("s".repeat(2_049))).toBe(false);
 });
+
+it("stores one fixed identifier per action, which recorded sessions keep", () => {
+  expect(APPROVAL_SUMMARIES).toEqual({
+    write: "write-project-file",
+    edit_file: "edit-project-file",
+    execute: "run-project-command",
+    delete: "delete-project-file",
+  });
+  for (const [action, summary] of Object.entries(APPROVAL_SUMMARIES)) {
+    expect(approvalAction(summary)).toBe(action);
+    expect(requested(summary)).toBe(true);
+  }
+});
+
+it.each(["Escribir un fichero del proyecto", "write", "write-project-file ", "constructor"])(
+  "finds no action in the stored text %j",
+  (summary) => {
+    expect(approvalAction(summary)).toBeUndefined();
+  },
+);

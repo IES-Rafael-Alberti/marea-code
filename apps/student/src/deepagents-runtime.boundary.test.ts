@@ -63,12 +63,10 @@ describe("DeepAgents student runtime bridge", () => {
     expect(instance.deep.resumes).toHaveLength(1);
   });
 
-  it("gives the write tool a short Spanish review text", async () => {
+  it("gives the write tool a language-neutral review identifier", async () => {
     const instance = harness();
     await collect(instance.runtime.streamMessage(message(), new AbortController().signal));
-    expect(instance.options[0]?.approvalTool.approvalSummary).toBe(
-      "Escribir un fichero del proyecto",
-    );
+    expect(instance.options[0]?.approvalTool.approvalSummary).toBe("write-project-file");
   });
 
   it("forgets a closed run's memory and its cached runtime", async () => {

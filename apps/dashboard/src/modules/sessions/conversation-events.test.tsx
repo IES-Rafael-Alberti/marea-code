@@ -147,3 +147,36 @@ it("formats conversation turns as Markdown but keeps tool targets and summaries 
     }),
   ).toContain("<p>/src/__init__.py</p>");
 });
+it.each([
+  ["en", "write_file", "write-project-file", "Write a project file"],
+  ["en", "edit_file", "edit-project-file", "Change a project file"],
+  ["en", "execute", "run-project-command", "Run a command in the project"],
+  ["en", "delete", "delete-project-file", "Delete a project file"],
+  ["es", "write_file", "write-project-file", "Escribir un fichero del proyecto"],
+  ["es", "edit_file", "edit-project-file", "Modificar un fichero del proyecto"],
+  ["es", "execute", "run-project-command", "Ejecutar un comando en el proyecto"],
+  ["es", "delete", "delete-project-file", "Borrar un fichero del proyecto"],
+  ["eu", "write_file", "write-project-file", "Proiektuko fitxategi bat idatzi"],
+  ["eu", "edit_file", "edit-project-file", "Proiektuko fitxategi bat aldatu"],
+  ["eu", "execute", "run-project-command", "Komando bat exekutatu proiektuan"],
+  ["eu", "delete", "delete-project-file", "Proiektuko fitxategi bat ezabatu"],
+  // Recorded by older clients: shown exactly as stored.
+  ["eu", "write_file", "Escribir un fichero del proyecto", "Escribir un fichero del proyecto"],
+  ["en", "write_file", "Tool execution requires approval", "Tool execution requires approval"],
+] as const)("words an approval in %s for %s stored as %s", (locale, tool, summary, text) => {
+  const html = renderToStaticMarkup(
+    <ConversationEvent
+      event={CanonicalRunEventSchema.parse({
+        eventId: "event:one",
+        sequence: 1,
+        occurredAt: "2026-09-19T08:01:02.000Z",
+        eventType: "approval-requested",
+        approvalId: "approval:one",
+        tool,
+        summary,
+      })}
+      messages={sessionsMessages(locale)}
+    />,
+  );
+  expect(html).toContain(`<p>${tool}\n${text}</p>`);
+});

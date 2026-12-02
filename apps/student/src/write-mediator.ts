@@ -1,5 +1,5 @@
-import { translate } from "@marea/i18n";
 import type { ApprovalTool } from "@marea/deepagents-adapter";
+import { APPROVAL_SUMMARIES } from "@marea/protocol";
 
 import { parseWriteRequest, StudentAgentBridgeError } from "./bridge-parsing.js";
 import type { WorkspaceWrite } from "./contracts.js";
@@ -13,7 +13,7 @@ interface AuthorizedWrite extends WriteRequest {
 /** The write tool the model calls; it only applies writes the student approved. */
 export class ApprovalToolMediator implements ApprovalTool {
   readonly name = INTERNAL_WRITE_TOOL_NAME;
-  readonly approvalSummary = translate("student.approval.summary.write");
+  readonly approvalSummary = APPROVAL_SUMMARIES.write;
   readonly description =
     "Write approved text content to a file in the student workspace. Arguments: file_path, content. Use a project-relative path such as main.py or src/main.py; /main.py also refers to the project root. Parent traversal is not allowed.";
   /** Every approved write of one turn; a batch may approve several. */

@@ -1,4 +1,14 @@
-import type { Locale } from "@marea/i18n";
+import { translate, type Locale } from "@marea/i18n";
+import type { ApprovalAction } from "@marea/protocol";
+
+/** The same words the student reads for each action. */
+const approvalSummaries = (locale: Locale): Readonly<Record<ApprovalAction, string>> => ({
+  write: translate("student.approval.summary.write", locale),
+  edit_file: translate("student.approval.summary.edit_file", locale),
+  execute: translate("student.approval.summary.execute", locale),
+  delete: translate("student.approval.summary.delete", locale),
+});
+
 const en = {
   heading: "Sessions",
   listed: "listed",
@@ -56,6 +66,7 @@ const en = {
   student: "Student",
   assistant: "Marea",
   approval: "Authorization requested",
+  approvalSummaries: approvalSummaries("en"),
   approved: "Authorized",
   rejected: "Rejected",
   edit: "File changed",
@@ -166,6 +177,7 @@ const es: typeof en = {
   student: "Estudiante",
   assistant: "Marea",
   approval: "Autorización solicitada",
+  approvalSummaries: approvalSummaries("es"),
   approved: "Autorizado",
   rejected: "Rechazado",
   edit: "Archivo modificado",
@@ -276,6 +288,7 @@ const eu: SessionsMessages = {
   student: "Ikaslea",
   assistant: "Marea",
   approval: "Baimen-eskaera",
+  approvalSummaries: approvalSummaries("eu"),
   approved: "Baimenduta",
   rejected: "Baztertuta",
   edit: "Fitxategia aldatuta",

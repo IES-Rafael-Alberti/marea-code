@@ -4,6 +4,12 @@
   "all": "Ikasgela guztiak",
   "any": "Saio guztiak",
   "approval": "Baimen-eskaera",
+  "approvalSummaries": {
+    "delete": "Proiektuko fitxategi bat ezabatu",
+    "edit_file": "Proiektuko fitxategi bat aldatu",
+    "execute": "Komando bat exekutatu proiektuan",
+    "write": "Proiektuko fitxategi bat idatzi",
+  },
   "approved": "Baimenduta",
   "arguments": "Argumentuak",
   "assistant": "Marea",

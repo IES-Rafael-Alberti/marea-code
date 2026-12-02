@@ -39,7 +39,7 @@ export interface ConversationStudentInterfaceOptions {
   readonly conversation: StudentConversationPort;
   readonly executeWarning?: string | undefined;
   readonly getExecuteWarning?: (() => string) | undefined;
-  /** Words the pending action for the student; the stored summary is shown without it. */
+  /** Words the pending action in the interface language; without it the summary is shown as is. */
   readonly describeApproval?: ((prompt: ApprovalPrompt) => string) | undefined;
 }
 

@@ -2,7 +2,7 @@ import { ActivityDetails } from "./conversation-activity.js";
 import { Markdown } from "./markdown.js";
 import { TurnDiagnostic } from "./turn-diagnostic.js";
 import { isCreditExhausted } from "./credit-notice.js";
-import type { CanonicalRunEvent } from "@marea/protocol";
+import { approvalAction, type CanonicalRunEvent } from "@marea/protocol";
 import type { SessionsMessages } from "./sessions-messages.js";
 /** Model text remains React text, never HTML or executable links. */
 export function ConversationEvent({
@@ -39,7 +39,7 @@ export function ConversationEvent({
       break;
     case "approval-requested":
       heading = m.approval;
-      content = `${event.tool}\n${event.summary}`;
+      content = `${event.tool}\n${approvalText(event.summary, m)}`;
       break;
     case "approval-resolved":
       heading = event.decision === "approved" ? m.approved : m.rejected;
@@ -72,6 +72,11 @@ export function ConversationEvent({
       <ActivityDetails event={event} messages={m} />
     </article>
   );
+}
+/** A known identifier in the dashboard language; text recorded by older clients as it was stored. */
+function approvalText(summary: string, m: SessionsMessages): string {
+  const action = approvalAction(summary);
+  return action === undefined ? summary : m.approvalSummaries[action];
 }
 function EvidenceEvent({
   event,
