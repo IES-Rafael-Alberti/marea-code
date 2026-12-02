@@ -123,29 +123,34 @@ function turnResults(messages: readonly BaseMessage[]): readonly ToolMessage[] {
  * shortening only the largest ones.
  */
 function fitted(messages: readonly BaseMessage[], available: number): BaseMessage[] {
-  const results = new Set<BaseMessage>(turnResults(messages));
-  const sizes = [...results].map(messageTokens);
+  const results = new Map<BaseMessage, ToolMessage>(
+    turnResults(messages).map((result) => [result, result]),
+  );
+  const sizes = [...results.values()].map(messageTokens);
   const others = messages
     .filter((message) => !results.has(message))
     .reduce((total, message) => total + messageTokens(message), 0);
   const room = available - others;
   if (sizes.reduce((sum, size) => sum + size, 0) <= room) return [...messages];
   const cap = shareOf(sizes, Math.max(0, room));
-  return messages.map((message) =>
-    ToolMessage.isInstance(message) && results.has(message) ? shortened(message, cap) : message,
-  );
+  return messages.map((message) => {
+    const result = results.get(message);
+    return result === undefined ? message : shortened(result, cap);
+  });
 }
 
 /** Largest per-result size within `room`, leaving smaller results whole. */
 function shareOf(sizes: readonly number[], room: number): number {
   const ascending = [...sizes].sort((left, right) => left - right);
   let remaining = room;
+  let share = 0;
+  // `fitted` only asks when the results exceed the room, so some result always breaks out.
   for (const [index, size] of ascending.entries()) {
-    const share = Math.floor(remaining / (ascending.length - index));
-    if (size > share) return share;
+    share = Math.floor(remaining / (ascending.length - index));
+    if (size > share) break;
     remaining -= size;
   }
-  return remaining;
+  return share;
 }
 
 function shortened(message: ToolMessage, cap: number): ToolMessage {

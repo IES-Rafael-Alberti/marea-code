@@ -1,7 +1,10 @@
 import { AIMessage, type BaseMessage, HumanMessage, ToolMessage } from "@langchain/core/messages";
 import { expect, it } from "vitest";
 
-import { compactionBudget } from "./compaction-budget.boundary.js";
+import { estimateTokens } from "@marea/plugin-api";
+
+import { compactionBudget, SHORTENED_NOTE } from "./compaction-budget.boundary.js";
+import { SUMMARY_INSTRUCTIONS } from "./compaction-summary.boundary.js";
 
 /** A student message of exactly `tokens` estimated tokens (three ASCII bytes each). */
 const human = (tokens: number) => new HumanMessage("h".repeat(tokens * 3));
@@ -61,4 +64,80 @@ it("never starts the tail inside a tool batch, nor before the first message", ()
     new ToolMessage({ content: "second", tool_call_id: "b" }),
   ];
   expect(budget(100, 20, "", results).keep(results, true)).toBe(0);
+});
+
+const result = (text: string, id: string, name?: string) =>
+  new ToolMessage({ content: text, tool_call_id: id, ...(name === undefined ? {} : { name }) });
+const call = (id: string) =>
+  new AIMessage({ content: "", tool_calls: [{ id, name: "marea_read_project", args: {} }] });
+
+it("leaves a request that fits untouched, results included", () => {
+  // Threshold 50,000; the question and the result take exactly that.
+  const messages = [human(10), call("a"), result("x".repeat(3 * 49_990 - 66), "a")];
+  const sent = budget(100_000, 50, "", messages).fit(messages);
+  expect(sent).toEqual(messages);
+  expect(sent.every((message, index) => message === messages[index])).toBe(true);
+});
+
+it("shares the room among the turn's results, shortening only the largest ones", () => {
+  // Threshold 20,000 less an 18,000-token system prompt and an older 1,000-token result: the
+  // turn's 400- and 1,001-token results share what remains.
+  const system = "s".repeat(3 * 18_000);
+  const small = result("a".repeat(1_200), "a", "marea_read_project");
+  const large = result(`${"b".repeat(1_500)}${"c".repeat(1_503)}`, "b");
+  const older = result("o".repeat(3_000), "old");
+  const messages = [human(1), call("old"), older, human(1), call("a"), small, call("b"), large];
+  const shared = budget(100_000, 20, system, messages);
+  const sent = shared.fit(messages);
+  expect(sent[2]).toBe(older);
+  expect(sent[5]).toBe(small);
+  expect(sent[7]).not.toBe(large);
+});
+
+it("keeps head and tail around the note, with the call identity and name", () => {
+  // Threshold 20,000 less an 18,000-token system prompt and the other messages.
+  const system = "s".repeat(3 * 18_000);
+  const text = `${"h".repeat(4_500)}${"t".repeat(4_500)}`;
+  const messages = [human(1), call("r"), result(text, "r", "marea_read_project")];
+  const others = 1 + Math.ceil(JSON.stringify(call("r").tool_calls).length / 3);
+  const room = 2_000 - others;
+  const [, , sent] = budget(100_000, 20, system, messages).fit(messages);
+  const kept = Math.floor((9_000 * room) / 3_000) - SHORTENED_NOTE.length;
+  expect(sent?.text).toBe(
+    `${"h".repeat(Math.ceil(kept / 2))}${SHORTENED_NOTE}${"t".repeat(Math.floor(kept / 2))}`,
+  );
+  expect(ToolMessage.isInstance(sent) && [sent.tool_call_id, sent.name]).toEqual([
+    "r",
+    "marea_read_project",
+  ]);
+  const anonymous = [human(1), call("r"), result(text, "r")];
+  const [, , bare] = budget(100_000, 20, system, anonymous).fit(anonymous);
+  expect(ToolMessage.isInstance(bare) && bare.name).toBeUndefined();
+});
+
+it("keeps a result exactly at the shared cap whole", () => {
+  // Two results of 400 and 401 tokens share 800: the first fits its cap of 400 exactly.
+  const system = "s".repeat(3 * 19_000);
+  const first = result("a".repeat(1_200), "a");
+  const second = result("b".repeat(1_203), "b");
+  const messages = [human(1), call("a"), first, call("b"), second];
+  const others = 1 + 2 * Math.ceil(JSON.stringify(call("a").tool_calls).length / 3);
+  const room = 1_000 - others;
+  const sent = budget(100_000, 20, system, messages).fit(messages);
+  expect(room).toBeGreaterThan(800);
+  expect(sent[2]).toBe(first);
+});
+
+it("sizes summary requests to the window less the reserve and the instructions", () => {
+  const input = 16_000 - 12_288 - estimateTokens(SUMMARY_INSTRUCTIONS);
+  expect(budget(16_000, 60, "", []).summaryCharacters).toBe(Math.floor((input * 3) / 2));
+  expect(budget(256_000, 60, "", []).summaryCharacters).toBeGreaterThan(60_000);
+  expect(budget(10_000, 60, "", []).summaryCharacters).toBe(1_000);
+});
+
+it("keeps the newest messages up to exactly the room", () => {
+  // Threshold 50,000, system 100: the room is 24,950.
+  const system = "s".repeat(300);
+  const messages = [human(100), human(14_950), human(10_000)];
+  expect(budget(100_000, 50, system, messages).keep(messages, false)).toBe(1);
 });

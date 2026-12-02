@@ -93,10 +93,17 @@ it("shortens a 150,000-character result of the turn in progress on a 48,000-toke
     }),
     result,
   ];
-  const { sent, invoke } = await call(turn, [() => Promise.resolve(new AIMessage("reply"))], {
+  const reply = new AIMessage("reply");
+  const {
+    sent,
+    invoke,
+    result: answer,
+  } = await call(turn, [() => Promise.resolve(reply)], {
     contextWindowTokens: () => 48_000,
   });
   expect(invoke).not.toHaveBeenCalled();
+  // Nothing was summarized: the model's answer comes back as it is, with no state update.
+  expect(answer).toBe(reply);
   const shortened = sent[0]?.[2];
   expect(ToolMessage.isInstance(shortened) && shortened.tool_call_id).toBe("read-1");
   expect(shortened?.text).toMatch(
@@ -106,4 +113,41 @@ it("shortens a 150,000-character result of the turn in progress on a 48,000-toke
   expect(shortened?.text.length).toBeGreaterThan(80_000);
   expect(shortened?.text.length).toBeLessThan(86_400);
   expect(result.text).toHaveLength(150_000);
+});
+
+const fileTurn = () => [
+  new HumanMessage("¿Qué hace app.py?"),
+  new AIMessage({
+    content: "",
+    tool_calls: [{ id: "read-1", name: "marea_read_project", args: { path: "app.py" } }],
+  }),
+  new ToolMessage({ content: "a".repeat(150_000), tool_call_id: "read-1" }),
+];
+
+it("gives up after three more refusals, each with a smaller request", async () => {
+  const failure = refusal();
+  const answers = Array.from({ length: 6 }, () => () => Promise.reject(failure));
+  const { length } = answers;
+  // The assumed 256,000-token window halves to 128,000, 64,000 and 32,000 tokens.
+  await expect(call(fileTurn(), answers)).rejects.toBe(failure);
+  expect(length - answers.length).toBe(4);
+});
+
+it("stops without resending a refused request that cannot get smaller", async () => {
+  const failure = refusal();
+  const answers = [() => Promise.reject(failure), () => Promise.resolve(new AIMessage("never"))];
+  await expect(
+    call([new HumanMessage("x".repeat(600_000))], answers, { contextWindowTokens: () => 48_000 }),
+  ).rejects.toBe(failure);
+  expect(answers).toHaveLength(1);
+});
+
+it("rethrows another failure during recovery without retrying", async () => {
+  const failure = new Error("network down");
+  const answers = [() => Promise.reject(refusal()), () => Promise.reject(failure)];
+  await expect(
+    call(fileTurn(), [...answers, () => Promise.resolve(new AIMessage("never"))], {
+      contextWindowTokens: () => 48_000,
+    }),
+  ).rejects.toBe(failure);
 });
