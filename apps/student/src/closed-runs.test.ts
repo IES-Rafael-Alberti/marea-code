@@ -2,9 +2,9 @@ import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 
 import { RunIdSchema, type RunId } from "@marea/protocol";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 
-import { withClosedRun, withoutClosedRun } from "./closed-runs.js";
+import { forgetClosedRuns, withClosedRun, withoutClosedRun } from "./closed-runs.js";
 import { CURRENT_STUDENT_STATE_VERSION, type StudentState } from "./contracts.js";
 import { createFileStudentStores } from "./filesystem.boundary.js";
 import { TemporaryDirectories } from "./filesystem-test.fixture.js";
@@ -51,4 +51,19 @@ it("stores the waiting cleanups with the session state, within their bound", asy
     stores.state.save({ ...empty, closedRuns: [...sixtyFour, run(64)] }),
   ).rejects.toThrow();
   await expect(stores.state.save({ ...empty, closedRuns: [] })).rejects.toThrow();
+});
+
+it("clears each waiting cleanup the agent completes, or has nothing to forget for", async () => {
+  const local = {
+    closedRuns: () => Promise.resolve([run(1), run(2)]),
+    forgotRun: vi.fn(() => Promise.resolve(null)),
+  };
+  await forgetClosedRuns(local, {});
+  expect(local.forgotRun.mock.calls).toEqual([[run(1)], [run(2)]]);
+  local.forgotRun.mockClear();
+  const forgetRun = vi.fn((runId: RunId) =>
+    runId === run(1) ? Promise.reject(new Error("disk busy")) : Promise.resolve(),
+  );
+  await forgetClosedRuns(local, { forgetRun });
+  expect(local.forgotRun.mock.calls).toEqual([[run(2)]]);
 });
