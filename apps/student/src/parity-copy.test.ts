@@ -60,6 +60,9 @@ function expectedCopy(translator: Translator) {
       sessionUnavailable: text("errors.run.unavailable"),
       sessionEndedByTeacher: text("student.tui.failure.session-ended-by-teacher"),
       sessionExpired: text("student.tui.failure.session-expired"),
+      startupFailed: text("student.tui.failure.startup-failed"),
+      startupNext: text("student.tui.failure.startup-next"),
+      startupReadOnly: text("student.tui.failure.startup-read-only"),
     },
     help: text("student.tui.help"),
     hints: {

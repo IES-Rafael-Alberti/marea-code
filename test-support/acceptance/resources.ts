@@ -82,6 +82,16 @@ export class AcceptanceInterface implements StudentInterface {
   }
 }
 
+/** Enrolls once, then signs in again with the same account whenever Marea asks. */
+export class ReturningStudent extends AcceptanceInterface {
+  public override authenticate(reason: AuthenticationReason) {
+    if (this.authenticationReasons.length === 0) return super.authenticate(reason);
+    this.authenticationReasons.push(reason);
+    const { login, password } = ACCEPTANCE_SESSION.ada;
+    return Promise.resolve({ kind: "login" as const, login, password });
+  }
+}
+
 export class BarrierAcceptanceInterface extends AcceptanceInterface {
   readonly #assistantText = Promise.withResolvers<string>();
   public readonly assistantTextPresented = this.#assistantText.promise;
