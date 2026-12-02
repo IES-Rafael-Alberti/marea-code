@@ -8,12 +8,14 @@ import {
   MareaFakeModel,
   runtimeFor,
   signal,
+  unusedTool,
   useTemporaryDirectories,
 } from "./adapter.fixture.js";
 import {
   closeAgentCheckpoint,
   createLocalCheckpoint,
   forgetClosedSession,
+  resolveCheckpoint,
 } from "./checkpoint.boundary.js";
 
 const temporary = useTemporaryDirectories("marea-session-switch-");
@@ -79,4 +81,42 @@ it("refuses to forget a session through a closed checkpoint handle", async () =>
   await expect(forgetClosedSession(checkpoint, "run")).rejects.toThrow(
     "Use an open adapter-created checkpoint handle.",
   );
+});
+
+// The graph saved the approval but the turn journal did not (a crash between both writes): the
+// closed run still holds an approval the student can answer, so it must not be forgotten.
+it("keeps a closed run whose approval only the graph recorded, across a reopen", async () => {
+  const folders = { projectDirectory: temporary(), storageDirectory: temporary() };
+  const first = createLocalCheckpoint(folders);
+  const saver = resolveCheckpoint(first);
+  if (saver === undefined) throw new Error("Expected a durable saver.");
+  const record = saver.recordTurn.bind(saver);
+  vi.spyOn(saver, "recordTurn").mockImplementation((session, message, turn) =>
+    turn.state === "pending-approval"
+      ? Promise.reject(new Error("journal unavailable"))
+      : record(session, message, turn),
+  );
+  const model = new MareaFakeModel().respondWithTools([
+    { name: "confirm_change", id: "gap-1", args: { path: "notes.txt" } },
+  ]);
+  await expect(
+    collect(
+      runtimeFor(model, unusedTool, first).streamMessage(
+        { sessionId: "closed-run", messageId: "gap", text: "Cambia notes.txt" },
+        signal(),
+      ),
+    ),
+  ).rejects.toMatchObject({ code: "upstream-execution-failed" });
+  expect(saver.findTurn("closed-run", "gap")?.state).not.toBe("pending-approval");
+  closeAgentCheckpoint(first);
+
+  const reopened = createLocalCheckpoint(folders);
+  await forgetClosedSession(reopened, "closed-run");
+  await expect(
+    runtimeFor(new MareaFakeModel(), unusedTool, reopened).recoverMessage({
+      sessionId: "closed-run",
+      messageId: "gap",
+    }),
+  ).resolves.toMatchObject({ type: "pending-approval" });
+  closeAgentCheckpoint(reopened);
 });

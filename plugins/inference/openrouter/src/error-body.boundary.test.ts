@@ -60,3 +60,19 @@ it("cancels an oversized body instead of reading it to the end", async () => {
   expect(cancel).toHaveBeenCalledOnce();
   expect(pulls).toBeLessThan(10);
 });
+
+it("finds no typed reason when reading the body fails", async () => {
+  const failing = new ReadableStream<Uint8Array>({
+    pull(controller) {
+      controller.error(new Error("connection reset"));
+    },
+  });
+  await expect(errorTypeOf(failing)).resolves.toBeNull();
+  const aborted = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(new TextEncoder().encode('{"error":'));
+      controller.error(new DOMException("The request was aborted.", "AbortError"));
+    },
+  });
+  await expect(errorTypeOf(aborted)).resolves.toBeNull();
+});

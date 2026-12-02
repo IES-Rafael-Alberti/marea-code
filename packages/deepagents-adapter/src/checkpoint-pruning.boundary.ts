@@ -70,12 +70,33 @@ export function pruneSupersededCheckpoints(store: CheckpointStore, threadId: str
   return superseded.length > 0;
 }
 
+/** The channel where the graph keeps an interrupt, such as an approval waiting for the student. */
+const INTERRUPT_CHANNEL = "__interrupt__";
+
+/** The thread, namespace and checkpoint a set of writes belongs to. */
+function writesOwner(key: string): readonly [string, string, string] {
+  return z.tuple([z.string(), z.string(), z.string()]).parse(JSON.parse(key));
+}
+
+/**
+ * Whether a thread's graph may still wait on an interrupt. Each turn keeps only its newest
+ * checkpoint, and moving past an interrupt replaces that checkpoint, so an interrupt that is
+ * still stored was never answered. It counts even when the turn journal missed it, as after a
+ * crash between the two writes. State that cannot be read throws, so nothing is deleted.
+ */
+export function awaitsInterrupt(store: CheckpointStore, threadId: string): boolean {
+  const write = z.tuple([z.string(), z.string(), z.instanceof(Uint8Array)]);
+  return Object.entries(store.writes).some(
+    ([key, writes]) =>
+      writesOwner(key)[0] === threadId &&
+      Object.values(writes).some((value) => write.parse(value)[1] === INTERRUPT_CHANNEL),
+  );
+}
+
 /** Writes recorded for checkpoints that no longer exist, which no reader can reach. */
 export function pruneOrphanWrites(store: CheckpointStore): boolean {
   const orphans = Object.keys(store.writes).filter((key) => {
-    const [threadId, namespace, checkpointId] = z
-      .tuple([z.string(), z.string(), z.string()])
-      .parse(JSON.parse(key));
+    const [threadId, namespace, checkpointId] = writesOwner(key);
     return store.storage[threadId]?.[namespace]?.[checkpointId] === undefined;
   });
   for (const key of orphans) Reflect.deleteProperty(store.writes, key);

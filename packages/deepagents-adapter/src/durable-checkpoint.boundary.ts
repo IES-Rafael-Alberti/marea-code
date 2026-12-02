@@ -23,6 +23,7 @@ import {
 import * as z from "zod";
 
 import {
+  awaitsInterrupt,
   pruneOrphanWrites,
   pruneSupersededCheckpoints,
   pruneBeforeHead,
@@ -111,6 +112,7 @@ export class MemoryTurnSaver extends MemorySaver implements RuntimeCheckpointSav
   async forgetClosedSession(sessionId: string): Promise<void> {
     const turns = [...this.turns].filter(([key]) => key.startsWith(threadPrefix(sessionId)));
     if (turns.some(([, record]) => record.state === "pending-approval")) return;
+    if (awaitsInterrupt(this, sessionId)) return;
     await this.deleteThread(sessionId);
   }
 

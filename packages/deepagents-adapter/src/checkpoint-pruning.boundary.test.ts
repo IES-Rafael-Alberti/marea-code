@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
 
 import {
+  awaitsInterrupt,
   pruneOrphanWrites,
   pruneSupersededCheckpoints,
   pruneBeforeHead,
@@ -117,4 +118,19 @@ it("keeps every checkpoint of the session before it has a head", () => {
   expect(ids(value, "class")).toEqual(["001", "002"]);
   pruneBeforeHead(value, "new", "001", () => false);
   expect(Object.keys(value.storage).sort()).toEqual(["class", "old"]);
+});
+
+it("finds an unanswered graph interrupt of a thread, and refuses to guess on damaged writes", () => {
+  const value = store({ class: { "": { "001": entry(turn("a")) } }, other: { "": {} } });
+  expect(awaitsInterrupt(value, "class")).toBe(false);
+  value.writes[key("other", "009")] = { "t,0": ["t", "__interrupt__", bytes("[]")] };
+  expect(awaitsInterrupt(value, "class")).toBe(false);
+  value.writes[key("class", "001", "tools:1")] = {
+    "t,0": ["t", "messages", bytes("[]")],
+    "t,1": ["t", "__interrupt__", bytes("[]")],
+  };
+  expect(awaitsInterrupt(value, "class")).toBe(true);
+  value.writes[key("class", "001", "tools:1")] = { "t,0": ["t", "__interrupt__"] };
+  expect(() => awaitsInterrupt(value, "class")).toThrow();
+  expect(() => awaitsInterrupt({ storage: {}, writes: { "not json": {} } }, "class")).toThrow();
 });
