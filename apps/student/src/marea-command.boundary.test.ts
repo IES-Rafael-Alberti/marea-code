@@ -195,7 +195,7 @@ describe("marea command", () => {
         content: "Proposed notes",
         ...identity,
         path: "notes.md",
-        summary: "Create notes",
+        summary: "write-project-file",
       };
       await expect(studentInterface.confirmWrite(approvalPrompt)).resolves.toBe("approved");
       await expect(
@@ -265,6 +265,12 @@ describe("marea command", () => {
         "aldatu interfazearen hizkuntza",
       );
       expect(languageChange?.notice).toBe("Interfazearen hizkuntza: Euskara");
+      await studentInterface.confirmWrite(approvalPrompt);
+      expect(session.requestApproval).toHaveBeenLastCalledWith(
+        expect.objectContaining({ summary: "Proiektuko fitxategi bat idatzi" }),
+        "message:retry",
+        "attempt:one",
+      );
       const automaticLanguageChange = await conversationOptions.onLanguageCommand?.(
         languageChange?.copy ?? conversationOptions.copy,
       );
@@ -288,7 +294,7 @@ describe("marea command", () => {
           warnings: [],
           content: "Proposed notes",
           path: "notes.md",
-          summary: "Create notes",
+          summary: "Write a project file",
         },
         "message:retry",
         "attempt:one",

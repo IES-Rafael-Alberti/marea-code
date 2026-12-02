@@ -4,6 +4,12 @@
   "all": "Todas las clases",
   "any": "Todas las sesiones",
   "approval": "Autorización solicitada",
+  "approvalSummaries": {
+    "delete": "Borrar un fichero del proyecto",
+    "edit_file": "Modificar un fichero del proyecto",
+    "execute": "Ejecutar un comando en el proyecto",
+    "write": "Escribir un fichero del proyecto",
+  },
   "approved": "Autorizado",
   "arguments": "Argumentos",
   "assistant": "Marea",

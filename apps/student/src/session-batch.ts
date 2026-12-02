@@ -43,9 +43,9 @@ export function isBatchApproval(approvalId: string): boolean {
 export function batchSummary(action: BatchAction): string {
   if (action.kind === "questions") return "marea_ask_user";
   if (action.kind === "write") return `write_file ${action.path}`;
-  const target =
-    action.request.arguments.command ?? action.request.arguments.path ?? action.request.summary;
-  return `${action.request.tool} ${target}`;
+  const { tool, arguments: values } = action.request;
+  const target = values.command ?? values.path;
+  return target === undefined ? tool : `${tool} ${target}`;
 }
 
 /**

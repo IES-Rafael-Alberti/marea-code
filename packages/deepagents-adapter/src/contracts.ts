@@ -33,7 +33,7 @@ export interface ApprovalTool {
   readonly name: string;
   readonly description: string;
   /**
-   * The short text the student reviews before approving a call; the tool name when absent. The
+   * What an approval of this tool stores as its description; the tool name when absent. The
    * default upstream review text embeds every argument, such as a whole file, and would not fit.
    */
   readonly approvalSummary?: string;

@@ -39,6 +39,8 @@ export interface ConversationStudentInterfaceOptions {
   readonly conversation: StudentConversationPort;
   readonly executeWarning?: string | undefined;
   readonly getExecuteWarning?: (() => string) | undefined;
+  /** Words the pending action in the interface language; without it the summary is shown as is. */
+  readonly describeApproval?: ((prompt: ApprovalPrompt) => string) | undefined;
 }
 
 export interface ConversationExitSignal {
@@ -104,7 +106,7 @@ export function createConversationStudentInterface(
               : [],
           content: prompt.content,
           path: prompt.path,
-          summary: prompt.summary,
+          summary: options.describeApproval?.(prompt) ?? prompt.summary,
           batch: prompt.batch,
         },
         prompt.messageId,

@@ -1,3 +1,4 @@
+import { describeApproval } from "./approval-description.js";
 import { parseServerArguments } from "./server-arguments.js";
 import { FAILURE_LOG_FILE } from "./failure-log.boundary.js";
 import { startupFailure } from "./startup-failure.boundary.js";
@@ -294,6 +295,7 @@ async function runStudent(
       withAuthentication: (operation) => session?.withTerminalSuspended(operation) ?? operation(),
       conversation,
       getExecuteWarning: () => translator.t("student.tui.approval.execute-warning"),
+      describeApproval: (prompt) => describeApproval(prompt, translator),
     }),
   });
   stage("session");
