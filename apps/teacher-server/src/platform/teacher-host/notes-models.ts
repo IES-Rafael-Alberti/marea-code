@@ -1,4 +1,5 @@
 import { ProviderModelListSchema, type InferenceProviderCatalogEntry } from "@marea/plugin-api";
+import { lastGoodModels } from "./last-good-models.js";
 import type { LearningProgress } from "../../educational-insights/progress.js";
 import type { NotesModels } from "../../educational-insights/service.js";
 import { ConfigurationSnapshotSource } from "../../teaching/configuration/configuration-snapshot-source.js";
@@ -46,6 +47,7 @@ export function sessionSnapshots(
 export function notesModels(
   configurations: Pick<TeachingConfigurationRepository, "loadForTeacher">,
   settings: ServerSettingsDependency | undefined,
+  catalogs = lastGoodModels(),
 ): NotesModels {
   return {
     classRoute: (teacherId, classId) => {
@@ -54,21 +56,25 @@ export function notesModels(
         ? current.route
         : configurations.loadForTeacher(teacherId, classId)?.providerRoute;
     },
-    contextWindow: async (providerId, model, signal) => {
+    contextWindow: async (providerId, model) => {
       const values = settings?.store.read()?.connections[providerId];
       const entry = settings?.catalog.find((item) => item.manifest.id === providerId);
-      if (values === undefined || entry?.listModels === undefined) return undefined;
-      const models = ProviderModelListSchema.parse(
-        await entry.listModels(
-          {
-            apiKey: values.apiKey ?? "",
-            ...(values.endpoint ? { endpoint: values.endpoint } : {}),
-            settings: values,
-          },
-          signal,
+      const listModels = entry?.listModels;
+      if (values === undefined || listModels === undefined) return undefined;
+      // The shared load outlives any one request, so no request's cancellation stops it.
+      const models = await catalogs(JSON.stringify([providerId, values]), async () =>
+        ProviderModelListSchema.parse(
+          await listModels(
+            {
+              apiKey: values.apiKey ?? "",
+              ...(values.endpoint ? { endpoint: values.endpoint } : {}),
+              settings: values,
+            },
+            new AbortController().signal,
+          ),
         ),
       );
-      return models.find((item) => item.id === model)?.contextWindowTokens;
+      return models?.find((item) => item.id === model)?.contextWindowTokens;
     },
   };
 }

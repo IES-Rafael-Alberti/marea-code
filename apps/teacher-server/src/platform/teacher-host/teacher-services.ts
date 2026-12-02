@@ -204,6 +204,8 @@ export async function composeTeacherServices(
     ].flatMap((reader) => (reader === undefined ? [] : [reader]));
     return new CompositeSkillSource([skills.core, ...owned]);
   };
+  // One model catalog per connection serves learning notes and the materials warning alike.
+  const models = notesModels(configurations, dependencies.serverSettings);
   const insights =
     database.readOne(
       "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'marea_learning_settings'",
@@ -216,7 +218,7 @@ export async function composeTeacherServices(
           dependencies.serverSettings?.store.read()?.education ??
             dependencies.educationalInsights ??
             {},
-          notesModels(configurations, dependencies.serverSettings),
+          models,
         );
   const runs = new RunSessionService({
     clock,
@@ -335,7 +337,7 @@ export async function composeTeacherServices(
       operator,
       repository: configurations,
       skills: { forTeacherClass: sourceForTeacherClass },
-      contextWindow: classContextWindow(notesModels(configurations, dependencies.serverSettings)),
+      contextWindow: classContextWindow(models),
     }).service,
     skillAuthoring: createProductSkillAuthoringService({
       membership: configurations,
