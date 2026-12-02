@@ -578,11 +578,15 @@ On Windows the managed `bin` folder contains only `marea.cmd` (or
 `marea-teacher.cmd`). It runs the active program directly with `cmd.exe`, without
 PowerShell, so PowerShell's script execution policy never blocks `marea`. It reads
 the active release from the plain-text pointer `programs/active.txt`, which every
-install, update and rollback writes after `active.json`. Each start rewrites an
-outdated `.cmd`, removes the previous `marea.ps1` and repairs the pointer. A
-machine installed with an earlier preview is converted the next time Marea starts
-after the update: the update itself still runs with the previous release's program. Until then, students blocked by the policy can type `marea.cmd`
-(also `marea.cmd update`). Unknown files in the managed root are preserved. Linked or
+install, update and rollback writes after `active.json` and which must hold exactly
+one line. Each start rewrites an outdated `.cmd`, removes the previous `marea.ps1`
+and repairs the pointer. An update also starts the release it has just installed,
+before it finishes, so `marea` works straight away. Launchers edited by hand are
+never replaced: Marea reports them and recreates them only after you delete them.
+An installation on preview 49 or earlier performs its next update with its own,
+older program, which cannot do this hand-over: it is converted the next time Marea
+starts. Until then, students blocked by the policy can type `marea.cmd` (also
+`marea.cmd update`). Unknown files in the managed root are preserved. Linked or
 otherwise unsafe shell profiles are preserved and reported for manual PATH cleanup.
 
 ## Installer recovery
