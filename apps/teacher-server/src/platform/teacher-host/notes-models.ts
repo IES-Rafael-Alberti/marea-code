@@ -61,8 +61,8 @@ export function notesModels(
       const entry = settings?.catalog.find((item) => item.manifest.id === providerId);
       const listModels = entry?.listModels;
       if (values === undefined || listModels === undefined) return undefined;
-      // The shared load outlives any one request, so no request's cancellation stops it.
-      const models = await catalogs(JSON.stringify([providerId, values]), async () =>
+      // The catalog's shared load outlives any one request: no request's cancellation stops it.
+      const models = await catalogs(JSON.stringify([providerId, values]), async (signal) =>
         ProviderModelListSchema.parse(
           await listModels(
             {
@@ -70,7 +70,7 @@ export function notesModels(
               ...(values.endpoint ? { endpoint: values.endpoint } : {}),
               settings: values,
             },
-            new AbortController().signal,
+            signal,
           ),
         ),
       );

@@ -1,4 +1,4 @@
-import type { ProviderModel } from "@marea/plugin-api";
+import type { ProviderModel } from "./provider-models.js";
 
 /** How long a loaded catalog is current before it is refreshed. */
 const FRESH_MS = 300_000;
@@ -24,7 +24,8 @@ function untilAborted(refresh: Promise<void>, signal: AbortSignal): Promise<void
 }
 
 /**
- * The provider's model catalog, shared by every request of one provider. A single refresh runs
+ * A provider's model catalog, shared by every request of one provider connection: inference
+ * admission and the teacher's context lookups keep it the same way. A single refresh runs
  * at a time and every concurrent request joins it. A failed refresh keeps the last good catalog;
  * the result is undefined only while no catalog has ever loaded. Only the first load is awaited:
  * once a catalog exists, an expired one is refreshed in the background while requests keep it.

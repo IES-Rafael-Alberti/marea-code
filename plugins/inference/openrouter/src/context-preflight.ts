@@ -1,12 +1,11 @@
 import {
+  createModelCatalog,
   DEFAULT_CONTEXT_WINDOW_TOKENS,
   estimateTokens,
   InferenceProviderError,
   type InferenceProviderRequest,
   type ProviderModel,
 } from "@marea/plugin-api";
-
-import { createModelCatalog } from "./model-catalog.js";
 
 /** Admission with Marea's shared token estimate plus framing, the same one the student's
  * compaction uses. Never truncate messages. Reserve output explicitly, including on unlimited
