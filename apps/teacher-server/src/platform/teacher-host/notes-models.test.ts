@@ -6,7 +6,7 @@ import type { ServerSettings } from "../../server-settings/contracts.js";
 import type { RunSnapshotCapture } from "../../sessions/contracts.js";
 import type { TeachingConfigurationRepository } from "../../teaching/configuration/contracts.js";
 import { StoredTeachingConfigurationSchema } from "../../teaching/configuration/configuration-schema.js";
-import { lastGoodModels } from "./last-good-models.js";
+import { ModelCatalogs } from "../../model-gateway/model-catalogs.js";
 import { classContextWindow, notesModels, sessionSnapshots } from "./notes-models.js";
 
 const found = inferenceProviderCatalog[0];
@@ -173,11 +173,7 @@ it("keeps a known 32,000-token window through a catalog outage, without waiting 
     { id: "synthetic/common", name: "Common", pricing: null, contextWindowTokens: 32_000 },
   ]);
   const lookup = classContextWindow(
-    notesModels(
-      f.configurations,
-      f.settings,
-      lastGoodModels(() => now),
-    ),
+    notesModels(f.configurations, f.settings, new ModelCatalogs(() => now)),
   );
   const signal = new AbortController().signal;
   expect(await lookup("teacher", "class:one", signal)).toBe(32_000);
@@ -188,10 +184,15 @@ it("keeps a known 32,000-token window through a catalog outage, without waiting 
   expect(f.listModels).toHaveBeenCalledTimes(2);
 });
 
-it("consults no catalog without a saved connection or a provider that lists models", async () => {
+it("consults no catalog without a saved connection or an installed provider", async () => {
   const f = fixture();
-  const catalogs = vi.fn(() => Promise.resolve(undefined));
+  const catalogs = new ModelCatalogs();
+  const catalogFor = vi.spyOn(catalogs, "catalogFor");
   const signal = new AbortController().signal;
+  const uninstalled = notesModels(f.configurations, { ...f.settings, catalog: [] }, catalogs);
+  await expect(
+    uninstalled.contextWindow(provider.manifest.id, "synthetic/common", signal),
+  ).resolves.toBeUndefined();
   Reflect.deleteProperty(f.state.connections, provider.manifest.id);
   await expect(
     notesModels(f.configurations, f.settings, catalogs).contextWindow(
@@ -200,6 +201,8 @@ it("consults no catalog without a saved connection or a provider that lists mode
       signal,
     ),
   ).resolves.toBeUndefined();
+  expect(catalogFor).not.toHaveBeenCalled();
+  // A provider that lists no models has no catalog to consult.
   const unlisted = { manifest: provider.manifest, create: provider.create };
   const connected = fixture();
   await expect(
@@ -209,5 +212,5 @@ it("consults no catalog without a saved connection or a provider that lists mode
       catalogs,
     ).contextWindow(provider.manifest.id, "synthetic/common", signal),
   ).resolves.toBeUndefined();
-  expect(catalogs).not.toHaveBeenCalled();
+  expect(catalogFor).toHaveReturnedWith(undefined);
 });

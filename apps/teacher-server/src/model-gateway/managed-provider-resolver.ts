@@ -5,6 +5,7 @@ import type {
   InferenceProviderConfiguration,
 } from "@marea/plugin-api";
 import type { InferenceProviderResolver } from "../product-http/contracts.js";
+import { connectionConfiguration, type ModelCatalogs } from "./model-catalogs.js";
 
 /** New admissions use the current revision; admitted streams retain their provider instance. */
 export function managedProviderResolver(
@@ -14,6 +15,7 @@ export function managedProviderResolver(
     connections: Readonly<Record<string, Readonly<Record<string, string>>>>;
   } | null,
   legacy: Readonly<Record<string, InferenceProviderConfiguration>>,
+  catalogs?: ModelCatalogs,
 ): InferenceProviderResolver {
   const fallback = read() === null ? createInferenceProviderResolver(catalog, legacy) : undefined;
   let revision: number | undefined;
@@ -30,17 +32,12 @@ export function managedProviderResolver(
       const cached = cache.get(id);
       if (cached !== undefined) return cached;
       const fields = state.connections[id];
-      const config =
-        fields === undefined
-          ? undefined
-          : {
-              apiKey: fields.apiKey ?? "",
-              ...(fields.endpoint === undefined ? {} : { endpoint: fields.endpoint }),
-              settings: fields,
-            };
       const entry = catalog.find((item) => item.manifest.id === id);
-      if (config === undefined || entry === undefined) return undefined;
-      const provider = entry.create(config);
+      if (fields === undefined || entry === undefined) return undefined;
+      const config = connectionConfiguration(fields);
+      // Admission shares the connection's catalog with the server's own context lookups.
+      const models = catalogs?.catalogFor(entry, config);
+      const provider = entry.create(models === undefined ? config : { ...config, models });
       cache.set(id, provider);
       return provider;
     },

@@ -7,6 +7,9 @@ const RETRY_AFTER_FAILURE_MS = 60_000;
 
 type Catalog = readonly ProviderModel[];
 
+/** A connection's model catalog: the last good list, or undefined before any has loaded. */
+export type ModelCatalog = (signal: AbortSignal) => Promise<Catalog | undefined>;
+
 /** Resolves with the refresh, or rejects as soon as this caller's request is cancelled. */
 function untilAborted(refresh: Promise<void>, signal: AbortSignal): Promise<void> {
   return new Promise<void>((resolve, reject) => {
@@ -33,7 +36,7 @@ function untilAborted(refresh: Promise<void>, signal: AbortSignal): Promise<void
 export function createModelCatalog(
   models: (signal: AbortSignal) => Promise<Catalog>,
   now: () => number,
-): (signal: AbortSignal) => Promise<Catalog | undefined> {
+): ModelCatalog {
   let catalog: Catalog | undefined;
   // Nothing is current before the first load, whatever the clock reads.
   let refreshAt = Number.NEGATIVE_INFINITY;

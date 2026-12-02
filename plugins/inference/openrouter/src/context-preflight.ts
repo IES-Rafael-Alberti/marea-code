@@ -4,6 +4,7 @@ import {
   estimateTokens,
   InferenceProviderError,
   type InferenceProviderRequest,
+  type ModelCatalog,
   type ProviderModel,
 } from "@marea/plugin-api";
 
@@ -16,11 +17,18 @@ const DEFAULT_OUTPUT_TOKENS = 8192;
 /** An admitted request, with the capacity of the model it was admitted for. */
 export type AdmittedRequest = InferenceProviderRequest & { readonly contextWindowTokens?: number };
 
+/** Admission with a catalog of its own, loaded with `models`. */
 export function createContextPreflight(
   models: (signal: AbortSignal) => Promise<readonly ProviderModel[]>,
   now: () => number = Date.now,
 ): (request: InferenceProviderRequest, signal: AbortSignal) => Promise<AdmittedRequest> {
-  const current = createModelCatalog(models, now);
+  return admitWith(createModelCatalog(models, now));
+}
+
+/** Admission against `current`, a catalog the host may share with its own lookups. */
+export function admitWith(
+  current: ModelCatalog,
+): (request: InferenceProviderRequest, signal: AbortSignal) => Promise<AdmittedRequest> {
   return async (request, signal) => {
     const catalog = await current(signal);
     const model = catalog?.find((model) => model.id === request.upstreamModel);

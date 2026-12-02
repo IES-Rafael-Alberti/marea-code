@@ -1,5 +1,6 @@
 import type { ProviderSettingsDescriptor } from "./provider-settings.js";
 import type { ProviderModel } from "./provider-models.js";
+import type { ModelCatalog } from "./model-catalog.js";
 import * as z from "zod";
 
 import {
@@ -147,6 +148,11 @@ export interface InferenceProviderConfiguration {
   readonly settings?: Readonly<Record<string, string>>;
   readonly apiKey: string;
   readonly endpoint?: string;
+  /**
+   * The host's shared catalog for this connection, so admission and the host's own context
+   * lookups keep one last-good list and one refresh. Providers load their own without it.
+   */
+  readonly models?: ModelCatalog;
 }
 
 export type InferenceProviderFactory = (
