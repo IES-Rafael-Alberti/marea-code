@@ -24,10 +24,7 @@ export async function estimateMaterials(
       JSON.stringify({
         skillId: skill.id,
         digest: skill.digest,
-        content: skill.files
-          .filter((file) => file.path === "SKILL.md")
-          .map((file) => file.content)
-          .join(""),
+        content: skill.files.find((file) => file.path === "SKILL.md")?.content ?? "",
       }),
     ),
   );

@@ -6,7 +6,7 @@ import {
 } from "@marea/protocol";
 import { expect, it, vi } from "vitest";
 
-import { legacyMessageLimit } from "./legacy-message-limit.js";
+import { legacyMessageLimit, reportingTo } from "./legacy-message-limit.js";
 
 const request = (content: string): ModelGatewayRequest =>
   ModelGatewayRequestSchema.parse({
@@ -58,4 +58,13 @@ it("keeps the old refusal, before sending, for a server without large messages",
   limited.reportCapabilities(["marea.runs.events"]);
   expect(() => limited.stream(request("x".repeat(65_537)), signal)).toThrow("failed stream");
   expect(gateway.stream).toHaveBeenCalledOnce();
+});
+
+it("delivers one capability report to every listener in order", () => {
+  const seen: string[] = [];
+  reportingTo(
+    (all) => seen.push(`first ${all.join(",")}`),
+    (all) => seen.push(`second ${all.join(",")}`),
+  )(["marea.a.b"]);
+  expect(seen).toEqual(["first marea.a.b", "second marea.a.b"]);
 });

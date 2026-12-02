@@ -32,3 +32,18 @@ it("counts only the prompt in free mode and assumes the default window when unkn
       contextWindowTokens: 256_000,
     });
 });
+
+it("counts a skill without SKILL.md by its identity alone", async () => {
+  const stored = teachingConfiguration("tutoring");
+  const [skill] = stored.content.didacticSkills;
+  if (skill === undefined) throw new Error("The fixture assigns a didactic skill.");
+  const bare = { ...skill, files: skill.files.filter((file) => file.path !== "SKILL.md") };
+  const estimate = await estimateMaterials(
+    { ...stored, content: { ...stored.content, didacticSkills: [bare] } },
+    () => Promise.resolve(undefined),
+  );
+  expect(estimate.tokens).toBe(
+    estimateTokens(stored.publicTemplate.prompt.content) +
+      estimateTokens(JSON.stringify({ skillId: skill.id, digest: skill.digest, content: "" })),
+  );
+});

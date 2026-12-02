@@ -205,15 +205,20 @@ class TeachingConfigurationModuleService implements ProductTeachingConfiguration
     classId: string,
     stored: StoredTeachingConfiguration,
   ) {
-    const lookup = this.#options.contextWindow;
+    const lookup = this.#options.contextWindow ?? unknownWindow;
     return {
       settings: settingsFrom(stored),
       version: stored.content.configurationVersion,
-      materials: await estimateMaterials(stored, async () =>
-        lookup?.(identity.userId, classId, new AbortController().signal),
+      materials: await estimateMaterials(stored, () =>
+        lookup(identity.userId, classId, new AbortController().signal),
       ),
     };
   }
+}
+
+/** Without a catalog lookup every window is unknown, and the default one is assumed. */
+function unknownWindow(): Promise<undefined> {
+  return Promise.resolve(undefined);
 }
 
 function settingsFrom(stored: StoredTeachingConfiguration): TeachingSettings {

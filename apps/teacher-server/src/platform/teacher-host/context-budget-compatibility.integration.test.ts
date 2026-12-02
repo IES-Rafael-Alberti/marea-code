@@ -1,5 +1,9 @@
 import { expect, it, vi } from "vitest";
-import { CredentialLoginResponseSchema, OpenRunResponseSchema } from "@marea/protocol";
+import {
+  CredentialLoginResponseSchema,
+  OpenRunRequestSchema,
+  OpenRunResponseSchema,
+} from "@marea/protocol";
 vi.mock("bun:sqlite", () => import("../operations/retention/retention-bun-sqlite.fixture.js"));
 import { teachingConfiguration } from "../../../test-support/teaching-fixture.js";
 import { request, openRequest } from "../../product-http/product-http.fixture.js";
@@ -33,7 +37,7 @@ async function hostWith(compactionPercent: number | undefined) {
         )
       ).json(),
     );
-  return { open };
+  return { open, runs: host.composed.services.runs };
 }
 
 it("sends the class compaction percentage only to clients that opt in", async () => {
@@ -54,4 +58,13 @@ it("sends the class compaction percentage only to clients that opt in", async ()
 it("leaves a configuration without a percentage to the client default", async () => {
   const h = await hostWith(undefined);
   expect((await h.open("1")).snapshot).not.toHaveProperty("compactionPercent");
+});
+
+it("keeps the baseline snapshot when a caller does not say the client opted in", async () => {
+  const h = await hostWith(45);
+  const opened = h.runs.open(
+    { role: "student", userId: "s1", classId: "class:one", displayName: "Student" },
+    OpenRunRequestSchema.parse(openRequest),
+  );
+  expect(opened.snapshot).not.toHaveProperty("compactionPercent");
 });

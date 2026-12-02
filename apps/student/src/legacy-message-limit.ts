@@ -33,3 +33,12 @@ export function legacyMessageLimit(gateway: MareaModelGateway): CapabilityAwareG
     },
   };
 }
+
+/** One capability report delivered to every listener, in order. */
+export function reportingTo(
+  ...listeners: readonly ((all: readonly string[]) => void)[]
+): (all: readonly string[]) => void {
+  return (all) => {
+    for (const listener of listeners) listener(all);
+  };
+}
