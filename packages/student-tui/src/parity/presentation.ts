@@ -32,6 +32,7 @@ const CODE_MESSAGES: ReadonlyMap<string | undefined, (copy: ParityCopy) => strin
   ["credit-exhausted", (copy: ParityCopy) => copy.failure.creditExhausted],
   ["request-rejected", (copy: ParityCopy) => copy.failure.requestRejected],
   ["model-unavailable", (copy: ParityCopy) => copy.failure.modelUnavailable],
+  ["startup.read-only", (copy: ParityCopy) => copy.failure.startupReadOnly],
   // The model gateway refused or could not use the model's answer: not the teacher's server.
   ["authentication-failed", modelFailed],
   ["usage-invalid", modelFailed],
@@ -54,6 +55,12 @@ const FAILURE_MESSAGES: Record<TurnFailureKind, (copy: ParityCopy) => string> = 
 
 type FailedEvent = Extract<ParityEvent, { type: "turn-failed" }>;
 
+/** Why the startup failed, when known, and what the student can do next. */
+function startupDetail(failure: TurnFailureInfo, reason: string, copy: ParityCopy): string {
+  const known = failure.code !== undefined || failure.kind !== "unexpected";
+  return known ? `${reason}\n${copy.failure.startupNext}` : copy.failure.startupNext;
+}
+
 function failedEvent(failure: TurnFailureInfo | undefined, copy: ParityCopy): FailedEvent {
   if (failure === undefined) {
     return {
@@ -64,14 +71,17 @@ function failedEvent(failure: TurnFailureInfo | undefined, copy: ParityCopy): Fa
       type: "turn-failed",
     };
   }
+  const reason = (CODE_MESSAGES.get(failure.code) ?? FAILURE_MESSAGES[failure.kind])(copy);
   // Technical text, often English, never mixes into the message; /details shows it.
   return {
     detail:
-      failure.kind === "provider-interrupted" && failure.hasPrefix && failure.retryable
-        ? copy.failure.resumeDetail
-        : "",
+      failure.startup === true
+        ? startupDetail(failure, reason, copy)
+        : failure.kind === "provider-interrupted" && failure.hasPrefix && failure.retryable
+          ? copy.failure.resumeDetail
+          : "",
     technicalDetail: failure.detail,
-    message: (CODE_MESSAGES.get(failure.code) ?? FAILURE_MESSAGES[failure.kind])(copy),
+    message: failure.startup === true ? copy.failure.startupFailed : reason,
     recoverable: failure.recoverable,
     retryable: failure.retryable,
     type: "turn-failed",

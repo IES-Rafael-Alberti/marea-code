@@ -37,6 +37,7 @@ import { NoActiveRunError } from "./contracts.js";
 import { alreadyClosedResponse } from "./closed-run-response.js";
 import { ConnectionDiagnostics } from "./connection-diagnostics.boundary.js";
 import { StudentHttpError } from "./http-error.js";
+import { isRunUnavailable, openForClose } from "./run-refusal.js";
 import { LocalSession, type ReopenStoredRun } from "./local-session.js";
 import { SerialOperationQueue } from "./serial-operation-queue.js";
 import { SessionPresence } from "./session-presence.js";
@@ -53,11 +54,6 @@ const RENEWAL_LEAD_TIME_MS = 60 * 1_000;
 
 export type StudentStartupStage =
   "capabilities" | "authentication" | "bootstrap" | "run-open" | "outbox";
-
-/** The server refused the run itself, not the class configuration it needs. */
-function isRunUnavailable(error: StudentHttpError): boolean {
-  return error.code === "run.unavailable" && !error.classConfigurationRequired;
-}
 
 /** The server will refuse this event every time; retrying it can only block the ones after it. */
 function isPermanentRejection(error: StudentHttpError): boolean {
@@ -287,6 +283,8 @@ export class StudentSessionController {
     this.reportStartupStage("run-open");
     const opened = await this.openOrSetAside(authenticated.token, local, {
       projectDisplayName,
+      // An open stored by an earlier launch may have reached the server even if its answer did not.
+      repeatsEarlierOpen: pending?.idempotencyKey === local.idempotencyKey,
       serverRunId,
     });
     await this.options.localSession.activate(opened);
@@ -303,7 +301,8 @@ export class StudentSessionController {
   /**
    * Local state is keyed by server and folder, not by student, and the server may close runs
    * (for example, the teacher). When the server refuses the run being resumed (another account,
-   * another class, or already closed), set it aside once and continue with this student's own
+   * another class, or already closed), or the new run whose open response was lost and which
+   * closed since, set it aside once and continue with this student's own
    * active run or a fresh one instead of retrying the refused resume on every start. Its
    * undeliverable events stay set aside locally and are never sent. A class configuration
    * refusal keeps the stored run, because the run itself is still valid.
@@ -320,6 +319,7 @@ export class StudentSessionController {
     local: StoredRun,
     context: {
       readonly projectDisplayName: string;
+      readonly repeatsEarlierOpen: boolean;
       readonly serverRunId: RunId | null;
     },
   ): Promise<OpenRunResponse> {
@@ -327,7 +327,7 @@ export class StudentSessionController {
       return await this.options.server.openRun(token, this.openRequest(local));
     } catch (error) {
       if (
-        local.openIntent.kind !== "resume" ||
+        (local.openIntent.kind !== "resume" && !context.repeatsEarlierOpen) ||
         !(error instanceof StudentHttpError) ||
         !isRunUnavailable(error)
       )
@@ -597,23 +597,24 @@ export class StudentSessionController {
     const current = (await this.options.localSession.load()).run;
     if (current === null || current.phase === "closed") return;
     if (current.phase === "active") await this.options.evidence?.capture("student");
-    let closing = await this.options.localSession.beginClose(reason);
-    if (closing.runId === null) {
-      closing = await this.recoverOpeningForClose(closing);
-    }
-    await this.settleClose(closing);
+    await this.settlePendingClose(await this.options.localSession.beginClose(reason), false);
   }
 
-  private async settlePendingClose(run: StoredRun): Promise<void> {
+  private async settlePendingClose(run: StoredRun, rejectWithoutFailing = true): Promise<void> {
     const recovered = run.runId === null ? await this.recoverOpeningForClose(run) : run;
-    await this.settleClose(recovered, true);
+    if (recovered !== null) await this.settleClose(recovered, rejectWithoutFailing);
   }
 
-  private async recoverOpeningForClose(run: StoredRun): Promise<StoredRun> {
+  /** Null when the server already closed the run whose open response was lost. */
+  private async recoverOpeningForClose(run: StoredRun): Promise<StoredRun | null> {
     if (run.closeReason === null) throw new Error("The pending run close has no reason.");
     const token = this.sessionToken ?? (await this.authenticationForRenewal());
     this.reportStartupStage("run-open");
-    const opened = await this.options.server.openRun(token, this.openRequest(run));
+    const opened = await openForClose(
+      () => this.options.server.openRun(token, this.openRequest(run)),
+      () => this.options.localSession.dropUnopenedRun(),
+    );
+    if (opened === null) return null;
     await this.options.localSession.activate(opened);
     return this.options.localSession.beginClose(run.closeReason);
   }
@@ -633,7 +634,7 @@ export class StudentSessionController {
     return this.authenticationForRenewal();
   }
 
-  private async settleClose(run: StoredRun, rejectWithoutFailing = false): Promise<void> {
+  private async settleClose(run: StoredRun, rejectWithoutFailing: boolean): Promise<void> {
     const runId = this.requireRunId(run);
     if (run.closeReason === null) throw new Error("The pending run close has no reason.");
     if (run.closeRequestId === null) throw new Error("The pending run close has no request ID.");

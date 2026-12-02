@@ -311,7 +311,7 @@ it("forbids operational effects during startup even with an installed executor",
   });
   await f.controller.start("Readonly startup");
   await expect(f.controller.sendStartup(new AbortController().signal)).rejects.toMatchObject({
-    cause: { message: "Operations are unavailable in this turn." },
+    cause: { diagnosticCode: "startup.read-only" },
   });
   expect(operations.prepare).not.toHaveBeenCalled();
   expect(evidence.context).not.toHaveBeenCalled();

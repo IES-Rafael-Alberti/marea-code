@@ -150,6 +150,11 @@ const basqueCatalog = {
   "student.tui.composer.placeholder": "Idatzi Mareari…",
   "student.tui.failure.recovery-pending":
     "Gordetako txanda bat dago. Berariaz aukeratu behar duzu harekin jarraitzea.",
+  "student.tui.failure.startup-failed": "Tutoreak ezin izan du bere hasierako aurkezpena prestatu.",
+  "student.tui.failure.startup-next":
+    "Idatzi zure galdera harekin hasteko, edo erabili /retry berriro saiatzeko.",
+  "student.tui.failure.startup-read-only":
+    "Hasierako aurkezpenean tutoreak proiektua irakurri besterik ezin du egin, baina aldatzen saiatu da.",
   "student.tui.failure.deadline-exceeded":
     "Eskaera honetarako ezarritako denbora-muga gainditu da.",
   "student.tui.failure.budget-exhausted": "Saioak ez du nahikoa aurrekontu beste eskaera baterako.",

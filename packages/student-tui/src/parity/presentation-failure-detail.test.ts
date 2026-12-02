@@ -97,3 +97,26 @@ it("keeps an empty technical detail for a failure Marea could not classify", () 
     technicalDetail: "",
   });
 });
+
+it("explains a startup refused for lack of credit and how to go on, without a retry", () => {
+  const view = createPresentation(context, copy, vi.fn());
+  view.sync({
+    approval: null,
+    messages: [],
+    status: "failed",
+    failure: {
+      code: "credit-exhausted",
+      kind: "request-failed",
+      detail: "The inference provider account has no credit left.",
+      hasPrefix: false,
+      recoverable: true,
+      retryable: false,
+      startup: true,
+    },
+  });
+  expect(view.snapshot().transcript.at(-1)).toMatchObject({
+    message: copy.failure.startupFailed,
+    detail: `${copy.failure.creditExhausted}\n${copy.failure.startupNext}`,
+    retryable: false,
+  });
+});
