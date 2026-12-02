@@ -13,7 +13,6 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
-import { setTimeout as sleep } from "node:timers/promises";
 import {
   ACTIVE_POINTER,
   legacyWindowsCommand,
@@ -24,43 +23,20 @@ import {
 // Runs the generated marea.cmd with the real cmd.exe and PowerShell, against a compiled stub
 // standing in for marea-install.exe, so arguments, exit codes and file replacement are observable.
 assert.equal(process.platform, "win32");
-/** The process that held the uninstall copy may take a few seconds more to release it. */
-async function removeScratch() {
-  for (let attempt = 0; ; attempt += 1) {
-    try {
-      rmSync(scratch, { recursive: true, force: true });
-      return;
-    } catch (error) {
-      if (attempt >= 60) throw error;
-      await sleep(1000);
-    }
-  }
-}
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), "marea-command-launcher-")));
 const stubSource = join(scratch, "stub.mjs");
 writeFileSync(
   stubSource,
-  `import { spawn } from "node:child_process";
-import { appendFileSync, existsSync, renameSync, rmSync, writeFileSync } from "node:fs";
+  `import { spawnSync } from "node:child_process";
+import { appendFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 appendFileSync(process.env.MAREA_STUB_RECEIPT, JSON.stringify({ argv: process.argv.slice(2), exe: process.execPath }) + "\\n");
 const bin = process.env.MAREA_STUB_BIN;
 if (process.env.MAREA_STUB_ACTION === "remove-bin") rmSync(bin, { recursive: true, force: true });
 if (process.env.MAREA_STUB_ACTION === "lock-copy") {
-  // Keeps a file next to the temporary copy open, so the launcher cannot remove that folder.
-  const held = join(dirname(process.execPath), "held.bin");
-  writeFileSync(held, "held");
-  const holder = spawn(
-    "powershell.exe",
-    ["-NoProfile", "-Command", "$f=[IO.File]::Open($env:MAREA_HELD,'Open','Read','None'); New-Item -ItemType File -Path ($env:MAREA_HELD + '.ready') | Out-Null; Start-Sleep 15"],
-    { detached: true, stdio: "ignore", env: { ...process.env, MAREA_HELD: held } },
-  );
-  holder.unref();
-  // Exit only once the file is really held.
-  for (let waited = 0; !existsSync(held + ".ready"); waited += 250) {
-    if (waited > 60000) process.exit(90);
-    await new Promise((resolve) => setTimeout(resolve, 250));
-  }
+  // Denies deleting anything in the temporary copy's folder, so the launcher cannot remove it.
+  const denied = spawnSync("icacls", [dirname(process.execPath), "/deny", "*S-1-1-0:(OI)(CI)(DE,DC)"]);
+  if (denied.status !== 0) process.exit(90);
 }
 if (process.env.MAREA_STUB_ACTION === "rewrite") {
   // The same replacement the installer performs while the legacy launcher is still running.
@@ -218,15 +194,11 @@ try {
   // A copy that cannot be removed does not hide uninstall's own outcome.
   const locked = throughCmd("uninstall", { MAREA_STUB_ACTION: "lock-copy", MAREA_STUB_EXIT: "7" });
   assert.equal(locked.status, 7, locked.stderr);
-  assert.equal(readdirSync(temp).length, 1, "The locked temporary copy should remain");
-  for (let attempt = 0; readdirSync(temp).length > 0; attempt += 1) {
-    assert.ok(attempt < 60, "The locked temporary copy was never released");
-    try {
-      rmSync(join(temp, readdirSync(temp)[0]), { recursive: true, force: true });
-    } catch {
-      await sleep(1000);
-    }
-  }
+  const [leftover, ...others] = readdirSync(temp);
+  assert.ok(leftover !== undefined && others.length === 0, "The undeletable copy should remain");
+  const reset = spawnSync("icacls", [join(temp, leftover), "/reset", "/T", "/Q"]);
+  assert.equal(reset.status, 0, String(reset.stderr));
+  rmSync(join(temp, leftover), { recursive: true, force: true });
   const removed = throughCmd("uninstall --yes", {
     MAREA_STUB_ACTION: "remove-bin",
     MAREA_STUB_EXIT: "5",
@@ -270,5 +242,5 @@ try {
     "Windows command launcher passed: arguments, exit codes, restricted PowerShell, rejected pointers, portable uninstall and legacy replacement.\n",
   );
 } finally {
-  await removeScratch();
+  rmSync(scratch, { recursive: true, force: true });
 }
