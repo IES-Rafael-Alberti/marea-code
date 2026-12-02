@@ -19,7 +19,7 @@ async function boundedText(body: ReadableStream<Uint8Array>): Promise<string> {
     size += part.value.length;
     if (size > MAX_ERROR_BODY_BYTES) {
       await reader.cancel();
-      throw new RangeError("The error body exceeds its bound.");
+      throw new RangeError();
     }
     chunks.push(part.value);
   }
