@@ -164,6 +164,8 @@ it("reports materials that cannot fit the reported window before any paid call",
   await expect(outcome).rejects.toMatchObject({
     streamCode: "materials-exceed-context",
     streamRetryable: false,
+    streamMessage:
+      "The class materials alone exceed the model context. Ask your teacher to reduce them or select a model with a larger context.",
   });
   expect(answers).toHaveLength(1);
   expect(summaries.at(-1)).not.toHaveBeenCalled();

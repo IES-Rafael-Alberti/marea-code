@@ -6,11 +6,10 @@ import * as z from "zod";
 import {
   assumedWindow,
   compactionBudget,
-  isContextExceeded,
-  REQUEST_RESERVE_TOKENS,
   type CompactionOptions,
 } from "./compaction-budget.boundary.js";
-import { summarize, type SummaryAllowance } from "./compaction-summary.boundary.js";
+import { Recovery } from "./compaction-recovery.boundary.js";
+import { summarize } from "./compaction-summary.boundary.js";
 import { ModelStreamError } from "./contracts.js";
 
 /**
@@ -19,18 +18,6 @@ import { ModelStreamError } from "./contracts.js";
  * plus at most 64 tool results) can never push a request over it. Size triggers it earlier.
  */
 export const COMPACTION_TRIGGER_MESSAGES = 160;
-/** Context refusals one model call learns from before it gives up. */
-const MAX_REFUSALS = 6;
-/** Summary calls, refused ones included, one model call may spend on recovering its context. */
-const MAX_SUMMARY_CALLS = 8;
-/** Each refusal shrinks the assumed window to at most this share of the previous one. */
-const REFUSAL_SHRINK = 0.75;
-/**
- * A refused request bounds the real window, but the estimate leaves out tool definitions: the
- * learned window keeps room for a small summary request so recovery can still try one.
- */
-const MIN_LEARNED_WINDOW = REQUEST_RESERVE_TOKENS + 4096;
-
 const SUMMARY_PREFIX =
   "Summary of the earlier part of this session. Marea compacted older messages to stay within the model gateway limits; the most recent messages follow verbatim.\n\n";
 
@@ -102,55 +89,6 @@ export function createCompactionMiddleware(options: CompactionOptions = {}) {
   });
 }
 
-/**
- * What one model call learned from context refusals: an upper bound on the real window, how many
- * refusals and summary calls it has spent, and the last refused request.
- */
-class Recovery {
-  refusals = 0;
-  private summaryCalls = MAX_SUMMARY_CALLS;
-  private last: { readonly sent: string; readonly error: Error } | undefined;
-
-  constructor(public window: number) {}
-
-  /** A refusal of a request estimated at `estimate` tokens; any other failure stays final. */
-  refused(error: unknown, messages: readonly BaseMessage[], estimate: number): void {
-    if (!isContextExceeded(error)) throw error;
-    this.learn(error, estimate);
-    this.last = { sent: signature(messages), error };
-  }
-
-  allowance(tokens: number): SummaryAllowance {
-    return { tokens, calls: this.summaryCalls, lastRequestTokens: 0 };
-  }
-
-  /**
-   * A refused summary teaches like any refusal, and the summary is tried again. One that could
-   * not be sent at all is skipped: the request is still shortened without it.
-   */
-  summaryRefused(error: unknown, allowance: SummaryAllowance): boolean {
-    if (!isContextExceeded(error)) throw error;
-    const sent = allowance.calls < this.summaryCalls;
-    this.summaryCalls = allowance.calls;
-    if (sent) this.learn(error, allowance.lastRequestTokens + REQUEST_RESERVE_TOKENS);
-    return sent;
-  }
-
-  /** Resending a refused request unchanged cannot succeed. */
-  assertChanged(messages: readonly BaseMessage[]): void {
-    if (this.last?.sent === signature(messages)) throw this.last.error;
-  }
-
-  private learn(error: Error, estimate: number): void {
-    if (this.refusals === MAX_REFUSALS) throw error;
-    this.refusals += 1;
-    this.window = Math.min(
-      Math.floor(this.window * REFUSAL_SHRINK),
-      Math.max(estimate - 1, MIN_LEARNED_WINDOW),
-    );
-  }
-}
-
 /** The class materials alone exceed the model context: no compaction can help. */
 function materialsExceedContext(): ModelStreamError {
   return new ModelStreamError({
@@ -159,11 +97,6 @@ function materialsExceedContext(): ModelStreamError {
       "The class materials alone exceed the model context. Ask your teacher to reduce them or select a model with a larger context.",
     retryable: false,
   });
-}
-
-/** What a request sends, to recognize one that would be resent unchanged. */
-function signature(messages: readonly BaseMessage[]): string {
-  return JSON.stringify(messages.map((message) => message.text));
 }
 
 function needsCompaction(
