@@ -141,3 +141,32 @@ it("keeps the newest messages up to exactly the room", () => {
   const messages = [human(100), human(14_950), human(10_000)];
   expect(budget(100_000, 50, system, messages).keep(messages, false)).toBe(1);
 });
+
+/** A turn of results only, leaving exactly `room` tokens to share (threshold 20,000). */
+function shareTurn(room: number, ...results: ToolMessage[]) {
+  const messages = [human(1), ...results];
+  return budget(100_000, 20, "s".repeat(3 * (20_000 - 1 - room)), messages).fit(messages);
+}
+
+it("gives the last share of the room to the largest results, smallest first", () => {
+  const small = result("a".repeat(1_200), "a");
+  const large = result("b".repeat(1_350), "b");
+  // 400 tokens fit half of 801; the 450-token result gets the remaining 401.
+  const sent = shareTurn(801, large, small);
+  expect(sent[2]).toBe(small);
+  expect(sent[1]?.text).toHaveLength(Math.floor((1_350 * 401) / 450));
+});
+
+it("keeps a result exactly at its share and shortens every result over it", () => {
+  const exact = shareTurn(801, result("a".repeat(1_200), "a"), result("b".repeat(1_203), "b"));
+  expect(exact[2]?.text).toHaveLength(1_203);
+  const both = shareTurn(800, result("a".repeat(3_000), "a"), result("b".repeat(3_000), "b"));
+  for (const sent of both.slice(1)) expect(sent.text).toHaveLength(1_200);
+  const three = shareTurn(
+    900,
+    result("a".repeat(300), "a"),
+    result("b".repeat(3_000), "b"),
+    result("c".repeat(3_000), "c"),
+  );
+  expect(three.map((sent) => sent.text.length)).toEqual([3, 300, 1_200, 1_200]);
+});

@@ -130,9 +130,7 @@ function fitted(messages: readonly BaseMessage[], available: number): BaseMessag
   const others = messages
     .filter((message) => !results.has(message))
     .reduce((total, message) => total + messageTokens(message), 0);
-  const room = available - others;
-  if (sizes.reduce((sum, size) => sum + size, 0) <= room) return [...messages];
-  const cap = shareOf(sizes, Math.max(0, room));
+  const cap = shareOf(sizes, Math.max(0, available - others));
   return messages.map((message) => {
     const result = results.get(message);
     return result === undefined ? message : shortened(result, cap);
@@ -144,7 +142,7 @@ function shareOf(sizes: readonly number[], room: number): number {
   const ascending = [...sizes].sort((left, right) => left - right);
   let remaining = room;
   let share = 0;
-  // `fitted` only asks when the results exceed the room, so some result always breaks out.
+  // When every result fits, the last share is at least the largest result: nothing shortens.
   for (const [index, size] of ascending.entries()) {
     share = Math.floor(remaining / (ascending.length - index));
     if (size > share) break;
@@ -162,6 +160,7 @@ function shortened(message: ToolMessage, cap: number): ToolMessage {
   return new ToolMessage({
     content: text.slice(0, head) + SHORTENED_NOTE + text.slice(text.length - (kept - head)),
     tool_call_id: message.tool_call_id,
+    // Stryker disable next-line ConditionalExpression: an undefined name is the same as none.
     ...(message.name === undefined ? {} : { name: message.name }),
   });
 }

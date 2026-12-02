@@ -57,3 +57,10 @@ it("groups consecutive entries of different sizes into balanced chunks", async (
   expect(sent[0]).toMatch(/^Student: 0x+\n\[…/u);
   expect(sent[1]).toMatch(/\n\nStudent: 0x{250}$/u);
 });
+
+it("uses only as many chunks as the transcript needs", async () => {
+  const { model: small, sent } = model(() => "Resumen.");
+  // Six entries of about 190 characters: 1,140 in chunks of 500 need three requests.
+  await summarize(small, turns(6, 180), 1_000);
+  expect(sent).toHaveLength(3);
+});

@@ -63,12 +63,16 @@ function chunks(entries: readonly string[], size: number): readonly (readonly st
   const total = entries.reduce((sum, text) => sum + text.length, 0);
   const count = Math.min(MAX_SUMMARY_CHUNKS, Math.ceil(total / size));
   const target = total / count;
-  const groups: string[][] = [];
+  let current: string[] = [];
+  const groups = [current];
   let filled = 0;
   for (const text of entries) {
-    // A new group starts once the earlier ones hold their share; the first always starts.
-    if (filled >= target * groups.length) groups.push([]);
-    groups[groups.length - 1]?.push(text);
+    // A new group starts once the earlier ones hold their share.
+    if (filled >= target * groups.length) {
+      current = [];
+      groups.push(current);
+    }
+    current.push(text);
     filled += text.length;
   }
   return groups;
