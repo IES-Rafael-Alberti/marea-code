@@ -19,24 +19,31 @@ it("caps the threshold at half the request body bound however large the window i
 });
 
 it("counts the system prompt and every message against the teacher's share of the window", () => {
-  // 20% of 100 tokens; the system prompt takes 19 of them.
+  // 20% of 100,000 tokens; the system prompt takes 19 of them.
   const system = "s".repeat(57);
-  expect(budget(100, 20, system, [human(1)]).exceeded).toBe(false);
-  expect(budget(100, 20, system, [human(2)]).exceeded).toBe(true);
-  expect(budget(100, 20, system, [new HumanMessage("abc")]).exceeded).toBe(false);
+  expect(budget(100_000, 20, system, [human(19_981)]).exceeded).toBe(false);
+  expect(budget(100_000, 20, system, [human(19_982)]).exceeded).toBe(true);
+  const abc = [human(19_980), new HumanMessage("abc")];
+  expect(budget(100_000, 20, system, abc).exceeded).toBe(false);
   const bare = new AIMessage("");
   Reflect.deleteProperty(bare, "tool_calls");
   // A message without tool metadata counts as its text and an empty call list.
-  expect(budget(100, 20, system, [bare]).exceeded).toBe(false);
+  expect(budget(100_000, 20, system, [human(19_980), bare]).exceeded).toBe(false);
+});
+
+it("never sets the threshold above what the provider admits after framing and output", () => {
+  // 90% of 16,000 tokens would leave no room for the 12,288 reserved tokens.
+  expect(budget(16_000, 90, "", [human(3_712)]).exceeded).toBe(false);
+  expect(budget(16_000, 90, "", [human(3_713)]).exceeded).toBe(true);
 });
 
 it("keeps the newest messages within half the room the system prompt leaves", () => {
-  // Threshold 500, system 100: the tail may take 200 tokens.
+  // Threshold 50,000, system 100: the tail may take 24,950 tokens.
   const system = "s".repeat(300);
-  const messages = [human(300), human(100), human(100), human(100)];
-  expect(budget(1_000, 50, system, messages).keep(messages, false)).toBe(2);
-  const uneven = [human(150), human(300), human(10), human(10)];
-  expect(budget(1_000, 50, system, uneven).keep(uneven, false)).toBe(2);
+  const messages = [human(30_000), human(10_000), human(10_000), human(10_000)];
+  expect(budget(100_000, 50, system, messages).keep(messages, false)).toBe(2);
+  const uneven = [human(15_000), human(30_000), human(1_000), human(1_000)];
+  expect(budget(100_000, 50, system, uneven).keep(uneven, false)).toBe(2);
 });
 
 it("keeps a turn of up to 40 messages verbatim from the student's question", () => {

@@ -1,10 +1,4 @@
-import {
-  AIMessage,
-  type BaseMessage,
-  HumanMessage,
-  SystemMessage,
-  ToolMessage,
-} from "@langchain/core/messages";
+import { type BaseMessage, HumanMessage } from "@langchain/core/messages";
 import { Command } from "@langchain/langgraph";
 import { createMiddleware } from "langchain";
 import * as z from "zod";
@@ -14,7 +8,7 @@ import {
   isContextExceeded,
   type CompactionOptions,
 } from "./compaction-budget.boundary.js";
-import { ModelStreamError } from "./contracts.js";
+import { summarize } from "./compaction-summary.boundary.js";
 
 /**
  * The model gateway accepts at most 256 messages per request, the system prompt included.
@@ -22,14 +16,9 @@ import { ModelStreamError } from "./contracts.js";
  * plus at most 64 tool results) can never push a request over it. Size triggers it earlier.
  */
 export const COMPACTION_TRIGGER_MESSAGES = 160;
-/** The summary request carries the transcript as one message, within every server's limit. */
-export const SUMMARY_TRANSCRIPT_CHARACTERS = 60_000;
-/** A summary longer than this is clipped, with a notice, before it enters the prompt. */
-export const SUMMARY_CHARACTERS = 16_000;
-const OMISSION_RESERVE = 64;
+/** A refused request is retried this many times, each time with half the assumed window. */
+export const CONTEXT_RECOVERY_ROUNDS = 3;
 
-const SUMMARY_INSTRUCTIONS =
-  "You compact an earlier part of a tutoring session between a student and Marea, a programming tutor. Write a faithful summary that lets the tutor continue without the original messages: the student's goals and questions, what was explained, decisions taken, files and commands involved with their relevant results, errors still open and the next pending step. Keep the language the student uses. Do not invent facts and do not address the student. Answer with the summary only.";
 const SUMMARY_PREFIX =
   "Summary of the earlier part of this session. Marea compacted older messages to stay within the model gateway limits; the most recent messages follow verbatim.\n\n";
 
@@ -45,50 +34,71 @@ type Compaction = z.infer<typeof CompactionSchema>;
  * separate state channel, so recovery and approvals keep reading the full transcript.
  *
  * A session compacts when it reaches the teacher's share of the model context window, the
- * message trigger or the transport bound. When the server still refuses the context, it
- * compacts and retries once, so no session stays blocked by its own length.
+ * message trigger or the transport bound, and the turn in progress's oversized tool results are
+ * shortened in the request. Every request the server refuses for its context is compacted again
+ * with half the assumed window, up to three times, so no session stays blocked by its length.
  */
 export function createCompactionMiddleware(options: CompactionOptions = {}) {
   return createMiddleware({
     name: "SummarizationMiddleware",
     stateSchema: z.object({ mareaCompaction: CompactionSchema.optional() }),
     wrapModelCall: async (request, handler) => {
-      const previous = request.state.mareaCompaction;
-      const effective = effectiveMessages(request.messages, previous);
-      const budget = compactionBudget(options, request.systemMessage.text, effective.messages);
-      let refused: Error | null = null;
-      if (!budget.exceeded && effective.messages.length < COMPACTION_TRIGGER_MESSAGES) {
+      const system = request.systemMessage.text;
+      let compaction = request.state.mareaCompaction;
+      let effective = effectiveMessages(request.messages, compaction);
+      let refusals = 0;
+      // The last request the server refused: resending it unchanged cannot succeed.
+      let refused: { readonly sent: string; readonly error: Error } | undefined;
+      if (!needsCompaction(compactionBudget(options, system, effective.messages), effective)) {
         try {
           return await handler({ ...request, messages: effective.messages });
         } catch (error) {
           if (!isContextExceeded(error)) throw error;
-          refused = error;
+          refusals = 1;
+          refused = { sent: signature(effective.messages), error };
         }
       }
-      const start = budget.keep(effective.messages, refused !== null);
-      if (start <= effective.lead) {
-        if (refused !== null) throw refused;
-        return handler({ ...request, messages: effective.messages });
+      for (;;) {
+        const budget = compactionBudget(options, system, effective.messages, 0.5 ** refusals);
+        const start = budget.keep(effective.messages, refusals > 0);
+        if (start > effective.lead) {
+          compaction = {
+            cutoffIndex: effective.offset + start,
+            summary: await summarize(
+              request.model,
+              effective.messages.slice(0, start),
+              budget.summaryCharacters,
+            ),
+          };
+          effective = effectiveMessages(request.messages, compaction);
+        }
+        const messages = budget.fit(effective.messages);
+        if (refused?.sent === signature(messages)) throw refused.error;
+        try {
+          const response = await handler({ ...request, messages });
+          return compaction === request.state.mareaCompaction
+            ? response
+            : new Command({ update: { mareaCompaction: compaction } });
+        } catch (error) {
+          if (!isContextExceeded(error) || refusals === CONTEXT_RECOVERY_ROUNDS) throw error;
+          refusals += 1;
+          refused = { sent: signature(messages), error };
+        }
       }
-      const response = await request.model.invoke(
-        [
-          new SystemMessage(SUMMARY_INSTRUCTIONS),
-          new HumanMessage(transcript(effective.messages.slice(0, start))),
-        ],
-        // Internal call: its tokens must never reach the student's stream or journal.
-        { tags: ["nostream"], metadata: { lc_source: "summarization" } },
-      );
-      const compaction: Compaction = {
-        cutoffIndex: effective.offset + start,
-        summary: summaryText(typeof response === "string" ? response : response.text),
-      };
-      await handler({
-        ...request,
-        messages: [summaryMessage(compaction.summary), ...effective.messages.slice(start)],
-      });
-      return new Command({ update: { mareaCompaction: compaction } });
     },
   });
+}
+
+/** What a request sends, to recognize one that would be resent unchanged. */
+function signature(messages: readonly BaseMessage[]): string {
+  return JSON.stringify(messages.map((message) => message.text));
+}
+
+function needsCompaction(
+  budget: { readonly exceeded: boolean },
+  effective: EffectiveMessages,
+): boolean {
+  return budget.exceeded || effective.messages.length >= COMPACTION_TRIGGER_MESSAGES;
 }
 
 interface EffectiveMessages {
@@ -115,54 +125,4 @@ function effectiveMessages(
 
 function summaryMessage(summary: string): HumanMessage {
   return new HumanMessage({ content: SUMMARY_PREFIX + summary });
-}
-
-function summaryText(text: string): string {
-  const summary = text.trim();
-  if (summary.length === 0) {
-    throw new ModelStreamError({
-      code: "invalid-response",
-      message: "The model returned an empty summary while compacting the session. Try again.",
-      retryable: true,
-    });
-  }
-  return clip(summary, SUMMARY_CHARACTERS);
-}
-
-function transcript(messages: readonly BaseMessage[]): string {
-  const entries = messages.map(entry);
-  const cap = fairShare(
-    entries.map((text) => text.length),
-    SUMMARY_TRANSCRIPT_CHARACTERS - entries.length * OMISSION_RESERVE,
-  );
-  return entries.map((text) => clip(text, cap)).join("\n\n");
-}
-
-function entry(message: BaseMessage): string {
-  if (AIMessage.isInstance(message)) {
-    const calls = (message.tool_calls ?? []).map(
-      (call) => `[tool call ${call.name} ${JSON.stringify(call.args)}]`,
-    );
-    return ["Tutor:", message.text, ...calls].filter((part) => part.length > 0).join(" ");
-  }
-  if (ToolMessage.isInstance(message))
-    return `Tool result (${message.name ?? "tool"}): ${message.text}`;
-  return `Student: ${message.text}`;
-}
-
-/** Largest per-entry length that fits the budget, shortening only the longest entries. */
-function fairShare(lengths: readonly number[], budget: number): number {
-  const sorted = [...lengths].sort((left, right) => left - right);
-  let remaining = budget;
-  for (const [index, length] of sorted.entries()) {
-    const share = Math.floor(remaining / (sorted.length - index));
-    if (length > share) return share;
-    remaining -= length;
-  }
-  return Number.POSITIVE_INFINITY;
-}
-
-function clip(text: string, limit: number): string {
-  if (text.length <= limit) return text;
-  return `${text.slice(0, limit)}\n[… ${String(text.length - limit)} characters omitted …]`;
 }

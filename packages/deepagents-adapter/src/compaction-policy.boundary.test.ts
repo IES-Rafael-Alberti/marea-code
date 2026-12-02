@@ -11,11 +11,10 @@ import * as z from "zod";
 
 import { COMPACTION_KEEP_MESSAGES } from "./compaction-budget.boundary.js";
 import {
-  COMPACTION_TRIGGER_MESSAGES,
   SUMMARY_CHARACTERS,
   SUMMARY_TRANSCRIPT_CHARACTERS,
-  createCompactionMiddleware,
-} from "./compaction.boundary.js";
+} from "./compaction-summary.boundary.js";
+import { COMPACTION_TRIGGER_MESSAGES, createCompactionMiddleware } from "./compaction.boundary.js";
 
 interface Compaction {
   readonly cutoffIndex: number;

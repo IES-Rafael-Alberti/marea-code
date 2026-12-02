@@ -6,6 +6,7 @@ import {
 } from "@marea/plugin-api";
 import { DEFAULT_COMPACTION_PERCENT, MAX_MODEL_GATEWAY_REQUEST_BYTES } from "@marea/protocol";
 
+import { SUMMARY_INSTRUCTIONS } from "./compaction-summary.boundary.js";
 import { ModelStreamError } from "./contracts.js";
 import { deepestCause } from "./error-chain.boundary.js";
 
@@ -22,6 +23,8 @@ export interface CompactionOptions {
 export interface CompactionBudget {
   /** The request reaches the compaction threshold. */
   readonly exceeded: boolean;
+  /** Transcript characters one summary request may carry: its window less output and framing. */
+  readonly summaryCharacters: number;
   /**
    * Where the verbatim tail starts: recent messages within half the room the system prompt
    * leaves below the threshold. A turn in progress of up to 40 messages stays verbatim with the
@@ -29,7 +32,18 @@ export interface CompactionBudget {
    * kept. Never inside a tool batch.
    */
   keep(messages: readonly BaseMessage[], refused: boolean): number;
+  /**
+   * The messages to send, with the turn in progress's tool results shortened, head and tail
+   * kept, until the request fits the threshold. Only this request changes; the transcript and
+   * every tool call and its result stay as they are.
+   */
+  fit(messages: readonly BaseMessage[]): BaseMessage[];
 }
+
+/** Framing and output a request reserves, as the provider admission does. */
+const REQUEST_RESERVE_TOKENS = 4096 + 8192;
+/** Left in a shortened tool result, so the tutor knows to ask for specific parts. */
+export const SHORTENED_NOTE = "\n[recortado: el fichero es demasiado grande para el contexto]\n";
 
 /**
  * Half the request body bound, in estimated tokens: the JSON framing and the tool definitions
@@ -39,18 +53,32 @@ function transportTokens(): number {
   return Math.floor(MAX_MODEL_GATEWAY_REQUEST_BYTES / 2 / ESTIMATED_BYTES_PER_TOKEN);
 }
 
+/**
+ * `scale` shrinks the window after the server refused a request the estimate admitted: the
+ * real window is smaller than the one reported or assumed.
+ */
 export function compactionBudget(
   options: CompactionOptions,
   systemPrompt: string,
   messages: readonly BaseMessage[],
+  scale = 1,
 ): CompactionBudget {
-  const window = options.contextWindowTokens?.() ?? DEFAULT_CONTEXT_WINDOW_TOKENS;
+  const window = Math.floor(
+    (options.contextWindowTokens?.() ?? DEFAULT_CONTEXT_WINDOW_TOKENS) * scale,
+  );
   const percent = options.percent ?? DEFAULT_COMPACTION_PERCENT;
-  const threshold = Math.min(Math.floor((window * percent) / 100), transportTokens());
+  // Never above what the provider admits once framing and output are reserved.
+  const threshold = Math.min(
+    Math.floor((window * percent) / 100),
+    window - REQUEST_RESERVE_TOKENS,
+    transportTokens(),
+  );
   const system = estimateTokens(systemPrompt);
   const used = messages.reduce((total, message) => total + messageTokens(message), system);
   return {
     exceeded: used > threshold,
+    summaryCharacters: summaryCharacters(window),
+    fit: (all) => fitted(all, threshold - system),
     keep: (all, refused) => {
       const room = refused ? 0 : (threshold - system) / 2;
       let start = all.length;
@@ -75,6 +103,62 @@ function latestQuestion(messages: readonly BaseMessage[]): number {
     0,
     messages.findLastIndex((message) => HumanMessage.isInstance(message)),
   );
+}
+
+/** Half the summary request's input room in characters, so two-byte text fits too. */
+function summaryCharacters(window: number): number {
+  const input = window - REQUEST_RESERVE_TOKENS - estimateTokens(SUMMARY_INSTRUCTIONS);
+  return Math.max(1_000, Math.floor((input * ESTIMATED_BYTES_PER_TOKEN) / 2));
+}
+
+/** Tool results of the turn in progress: after the student's latest message. */
+function turnResults(messages: readonly BaseMessage[]): readonly ToolMessage[] {
+  return messages
+    .slice(latestQuestion(messages))
+    .filter((message): message is ToolMessage => ToolMessage.isInstance(message));
+}
+
+/**
+ * Shares what `available` leaves after every other message among the turn's tool results,
+ * shortening only the largest ones.
+ */
+function fitted(messages: readonly BaseMessage[], available: number): BaseMessage[] {
+  const results = new Set<BaseMessage>(turnResults(messages));
+  const sizes = [...results].map(messageTokens);
+  const others = messages
+    .filter((message) => !results.has(message))
+    .reduce((total, message) => total + messageTokens(message), 0);
+  const room = available - others;
+  if (sizes.reduce((sum, size) => sum + size, 0) <= room) return [...messages];
+  const cap = shareOf(sizes, Math.max(0, room));
+  return messages.map((message) =>
+    ToolMessage.isInstance(message) && results.has(message) ? shortened(message, cap) : message,
+  );
+}
+
+/** Largest per-result size within `room`, leaving smaller results whole. */
+function shareOf(sizes: readonly number[], room: number): number {
+  const ascending = [...sizes].sort((left, right) => left - right);
+  let remaining = room;
+  for (const [index, size] of ascending.entries()) {
+    const share = Math.floor(remaining / (ascending.length - index));
+    if (size > share) return share;
+    remaining -= size;
+  }
+  return remaining;
+}
+
+function shortened(message: ToolMessage, cap: number): ToolMessage {
+  const tokens = messageTokens(message);
+  if (tokens <= cap) return message;
+  const text = message.text;
+  const kept = Math.max(0, Math.floor((text.length * cap) / tokens) - SHORTENED_NOTE.length);
+  const head = Math.ceil(kept / 2);
+  return new ToolMessage({
+    content: text.slice(0, head) + SHORTENED_NOTE + text.slice(text.length - (kept - head)),
+    tool_call_id: message.tool_call_id,
+    ...(message.name === undefined ? {} : { name: message.name }),
+  });
 }
 
 function messageTokens(message: BaseMessage): number {

@@ -28,15 +28,19 @@ function admitted(request: ModelGatewayRequest, window: number): boolean {
 const FILE = "# Función que calcula el área\nprint('año')\n".repeat(450);
 
 /** One read of the student's file per question, then an answer, on a `window`-token model. */
-function tutor(window: number, reportWindow: boolean): ScriptedGateway {
+function tutor(window: number, reportWindow: boolean, refuseAfterSummary = 0): ScriptedGateway {
   let call = 0;
+  let summarized = false;
+  let refusals = refuseAfterSummary;
   const usage = {
     inputTokens: 4,
     outputTokens: 1,
     ...(reportWindow ? { contextWindowTokens: window } : {}),
   };
   const step: GatewayScript = (request, streamSignal) => {
-    if (!admitted(request, window))
+    const refuse = summarized && request.tools.length > 0 && refusals > 0;
+    if (refuse) refusals -= 1;
+    if (refuse || !admitted(request, window))
       return streamOf([
         gatewayChunk(request, 0, "started"),
         gatewayChunk(request, 1, "failed", {
@@ -45,7 +49,10 @@ function tutor(window: number, reportWindow: boolean): ScriptedGateway {
           retryable: false,
         }),
       ]);
-    if (request.tools.length === 0) return textResponse("Resumen.")(request, streamSignal);
+    if (request.tools.length === 0) {
+      summarized = true;
+      return textResponse("Resumen.")(request, streamSignal);
+    }
     const answering = request.messages.at(-1)?.role === "tool";
     call += 1;
     return streamOf([
@@ -66,7 +73,7 @@ function tutor(window: number, reportWindow: boolean): ScriptedGateway {
   return new ScriptedGateway(...Array.from({ length: 200 }, () => step));
 }
 
-function runtime(gateway: ScriptedGateway, compactionPercent?: number) {
+function runtime(gateway: ScriptedGateway, compactionPercent?: number, file = FILE) {
   return createAgentRuntime({
     model: createMareaGatewayModel({ gateway, nextRequestId: requestIds() }),
     checkpoint: createInMemoryCheckpointForTest(),
@@ -77,7 +84,7 @@ function runtime(gateway: ScriptedGateway, compactionPercent?: number) {
       {
         name: "marea_read_project",
         description: "Read a project file.",
-        execute: () => Promise.resolve(FILE),
+        execute: () => Promise.resolve(file),
       },
     ],
   });
@@ -114,6 +121,36 @@ describe("sessions bounded by the model context", { timeout: 120_000 }, () => {
     const late = tutor(48_000, true);
     await ask(runtime(late, 90), 4);
     expect(summaries(early)).toBeGreaterThan(summaries(late));
+  });
+
+  it("shortens a file read too large for the window in the request, keeping head and tail", async () => {
+    // A 150,000-character file, bounded to 60,000 by the read tool, still overflows 32,000 tokens.
+    const gateway = tutor(32_000, true);
+    await ask(runtime(gateway, undefined, "a".repeat(150_000)), 1);
+    const answer = gateway.requests.at(-1);
+    const result = answer?.messages.find((message) => message.role === "tool")?.content ?? "";
+    expect(result).toMatch(
+      /^a+\n\[recortado: el fichero es demasiado grande para el contexto\]\n/u,
+    );
+    expect(result).toMatch(/Ask for a smaller range or a narrower command to see the rest\.\]$/u);
+    expect(result.length).toBeLessThan(60_000);
+    expect(answer !== undefined && admitted(answer, 32_000)).toBe(true);
+  });
+
+  it("compacts again when the server refuses the request after a summary", async () => {
+    const gateway = tutor(48_000, true, 1);
+    await ask(runtime(gateway), 8);
+    expect(summaries(gateway)).toBeGreaterThan(1);
+  });
+
+  it("budgets the summary itself on a small-window model", async () => {
+    // Every request, summaries included, faces the 16,000-token admission; refused turn requests
+    // recover, and no summary request is ever refused.
+    const gateway = tutor(16_000, true);
+    await ask(runtime(gateway, undefined, "# línea\n".repeat(600)), 6);
+    const summaryRequests = gateway.requests.filter((request) => request.tools.length === 0);
+    expect(summaryRequests.length).toBeGreaterThan(0);
+    expect(summaryRequests.every((request) => admitted(request, 16_000))).toBe(true);
   });
 
   it("compacts and retries when the server refuses the context it did not report", async () => {
