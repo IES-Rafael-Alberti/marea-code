@@ -7,6 +7,7 @@ import {
 import type { SqliteApplicationDatabase, SqliteRow } from "@marea/sqlite-storage";
 
 import type {
+  CancelEvaluationInput,
   EvaluationClaim,
   EvaluationRepository,
   QueueEvaluationInput,
@@ -184,6 +185,25 @@ export class SqliteEvaluationRepository implements EvaluationRepository {
         worker_token = NULL, updated_at = ?1 WHERE state = 'running'`,
       [now],
     );
+  }
+
+  public cancel(input: CancelEvaluationInput): TeacherEvaluation {
+    return this.database.transaction(() => {
+      const { identity, request, now } = input;
+      this.requireAccess(identity, request.runId);
+      const row = this.latestRow(request.runId);
+      if (row === undefined || rowText(row, "id") !== request.evaluationId) conflict();
+      const state = rowText(row, "state");
+      if (state === "queued" || state === "running")
+        this.database.execute(
+          `UPDATE marea_evaluations SET state = 'failed', failure_code = 'interrupted',
+            worker_token = NULL, updated_at = ?2 WHERE id = ?1`,
+          [request.evaluationId, now],
+        );
+      // Cancelling an evaluation that already failed is a safe repeat of the same request.
+      else if (state !== "failed") conflict();
+      return evaluationRecord(this.requiredRow(request.evaluationId));
+    });
   }
 
   public approve(input: ReviewEvaluationInput): TeacherEvaluation {

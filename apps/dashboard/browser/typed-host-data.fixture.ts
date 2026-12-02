@@ -74,6 +74,7 @@ export const sessionPorts: SessionPluginPorts = {
     sessions: unused,
     generate: unused,
     approve: unused,
+    cancel: unused,
   },
   notices: { publish: unused, query: unused },
 };

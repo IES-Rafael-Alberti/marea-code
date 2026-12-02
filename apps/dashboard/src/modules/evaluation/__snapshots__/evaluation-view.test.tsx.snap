@@ -5,6 +5,7 @@ exports[`evaluation review surface > has complete en review copy and a stable ac
   "approve": "Approve and send feedback",
   "approved": "Approved and sent",
   "busy": "Working…",
+  "cancel": "Cancel evaluation",
   "choose": "Choose a closed session to review its evidence and evaluation.",
   "confidence": "Confidence",
   "confidences": {
@@ -64,6 +65,7 @@ exports[`evaluation review surface > has complete es review copy and a stable ac
   "approve": "Aprobar y enviar feedback",
   "approved": "Aprobada y enviada",
   "busy": "Procesando…",
+  "cancel": "Cancelar evaluación",
   "choose": "Selecciona una sesión cerrada para revisar sus evidencias y evaluación.",
   "confidence": "Confianza",
   "confidences": {
