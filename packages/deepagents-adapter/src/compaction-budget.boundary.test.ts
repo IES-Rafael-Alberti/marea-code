@@ -125,15 +125,20 @@ it("keeps a result exactly at the shared cap whole", () => {
   expect(sent[2]).toBe(first);
 });
 
-it("sizes summary requests and checks the materials against the window less the reserve", () => {
+it("sizes summary requests and checks the materials against a reported window only", () => {
   expect(budget(16_000, 60, "", []).summaryTokens).toBe(16_000 - 12_288);
-  const materials = "s".repeat(3 * 3_712);
+  // Materials plus the 4,096 framing tokens every request takes, output aside.
+  const materials = "s".repeat(3 * (16_000 - 4_096));
   expect(budget(16_000, 60, materials, []).materialsExceed).toBe(false);
   expect(budget(16_000, 60, `${materials}sss`, []).materialsExceed).toBe(true);
-  // A window learned from a refusal replaces the reported one.
-  const learned = compactionBudget({ contextWindowTokens: () => 256_000 }, "", [], 20_000);
+  // The default window is only an assumption: it never establishes oversized materials.
+  const assumed = compactionBudget({}, "s".repeat(3 * 300_000), []);
+  expect(assumed.materialsExceed).toBe(false);
+  // A window learned from a refusal replaces the reported one for sizing, not for materials.
+  const learned = compactionBudget({ contextWindowTokens: () => 256_000 }, materials, [], 20_000);
   expect(learned.summaryTokens).toBe(20_000 - 12_288);
-  expect(learned.estimate([human(10), human(5)])).toBe(15 + 12_288);
+  expect(learned.materialsExceed).toBe(false);
+  expect(learned.estimate([human(10), human(5)])).toBe(15 + 11_904 + 12_288);
 });
 
 it("keeps the newest messages up to exactly the room", () => {

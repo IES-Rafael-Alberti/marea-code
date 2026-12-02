@@ -24,7 +24,10 @@ export interface CompactionBudget {
   readonly exceeded: boolean;
   /** Estimated tokens one summary request may carry: its window less output and framing. */
   readonly summaryTokens: number;
-  /** The class materials alone leave no room for any request in this window. */
+  /**
+   * The class materials alone, with the framing every request takes, exceed the window the
+   * server reported. Never claimed from the default window, which is only an assumption.
+   */
   readonly materialsExceed: boolean;
   /** Estimated tokens a request with these messages takes, framing and output included. */
   estimate(messages: readonly BaseMessage[]): number;
@@ -43,8 +46,10 @@ export interface CompactionBudget {
   fit(messages: readonly BaseMessage[]): BaseMessage[];
 }
 
-/** Framing and output a request reserves, as the provider admission does. */
-export const REQUEST_RESERVE_TOKENS = 4096 + 8192;
+/** Framing every request takes in the provider admission, whatever its output. */
+const REQUEST_FRAMING_TOKENS = 4096;
+/** Framing and default output a request reserves, as the provider admission does. */
+export const REQUEST_RESERVE_TOKENS = REQUEST_FRAMING_TOKENS + 8192;
 /** Left in a shortened tool result, so the tutor knows to ask for specific parts. */
 export const SHORTENED_NOTE = "\n[recortado: el fichero es demasiado grande para el contexto]\n";
 
@@ -71,6 +76,7 @@ export function compactionBudget(
   messages: readonly BaseMessage[],
   window = assumedWindow(options),
 ): CompactionBudget {
+  const reported = options.contextWindowTokens?.();
   const percent = options.percent ?? DEFAULT_COMPACTION_PERCENT;
   // Never above what the provider admits once framing and output are reserved.
   const threshold = Math.min(
@@ -83,7 +89,7 @@ export function compactionBudget(
   return {
     exceeded: used > threshold,
     summaryTokens: window - REQUEST_RESERVE_TOKENS,
-    materialsExceed: system + REQUEST_RESERVE_TOKENS > window,
+    materialsExceed: reported !== undefined && system + REQUEST_FRAMING_TOKENS > reported,
     estimate: (all) =>
       all.reduce((total, message) => total + messageTokens(message), system) +
       REQUEST_RESERVE_TOKENS,

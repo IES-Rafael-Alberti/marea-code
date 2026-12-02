@@ -1,7 +1,7 @@
 import {
   createModelCatalog,
   DEFAULT_CONTEXT_WINDOW_TOKENS,
-  estimateTokens,
+  estimateRequestTokens,
   InferenceProviderError,
   type InferenceProviderRequest,
   type ModelCatalog,
@@ -38,8 +38,7 @@ export function admitWith(
       request.preferModelMaxOutput === true
         ? (model?.maxOutputTokens ?? requested)
         : Math.min(requested, model?.maxOutputTokens ?? DEFAULT_OUTPUT_TOKENS);
-    const input =
-      estimateTokens(JSON.stringify({ messages: request.messages, tools: request.tools })) + 4096;
+    const input = estimateRequestTokens(request) + 4096;
     // Up to the default, the whole reservation must fit as before. Room asked beyond it is a
     // preference that shrinks to the space left, so a larger request never refuses more input.
     if (input + Math.min(output, DEFAULT_OUTPUT_TOKENS) > capacity) {

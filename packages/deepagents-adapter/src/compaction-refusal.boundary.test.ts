@@ -28,6 +28,7 @@ async function call(
   answers: (() => Promise<AIMessage>)[],
   options: Parameters<typeof createCompactionMiddleware>[0] = {},
   system = "Teach.",
+  summary: () => Promise<string> = () => Promise.resolve("Synthetic summary."),
 ) {
   const sent: BaseMessage[][] = [];
   const handler = vi.fn((request: { readonly messages: BaseMessage[] }) => {
@@ -36,7 +37,7 @@ async function call(
     if (next === undefined) throw new Error("No answer left.");
     return next();
   });
-  const invoke = vi.fn(() => Promise.resolve("Synthetic summary."));
+  const invoke = vi.fn(summary);
   summaries.push(invoke);
   const wrap = createCompactionMiddleware(options).wrapModelCall;
   if (wrap === undefined) throw new Error("Compaction must wrap model calls.");
@@ -159,7 +160,7 @@ it("reports materials that cannot fit the reported window before any paid call",
     conversation(),
     answers,
     { contextWindowTokens: () => 32_000 },
-    "m".repeat(60_000),
+    "m".repeat(90_000),
   );
   await expect(outcome).rejects.toMatchObject({
     streamCode: "materials-exceed-context",
@@ -169,4 +170,50 @@ it("reports materials that cannot fit the reported window before any paid call",
   });
   expect(answers).toHaveLength(1);
   expect(summaries.at(-1)).not.toHaveBeenCalled();
+});
+
+it("charges answered and refused summaries alike to one budget of eight calls", async () => {
+  // 80 earlier messages, then a question whose turn read 19 files.
+  const history = Array.from({ length: 80 }, (_, index) =>
+    index % 2 === 0 ? new HumanMessage("q".repeat(2_000)) : new AIMessage("a".repeat(2_000)),
+  );
+  const reads = Array.from({ length: 19 }, (_, index) => [
+    new AIMessage({
+      content: "",
+      tool_calls: [{ id: `read-${String(index)}`, name: "marea_read_project", args: {} }],
+    }),
+    new ToolMessage({ content: "f".repeat(6_000), tool_call_id: `read-${String(index)}` }),
+  ]).flat();
+  let answered = 0;
+  const failure = refusal();
+  // The first summaries are answered; from the seventh on, the model refuses them too.
+  const summary = () => {
+    answered += 1;
+    return answered <= 6 ? Promise.resolve("Resumen.") : Promise.reject(refusal());
+  };
+  const answers = Array.from({ length: 10 }, () => () => Promise.reject(failure));
+  await expect(
+    call(
+      [...history, new HumanMessage("¿Y ahora?"), ...reads],
+      answers,
+      { contextWindowTokens: () => 32_000 },
+      "Teach.",
+      summary,
+    ),
+  ).rejects.toBe(failure);
+  expect(answered).toBeGreaterThan(6);
+  // Answered summaries spend the budget too: refused ones cannot add a ninth call.
+  expect(summaries.at(-1)?.mock.calls).toHaveLength(8);
+});
+
+it("lets the server decide on first turns whose window it never reported", async () => {
+  // 800,000 characters exceed the default 256,000 tokens but fit a 1,000,000-token model.
+  const reply = new AIMessage("reply");
+  const { result } = await call(
+    [new HumanMessage("¿Empezamos?")],
+    [() => Promise.resolve(reply)],
+    {},
+    "m".repeat(800_000),
+  );
+  expect(result).toBe(reply);
 });

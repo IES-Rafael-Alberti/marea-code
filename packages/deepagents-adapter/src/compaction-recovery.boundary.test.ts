@@ -6,11 +6,6 @@ import { ModelStreamError } from "./contracts.js";
 
 const refusal = () =>
   new ModelStreamError({ code: "context-exceeded", message: "Too large.", retryable: false });
-const sent = (calls: number, lastRequestTokens: number) => ({
-  tokens: 1,
-  calls,
-  lastRequestTokens,
-});
 
 it("lowers the window below a refused request, by at least a quarter", () => {
   const recovery = new Recovery(256_000);
@@ -23,17 +18,21 @@ it("lowers the window below a refused request, by at least a quarter", () => {
   expect(recovery.window).toBe(Math.floor((12_288 + 4_096) * 0.75));
 });
 
-it("learns from a refused summary request, reserve included, and counts its calls", () => {
+it("learns from a summary the model refused, reserve included, on one shared ledger", () => {
   const recovery = new Recovery(256_000);
-  expect(recovery.allowance(5_000)).toEqual({ tokens: 5_000, calls: 8, lastRequestTokens: 0 });
-  expect(recovery.summaryRefused(refusal(), sent(7, 20_000))).toBe(true);
+  const allowance = recovery.allowance(5_000);
+  expect(allowance).toEqual({ tokens: 5_000, ledger: { calls: 8, pending: 0 } });
+  expect(recovery.allowance(1).ledger).toBe(allowance.ledger);
+  allowance.ledger.calls = 6;
+  allowance.ledger.pending = 20_000;
+  expect(recovery.summaryRefused(refusal())).toBe(true);
   expect(recovery.window).toBe(20_000 + 12_288 - 1);
-  expect(recovery.allowance(5_000).calls).toBe(7);
+  expect(recovery.ledger).toEqual({ calls: 6, pending: 0 });
 });
 
-it("skips a summary that was never sent, without learning or counting a refusal", () => {
+it("skips a summary that never reached the model, without learning or counting a refusal", () => {
   const recovery = new Recovery(256_000);
-  expect(recovery.summaryRefused(refusal(), sent(8, 20_000))).toBe(false);
+  expect(recovery.summaryRefused(refusal())).toBe(false);
   expect([recovery.window, recovery.refusals]).toEqual([256_000, 0]);
 });
 
@@ -43,7 +42,9 @@ it("keeps every other failure final", () => {
   expect(() => {
     recovery.refused(failure, [], 1);
   }).toThrow(failure);
-  expect(() => recovery.summaryRefused(failure, sent(7, 1))).toThrow(failure);
+  expect(() => {
+    recovery.summaryRefused(failure);
+  }).toThrow(failure);
   expect(recovery.refusals).toBe(0);
 });
 

@@ -16,3 +16,14 @@ export const DEFAULT_CONTEXT_WINDOW_TOKENS = 256_000;
 export function estimateTokens(text: string): number {
   return Math.ceil(new TextEncoder().encode(text).byteLength / ESTIMATED_BYTES_PER_TOKEN);
 }
+
+/**
+ * Estimated tokens of a model request as providers admit it: its messages and tools serialized
+ * as JSON, escaping, roles and separators included. Framing and output are reserved apart.
+ */
+export function estimateRequestTokens(request: {
+  readonly messages: readonly object[];
+  readonly tools: readonly object[];
+}): number {
+  return estimateTokens(JSON.stringify({ messages: request.messages, tools: request.tools }));
+}

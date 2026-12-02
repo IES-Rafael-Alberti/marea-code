@@ -1,7 +1,7 @@
 import type { BaseMessage } from "@langchain/core/messages";
 
 import { isContextExceeded, REQUEST_RESERVE_TOKENS } from "./compaction-budget.boundary.js";
-import type { SummaryAllowance } from "./compaction-summary.boundary.js";
+import type { SummaryAllowance, SummaryLedger } from "./compaction-summary.boundary.js";
 
 /** Context refusals one model call learns from before it gives up. */
 const MAX_REFUSALS = 6;
@@ -21,7 +21,8 @@ const MIN_LEARNED_WINDOW = REQUEST_RESERVE_TOKENS + 4096;
  */
 export class Recovery {
   refusals = 0;
-  private summaryCalls = MAX_SUMMARY_CALLS;
+  /** One ledger for every summary of this model call, answered or refused. */
+  readonly ledger: SummaryLedger = { calls: MAX_SUMMARY_CALLS, pending: 0 };
   private last: { readonly sent: string; readonly error: Error } | undefined;
 
   constructor(public window: number) {}
@@ -34,19 +35,20 @@ export class Recovery {
   }
 
   allowance(tokens: number): SummaryAllowance {
-    return { tokens, calls: this.summaryCalls, lastRequestTokens: 0 };
+    return { tokens, ledger: this.ledger };
   }
 
   /**
-   * A refused summary teaches like any refusal, and the summary is tried again. One that could
-   * not be sent at all is skipped: the request is still shortened without it.
+   * A summary the model refused for its context teaches like any refusal, and the summary is
+   * tried again. One that never reached the model (nothing fits, or the ledger is spent) is
+   * skipped: the request is still shortened without it.
    */
-  summaryRefused(error: unknown, allowance: SummaryAllowance): boolean {
+  summaryRefused(error: unknown): boolean {
     if (!isContextExceeded(error)) throw error;
-    const sent = allowance.calls < this.summaryCalls;
-    this.summaryCalls = allowance.calls;
-    if (sent) this.learn(error, allowance.lastRequestTokens + REQUEST_RESERVE_TOKENS);
-    return sent;
+    const refused = this.ledger.pending;
+    this.ledger.pending = 0;
+    if (refused > 0) this.learn(error, refused + REQUEST_RESERVE_TOKENS);
+    return refused > 0;
   }
 
   /** Resending a refused request unchanged cannot succeed. */

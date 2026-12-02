@@ -6,7 +6,7 @@ import {
   ToolMessage,
 } from "@langchain/core/messages";
 
-import { ESTIMATED_BYTES_PER_TOKEN, estimateTokens } from "@marea/plugin-api";
+import { ESTIMATED_BYTES_PER_TOKEN, estimateRequestTokens } from "@marea/plugin-api";
 
 import { ModelStreamError } from "./contracts.js";
 
@@ -32,14 +32,19 @@ export interface SummaryModel {
   ): Promise<string | { readonly text: string }>;
 }
 
-/** What one compaction may spend on summaries, shared by every request it makes. */
-export interface SummaryAllowance {
-  /** Estimated tokens one summary request may carry, instructions included. */
-  readonly tokens: number;
-  /** Summary model calls left for the whole recovery; a refused call counts too. */
+/** Summary calls one recovery may spend, shared by every summary it makes. */
+export interface SummaryLedger {
+  /** Calls left; every call sent counts, answered or refused. */
   calls: number;
-  /** Estimated tokens of the last summary request sent, for learning from its refusal. */
-  lastRequestTokens: number;
+  /** Estimated tokens of the request awaiting the model's answer, 0 when none is. */
+  pending: number;
+}
+
+/** What one summary may spend: the size of each request, and the recovery's shared ledger. */
+export interface SummaryAllowance {
+  /** Estimated tokens one summary request may carry, as the provider serializes it. */
+  readonly tokens: number;
+  readonly ledger: SummaryLedger;
 }
 
 /**
@@ -56,7 +61,7 @@ export async function summarize(
   // Three characters per token is the most ASCII text takes; multibyte text is shrunk below.
   const characters = Math.min(
     SUMMARY_TRANSCRIPT_CHARACTERS,
-    (allowance.tokens - estimateTokens(SUMMARY_INSTRUCTIONS)) * ESTIMATED_BYTES_PER_TOKEN,
+    (allowance.tokens - requestTokens("")) * ESTIMATED_BYTES_PER_TOKEN,
   );
   if (characters >= SUMMARY_TRANSCRIPT_CHARACTERS) {
     const text = fitting((size) => transcript(entries, size), characters, allowance);
@@ -97,8 +102,15 @@ function fitting(
   }
 }
 
-function requestTokens(text: string): number {
-  return estimateTokens(SUMMARY_INSTRUCTIONS) + estimateTokens(text);
+/** The summary request as the provider admits it: both messages serialized, escaping included. */
+export function requestTokens(text: string): number {
+  return estimateRequestTokens({
+    messages: [
+      { content: SUMMARY_INSTRUCTIONS, role: "system" },
+      { content: text, role: "user" },
+    ],
+    tools: [],
+  });
 }
 
 function unfit(): ModelStreamError {
@@ -115,14 +127,16 @@ async function ask(
   limit: number,
   allowance: SummaryAllowance,
 ): Promise<string> {
-  if (allowance.calls <= 0) throw unfit();
-  allowance.calls -= 1;
-  allowance.lastRequestTokens = requestTokens(text);
+  const ledger = allowance.ledger;
+  if (ledger.calls <= 0) throw unfit();
+  ledger.calls -= 1;
+  ledger.pending = requestTokens(text);
   const response = await model.invoke(
     [new SystemMessage(SUMMARY_INSTRUCTIONS), new HumanMessage(text)],
     // Internal call: its tokens must never reach the student's stream or journal.
     { tags: ["nostream"], metadata: { lc_source: "summarization" } },
   );
+  ledger.pending = 0;
   return summaryText(typeof response === "string" ? response : response.text, limit);
 }
 

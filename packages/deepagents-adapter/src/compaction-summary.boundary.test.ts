@@ -1,22 +1,21 @@
 import { type BaseMessage, HumanMessage } from "@langchain/core/messages";
-import { estimateTokens } from "@marea/plugin-api";
 import { expect, it, vi } from "vitest";
 
 import {
-  SUMMARY_INSTRUCTIONS,
+  requestTokens,
   summarize,
   type SummaryAllowance,
   type SummaryModel,
 } from "./compaction-summary.boundary.js";
 
-const INSTRUCTIONS = estimateTokens(SUMMARY_INSTRUCTIONS);
+/** The serialized summary request with no transcript at all. */
+const EMPTY = requestTokens("");
+const ledger = (calls = 6) => ({ calls, pending: 0 });
 /** An allowance leaving `characters` of ASCII transcript after the instructions. */
 const room = (characters: number, calls = 6): SummaryAllowance => ({
-  tokens: INSTRUCTIONS + Math.ceil(characters / 3),
-  calls,
-  lastRequestTokens: 0,
+  tokens: EMPTY + Math.ceil(characters / 3),
+  ledger: ledger(calls),
 });
-const requestTokens = (text: string) => INSTRUCTIONS + estimateTokens(text);
 const EARLIER = "Summary of the session before the following transcript:\n";
 
 /** A model answering every summary request with `answer(n)` and recording what it was sent. */
@@ -41,7 +40,7 @@ it("uses one request when the window takes the whole 60,000-character transcript
   expect(await summarize(one, turns(3, 40_000), allowance)).toBe("Resumen.");
   expect(sent).toHaveLength(1);
   expect(sent[0]?.length).toBeLessThanOrEqual(60_000);
-  expect(allowance).toMatchObject({ calls: 5, lastRequestTokens: requestTokens(sent[0] ?? "") });
+  expect(allowance.ledger).toEqual({ calls: 5, pending: 0 });
 });
 
 it("splits a small window's transcript into chunks carrying the summary so far", async () => {
@@ -90,12 +89,12 @@ it("starts a new chunk as soon as the earlier ones hold their share", async () =
 it("fits every request of a long history into a small window", async () => {
   // A 14,000-token window less 12,288 reserved: 160 messages of 1,000 characters.
   const { model: small, sent } = model(() => "s".repeat(5_000));
-  const allowance: SummaryAllowance = { tokens: 14_000 - 12_288, calls: 6, lastRequestTokens: 0 };
+  const allowance: SummaryAllowance = { tokens: 14_000 - 12_288, ledger: ledger() };
   await summarize(small, turns(160, 1_000), allowance);
   expect(sent).toHaveLength(4);
   for (const text of sent) expect(requestTokens(text)).toBeLessThanOrEqual(allowance.tokens);
   // Each chunk keeps as many entries as fit 96 characters each; the rest collapse into a notice.
-  const half = Math.floor(((allowance.tokens - INSTRUCTIONS) * 3) / 2);
+  const half = Math.floor(((allowance.tokens - EMPTY) * 3) / 2);
   const kept = Math.floor(half / 96);
   const dropped = Number(/^\[… (\d+) earlier messages omitted …\]/u.exec(sent[0] ?? "")?.[1]);
   const notice = `[… ${String(dropped)} earlier messages omitted …]`;
@@ -117,7 +116,7 @@ it("shrinks multibyte text until the estimator admits it", async () => {
 
 it("refuses as a context failure when not even an empty request fits, sending nothing", async () => {
   const { model: none, sent } = model(() => "Resumen.");
-  const allowance: SummaryAllowance = { tokens: INSTRUCTIONS, calls: 6, lastRequestTokens: 0 };
+  const allowance: SummaryAllowance = { tokens: EMPTY, ledger: ledger() };
   await expect(summarize(none, turns(2, 100), allowance)).rejects.toMatchObject({
     streamCode: "context-exceeded",
     streamRetryable: false,
@@ -133,14 +132,14 @@ it("stops when the recovery has no summary calls left", async () => {
     streamCode: "context-exceeded",
   });
   expect(sent).toHaveLength(1);
-  expect(allowance.calls).toBe(0);
+  expect(allowance.ledger.calls).toBe(0);
 });
 
 it("admits a request estimated at exactly the allowance", async () => {
   const { model: exact, sent } = model(() => "Resumen.");
-  // "Student: 0" and 300 three-byte characters: 910 bytes, 304 tokens, unclipped.
-  const allowance = { tokens: INSTRUCTIONS + 304, calls: 6, lastRequestTokens: 0 };
+  // "Student: 0" and 300 three-byte characters fit unclipped when the allowance is their size.
+  const text = `Student: 0${"€".repeat(300)}`;
+  const allowance = { tokens: requestTokens(text), ledger: ledger() };
   await summarize(exact, turns(1, 300, "€"), allowance);
-  expect(sent).toEqual([`Student: 0${"€".repeat(300)}`]);
-  expect(allowance.lastRequestTokens).toBe(allowance.tokens);
+  expect(sent).toEqual([text]);
 });

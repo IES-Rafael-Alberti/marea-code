@@ -16,7 +16,7 @@ import {
 import { bindTestModel, createAgentRuntime, diagnosticCauseFor } from "./upstream.boundary.js";
 import { createInMemoryCheckpointForTest } from "./checkpoint.boundary.js";
 
-export { AIMessage, ToolMessage } from "@langchain/core/messages";
+export { AIMessage, HumanMessage, ToolMessage } from "@langchain/core/messages";
 
 export class MareaFakeModel extends FakeBuiltModel {
   readonly modelName = "marea";

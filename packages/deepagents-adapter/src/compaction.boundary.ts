@@ -48,7 +48,7 @@ export function createCompactionMiddleware(options: CompactionOptions = {}) {
       let effective = effectiveMessages(request.messages, compaction);
       const recovery = new Recovery(assumedWindow(options));
       const first = compactionBudget(options, system, effective.messages);
-      // Only the reported (or default) window establishes it; a learned one is an estimate.
+      // Only a window the server reported establishes it; the default and learned ones are guesses.
       if (first.materialsExceed) throw materialsExceedContext();
       if (!needsCompaction(first, effective)) {
         try {
@@ -71,7 +71,7 @@ export function createCompactionMiddleware(options: CompactionOptions = {}) {
             compaction = { cutoffIndex: effective.offset + start, summary };
             effective = effectiveMessages(request.messages, compaction);
           } catch (error) {
-            if (recovery.summaryRefused(error, allowance)) continue;
+            if (recovery.summaryRefused(error)) continue;
           }
         }
         const messages = budget.fit(effective.messages);
