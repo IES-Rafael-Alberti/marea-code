@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  LARGE_MESSAGES_CAPABILITY,
+  LEGACY_MESSAGE_CHARACTERS,
+  MAX_MODEL_GATEWAY_REQUEST_BYTES,
   ModelGatewayMessageSchema,
   ModelGatewayRequestSchema,
   ModelGatewayStreamChunkSchema,
@@ -139,14 +142,21 @@ describe("Marea model gateway protocol", () => {
     ).toThrow();
   });
 
-  it("bounds message content and request history", () => {
+  it("accepts message content of any size and bounds request history", () => {
     expect(
-      ModelGatewayMessageSchema.parse({ ...textMessage, content: "a".repeat(65_536) }).role,
+      ModelGatewayMessageSchema.parse({ ...textMessage, content: "a".repeat(200_000) }).role,
     ).toBe("student");
+    expect(
+      ModelGatewayMessageSchema.parse({
+        role: "assistant",
+        content: "a".repeat(200_000),
+        toolCalls: [],
+      }).role,
+    ).toBe("assistant");
     expect(() => ModelGatewayMessageSchema.parse({ ...textMessage, content: "" })).toThrow();
-    expect(() =>
-      ModelGatewayMessageSchema.parse({ ...textMessage, content: "a".repeat(65_537) }),
-    ).toThrow();
+    expect(LEGACY_MESSAGE_CHARACTERS).toBe(65_536);
+    expect(LARGE_MESSAGES_CAPABILITY).toBe("marea.models.large-messages");
+    expect(MAX_MODEL_GATEWAY_REQUEST_BYTES).toBe(2_097_152);
 
     const maximum = Array.from({ length: 256 }, () => textMessage);
     expect(

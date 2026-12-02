@@ -6,6 +6,7 @@ import {
   type TeachingSettings,
 } from "@marea/protocol";
 
+import { CompactionField } from "./teaching-context.js";
 import type { TeachingMessages } from "./teaching-messages.js";
 import {
   reviewTeachingSelections,
@@ -80,6 +81,7 @@ export function TeachingEditor({
         </label>
       )}
       {settings.agentMode === "free" && <p className="teaching-note">{m.freeModeNote}</p>}
+      <CompactionField settings={settings} messages={m} edit={edit} />
       <details className="teaching-instructions">
         <summary>{m.customizeInstructions}</summary>
         <p className="teaching-note">{m.instructionsNote}</p>

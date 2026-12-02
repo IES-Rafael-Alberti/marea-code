@@ -122,6 +122,10 @@ interface FailureCopy {
   readonly invalidResponse: string;
   /** The AI model failed to answer; never blamed on the teacher's server. */
   readonly modelFailed: string;
+  /** Even compacted, the conversation does not fit the model's context. */
+  readonly contextExceeded: string;
+  /** The class materials alone do not fit the model's context. */
+  readonly materialsExceedContext: string;
   /** The school's AI provider account has no credit; only the teacher can fix it. */
   readonly creditExhausted: string;
   /** The AI provider refused this request; sending it again fails the same way. */

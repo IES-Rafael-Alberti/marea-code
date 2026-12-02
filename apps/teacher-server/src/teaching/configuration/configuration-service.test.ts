@@ -301,3 +301,23 @@ it("accepts the exact composed UTF-8 budget and rejects one byte more without wr
   await expect(save(available + 1)).rejects.toThrow("UTF-8 bytes");
   expect(repository.saveRevision).not.toHaveBeenCalled();
 });
+
+it("freezes the compaction percentage and preserves it when an older editor omits it", async () => {
+  const f = fixture();
+  const base = teachingInput("tutoring");
+  const saved = await f.service.save(teacher, { ...base, compactionPercent: 35 });
+  expect(saved.publicTemplate.compactionPercent).toBe(35);
+  f.repository.loadForStudent.mockReturnValue(saved);
+  const captured = new ConfigurationSnapshotSource(f.repository).capture("snapshot:ctx", student);
+  expect(captured.snapshot.compactionPercent).toBe(35);
+  f.repository.loadForTeacher.mockReturnValue(saved);
+  expect((await f.service.save(teacher, base)).publicTemplate.compactionPercent).toBe(35);
+  expect(
+    (await f.service.save(teacher, { ...base, compactionPercent: 80 })).publicTemplate
+      .compactionPercent,
+  ).toBe(80);
+  f.repository.loadForTeacher.mockReturnValue(null);
+  expect((await f.service.save(teacher, base)).publicTemplate).not.toHaveProperty(
+    "compactionPercent",
+  );
+});

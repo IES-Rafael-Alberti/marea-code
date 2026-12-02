@@ -72,6 +72,8 @@ export const GATEWAY_MODEL_PROFILE_KEY = "marea:gateway";
 export class MareaGatewayChatModel extends BaseChatModel<GatewayCallOptions> {
   readonly options: MareaGatewayModelOptions;
   readonly modelName = GATEWAY_MODEL_PROFILE_KEY;
+  /** The model's context window, as the server last reported it. */
+  contextWindowTokens: number | undefined;
 
   constructor(options: MareaGatewayModelOptions) {
     super({});
@@ -113,6 +115,8 @@ export class MareaGatewayChatModel extends BaseChatModel<GatewayCallOptions> {
 
     for await (const chunk of this.options.gateway.stream(request, signal)) {
       state.accept(chunk);
+      if (chunk.event === "completed")
+        this.contextWindowTokens = chunk.usage.contextWindowTokens ?? this.contextWindowTokens;
       const generation = generationFor(chunk, state);
       if (generation !== null) {
         yield generation;
@@ -149,15 +153,8 @@ function createRequest(
   });
 }
 
+/** Messages have no fixed size: the model context bounds them, and compaction keeps it. */
 function translateMessages(messages: readonly BaseMessage[]): readonly ModelGatewayMessage[] {
-  if (messages.some((message) => message.text.length > 65_536)) {
-    throw new ModelStreamError({
-      code: "context-exceeded",
-      message:
-        "The full prompt exceeds the supported message size. Ask your teacher to reduce the materials and start a new session. Nothing was truncated.",
-      retryable: false,
-    });
-  }
   const toolNames = new Map<string, string>();
   return messages
     .filter((message) => !isEmptyAssistantMessage(message))

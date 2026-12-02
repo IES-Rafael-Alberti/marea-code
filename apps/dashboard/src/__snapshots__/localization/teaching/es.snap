@@ -9,6 +9,8 @@
   "classesError": "No se han podido cargar las clases.",
   "classesHeading": "Clases",
   "classesLoading": "Cargando clases…",
+  "compactionHelp": "Cuando una sesión ocupa este porcentaje de la ventana de contexto del modelo, Marea resume la parte más antigua y continúa sin cortar al alumno. Por defecto, el 60 %. Solo se aplica a sesiones nuevas.",
+  "compactionLabel": "Compactar la conversación al llegar a este porcentaje del contexto del modelo",
   "currentValues": "Valores persistidos (solo lectura)",
   "customizeInstructions": "Personalizar instrucciones",
   "description": "Descripción",
@@ -26,6 +28,9 @@
     "savedVersion": "Versión guardada v1",
     "switchPrompt": "¿Cambiar a Physics? Los cambios sin guardar se perderán.",
   },
+  "materialsTooLarge": "Estos materiales no caben en el contexto del modelo: las sesiones fallarán con este modelo. Reduce las instrucciones o las habilidades asignadas, o elige un modelo con más contexto.",
+  "materialsUsage": [Function],
+  "materialsWarning": "Aviso: los materiales superan el 25 % del contexto del modelo. Queda menos espacio para la conversación, que se compactará antes. Valora reducir las instrucciones o las habilidades asignadas.",
   "modeLabel": "Modo del agente",
   "modes": {
     "free": "Modo libre",

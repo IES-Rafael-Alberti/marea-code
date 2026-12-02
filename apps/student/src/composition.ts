@@ -3,6 +3,7 @@ import { describeProject } from "./project-description.boundary.js";
 import { diagnosticGateway } from "./diagnostic-gateway.js";
 import { clientIdentity } from "./turn-diagnostic-report.js";
 import { meterUsage } from "./session-usage.js";
+import { legacyMessageLimit, reportingTo } from "./legacy-message-limit.js";
 import { FileOperationExecutor } from "./operation-executor.boundary.js";
 import { GitProjectEvidence } from "./git-evidence.boundary.js";
 import { ResilientProjectEvidence } from "./resilient-evidence.boundary.js";
@@ -145,8 +146,11 @@ export async function createProductionStudentApplication(
   const server = createHttpStudentServer(httpOptions);
   const tokenBinding = new StudentRunTokenBinding();
   const localSession = new LocalSession(stores.state, ids, clock);
-  const usage = meterUsage(
+  const models = legacyMessageLimit(
     createHttpModelGateway({ ...httpOptions, runToken: tokenBinding.read }),
+  );
+  const usage = meterUsage(
+    models,
     localSession.recordUsage.bind(localSession),
     options.studentInterface.showUsage?.bind(options.studentInterface),
   );
@@ -206,7 +210,7 @@ export async function createProductionStudentApplication(
       onServerSupport: gateway.reportRepairs,
     },
     onStartupStage: options.onStartupStage,
-    onServerCapabilities: usage.onServerCapabilities,
+    onServerCapabilities: reportingTo(usage.onServerCapabilities, models.reportCapabilities),
     versionGate: options.versionGate,
     agent,
     classPreference: createFileClassPreferenceStore(stateDirectory),

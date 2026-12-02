@@ -1,5 +1,6 @@
-import { createContextPreflight } from "./context-preflight.js";
+import { admitWith } from "./context-preflight.js";
 import {
+  createModelCatalog,
   defineInferenceProviderCatalogEntry,
   type InferenceProviderCatalogEntry,
 } from "@marea/plugin-api";
@@ -39,7 +40,10 @@ const openRouterProviderPlugin: InferenceProviderCatalogEntry = defineInferenceP
       return createOpenRouterProviderWith(
         parseOpenRouterConfiguration(configuration),
         openRouterHttp,
-        createContextPreflight((signal) => listOpenRouterModels(configuration, signal)),
+        admitWith(
+          configuration.models ??
+            createModelCatalog((signal) => listOpenRouterModels(configuration, signal), Date.now),
+        ),
       );
     },
     manifest: {

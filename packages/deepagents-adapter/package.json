@@ -21,6 +21,7 @@
     "@langchain/langgraph": "1.4.12",
     "@langchain/langgraph-checkpoint": "1.1.5",
     "@langchain/langgraph-sdk": "1.9.28",
+    "@marea/plugin-api": "workspace:*",
     "@marea/protocol": "workspace:*",
     "deepagents": "1.13.2",
     "langchain": "1.5.10",

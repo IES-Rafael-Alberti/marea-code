@@ -73,3 +73,22 @@ it("passes plugin-specific fields when a connection has no API key field", () =>
     settings: { token: "synthetic-token" },
   });
 });
+it("uses the provider's default endpoint for a saved empty endpoint", () => {
+  // Behaviour change: an empty saved endpoint used to reach the plugin and fail its URL check.
+  const base = inferenceProviderCatalog[0];
+  if (!base) throw new Error("missing fixture");
+  const create = vi.fn(base.create);
+  const resolver = managedProviderResolver(
+    [{ ...base, create }],
+    () => ({
+      revision: 1,
+      connections: { [base.manifest.id]: { apiKey: "synthetic-managed-key", endpoint: "" } },
+    }),
+    {},
+  );
+  expect(resolver.resolve(base.manifest.id)).toHaveProperty("stream");
+  expect(create).toHaveBeenCalledWith({
+    apiKey: "synthetic-managed-key",
+    settings: { apiKey: "synthetic-managed-key", endpoint: "" },
+  });
+});

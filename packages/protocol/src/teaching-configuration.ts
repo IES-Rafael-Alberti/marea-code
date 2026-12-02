@@ -1,7 +1,12 @@
 import * as z from "zod";
 
 import { RequestIdSchema, SkillIdSchema } from "./identifiers.js";
-import { AgentModeSchema, Sha256DigestSchema, SocraticModeSchema } from "./runs.js";
+import {
+  AgentModeSchema,
+  CompactionPercentSchema,
+  Sha256DigestSchema,
+  SocraticModeSchema,
+} from "./runs.js";
 import { RevisionIdSchema, SafeDisplayNameSchema } from "./technical.js";
 import { SkillBundleSchema } from "./teaching-skills.js";
 import { CurrentProtocolVersionSchema } from "./version.js";
@@ -57,6 +62,7 @@ export const TeachingSettingsSchema = z
   .object({
     agentMode: AgentModeSchema,
     socraticMode: SocraticModeSchema.optional(),
+    compactionPercent: CompactionPercentSchema.optional(),
     classInstructions: ClassInstructionsSchema,
     selection: TeachingSelectionSchema,
     automaticEvaluation: z.boolean(),
@@ -88,8 +94,25 @@ export const TeachingCatalogEntrySchema = z
   .strict()
   .readonly();
 
+/** Above this share of the model context window, the dashboard warns about class materials. */
+export const MATERIALS_WARNING_PERCENT = 25;
+
+/** Estimated tokens of a saved class's instructions and assigned skills, and the model window. */
+export const TeachingMaterialsSchema = z
+  .object({
+    tokens: z.number().int().nonnegative(),
+    contextWindowTokens: z.number().int().positive(),
+  })
+  .strict()
+  .readonly();
+
 export const TeachingConfigurationSchema = z
-  .object({ version: RevisionIdSchema, settings: TeachingSettingsSchema })
+  .object({
+    version: RevisionIdSchema,
+    settings: TeachingSettingsSchema,
+    /** Sent only to dashboards opting in with `CONTEXT_BUDGET_HEADER`. */
+    materials: TeachingMaterialsSchema.optional(),
+  })
   .strict()
   .readonly();
 
@@ -179,6 +202,7 @@ export type ClassInstructions = z.infer<typeof ClassInstructionsSchema>;
 export type TeachingSettings = z.infer<typeof TeachingSettingsSchema>;
 export type TeachingClassSummary = z.infer<typeof TeachingClassSummarySchema>;
 export type TeachingCatalogEntry = z.infer<typeof TeachingCatalogEntrySchema>;
+export type TeachingMaterials = z.infer<typeof TeachingMaterialsSchema>;
 export type TeachingConfiguration = z.infer<typeof TeachingConfigurationSchema>;
 export type TeachingClassesQuery = z.infer<typeof TeachingClassesQuerySchema>;
 export type TeachingClassesResponse = z.infer<typeof TeachingClassesResponseSchema>;

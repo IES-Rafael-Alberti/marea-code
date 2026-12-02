@@ -1,4 +1,5 @@
-import { ProviderModelListSchema, type InferenceProviderCatalogEntry } from "@marea/plugin-api";
+import type { InferenceProviderCatalogEntry } from "@marea/plugin-api";
+import { connectionConfiguration, ModelCatalogs } from "../../model-gateway/model-catalogs.js";
 import type { LearningProgress } from "../../educational-insights/progress.js";
 import type { NotesModels } from "../../educational-insights/service.js";
 import { ConfigurationSnapshotSource } from "../../teaching/configuration/configuration-snapshot-source.js";
@@ -6,6 +7,7 @@ import type { ServerSettingsStore } from "../../server-settings/contracts.js";
 import { usesCommonRoute } from "../../server-settings/operator.js";
 import type { RunSnapshotCapture } from "../../sessions/contracts.js";
 import type { TeachingConfigurationRepository } from "../../teaching/configuration/contracts.js";
+import type { ClassContextWindow } from "../../teaching/configuration/materials-estimate.js";
 
 interface ServerSettingsDependency {
   readonly store: ServerSettingsStore;
@@ -45,6 +47,7 @@ export function sessionSnapshots(
 export function notesModels(
   configurations: Pick<TeachingConfigurationRepository, "loadForTeacher">,
   settings: ServerSettingsDependency | undefined,
+  catalogs = new ModelCatalogs(),
 ): NotesModels {
   return {
     classRoute: (teacherId, classId) => {
@@ -53,21 +56,26 @@ export function notesModels(
         ? current.route
         : configurations.loadForTeacher(teacherId, classId)?.providerRoute;
     },
-    contextWindow: async (providerId, model, signal) => {
+    contextWindow: async (providerId, model) => {
       const values = settings?.store.read()?.connections[providerId];
       const entry = settings?.catalog.find((item) => item.manifest.id === providerId);
-      if (values === undefined || entry?.listModels === undefined) return undefined;
-      const models = ProviderModelListSchema.parse(
-        await entry.listModels(
-          {
-            apiKey: values.apiKey ?? "",
-            ...(values.endpoint ? { endpoint: values.endpoint } : {}),
-            settings: values,
-          },
-          signal,
-        ),
-      );
-      return models.find((item) => item.id === model)?.contextWindowTokens;
+      if (values === undefined || entry === undefined) return undefined;
+      // The catalog's shared load outlives any one request: no request's cancellation stops it.
+      const models = await catalogs.catalogFor(
+        entry,
+        connectionConfiguration(values),
+      )?.(new AbortController().signal);
+      return models?.find((item) => item.id === model)?.contextWindowTokens;
     },
+  };
+}
+
+/** The context window of the model a class's new sessions would use; undefined when unknown. */
+export function classContextWindow(models: NotesModels): ClassContextWindow {
+  return async (teacherId, classId, signal) => {
+    const route = models.classRoute(teacherId, classId);
+    return route === undefined
+      ? undefined
+      : models.contextWindow(route.providerId, route.model, signal);
   };
 }

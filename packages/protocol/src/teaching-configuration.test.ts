@@ -312,3 +312,27 @@ describe("teacher configuration contracts", () => {
     ).toBe("Automatic evaluation requires a selected evaluation skill.");
   });
 });
+
+it("carries the opt-in compaction percentage and the materials estimate", async () => {
+  const { MATERIALS_WARNING_PERCENT } = await import("./index.js");
+  expect(MATERIALS_WARNING_PERCENT).toBe(25);
+  expect(TeachingSettingsSchema.parse({ ...settings, compactionPercent: 45 })).toMatchObject({
+    compactionPercent: 45,
+  });
+  expect(TeachingSettingsSchema.safeParse({ ...settings, compactionPercent: 95 }).success).toBe(
+    false,
+  );
+  const materials = { tokens: 0, contextWindowTokens: 256_000 };
+  expect(TeachingConfigurationSchema.parse({ ...configuration, materials })).toEqual({
+    ...configuration,
+    materials,
+  });
+  for (const invalid of [
+    { tokens: -1, contextWindowTokens: 1 },
+    { tokens: 1, contextWindowTokens: 0 },
+    { tokens: 1, contextWindowTokens: 1, extra: true },
+  ])
+    expect(
+      TeachingConfigurationSchema.safeParse({ ...configuration, materials: invalid }).success,
+    ).toBe(false);
+});

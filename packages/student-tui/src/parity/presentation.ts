@@ -36,7 +36,8 @@ const CODE_MESSAGES: ReadonlyMap<string | undefined, (copy: ParityCopy) => strin
   // The model gateway refused or could not use the model's answer: not the teacher's server.
   ["authentication-failed", modelFailed],
   ["usage-invalid", modelFailed],
-  ["context-exceeded", modelFailed],
+  ["context-exceeded", (copy: ParityCopy) => copy.failure.contextExceeded],
+  ["materials-exceed-context", (copy: ParityCopy) => copy.failure.materialsExceedContext],
   ["context-unavailable", modelFailed],
 ]);
 

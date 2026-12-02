@@ -125,7 +125,11 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
     model,
     middleware: [
       // Same name as DeepAgents' summarization, so it replaces that default in place.
-      createCompactionMiddleware(),
+      createCompactionMiddleware({
+        percent: options.compactionPercent,
+        contextWindowTokens: () =>
+          model instanceof MareaGatewayChatModel ? model.contextWindowTokens : undefined,
+      }),
       ...(options.readOnly === true
         ? [createReadOnlyStartupMiddleware(readers), unknownTool]
         : [

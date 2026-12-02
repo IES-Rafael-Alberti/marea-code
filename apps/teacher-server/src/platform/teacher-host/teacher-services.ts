@@ -11,7 +11,8 @@ import { SessionExportService } from "../../session-export/service.boundary.js";
 import { SqliteSessionExportRepository } from "../persistence/sqlite-session-export.js";
 import { composeObservability, observabilityEndpoint } from "./observability-composition.js";
 import { serverSettingsOperator } from "../../server-settings/operator.js";
-import { notesModels, sessionSnapshots } from "./notes-models.js";
+import { classContextWindow, notesModels, sessionSnapshots } from "./notes-models.js";
+import type { ModelCatalogs } from "../../model-gateway/model-catalogs.js";
 import type { ServerSettingsStore } from "../../server-settings/contracts.js";
 import type { InferenceProviderCatalogEntry } from "@marea/plugin-api";
 import { EducationalInsightsService } from "../../educational-insights/service.js";
@@ -96,6 +97,8 @@ export interface TeacherHostServiceDependencies {
   readonly serverSettings?: {
     readonly store: ServerSettingsStore;
     readonly catalog: readonly InferenceProviderCatalogEntry[];
+    /** The connection catalogs inference admission uses, for the server's own lookups. */
+    readonly models?: ModelCatalogs;
     readonly connectionOrigins?: readonly string[];
     readonly identities?: import("../../server-settings/identity-settings.js").IdentitySettingsOptions;
   };
@@ -204,6 +207,12 @@ export async function composeTeacherServices(
     ].flatMap((reader) => (reader === undefined ? [] : [reader]));
     return new CompositeSkillSource([skills.core, ...owned]);
   };
+  // One model catalog per connection serves learning notes and the materials warning alike.
+  const models = notesModels(
+    configurations,
+    dependencies.serverSettings,
+    dependencies.serverSettings?.models,
+  );
   const insights =
     database.readOne(
       "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'marea_learning_settings'",
@@ -216,7 +225,7 @@ export async function composeTeacherServices(
           dependencies.serverSettings?.store.read()?.education ??
             dependencies.educationalInsights ??
             {},
-          notesModels(configurations, dependencies.serverSettings),
+          models,
         );
   const runs = new RunSessionService({
     clock,
@@ -335,6 +344,7 @@ export async function composeTeacherServices(
       operator,
       repository: configurations,
       skills: { forTeacherClass: sourceForTeacherClass },
+      contextWindow: classContextWindow(models),
     }).service,
     skillAuthoring: createProductSkillAuthoringService({
       membership: configurations,

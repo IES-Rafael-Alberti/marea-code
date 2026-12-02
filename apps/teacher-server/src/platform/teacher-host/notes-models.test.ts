@@ -6,7 +6,8 @@ import type { ServerSettings } from "../../server-settings/contracts.js";
 import type { RunSnapshotCapture } from "../../sessions/contracts.js";
 import type { TeachingConfigurationRepository } from "../../teaching/configuration/contracts.js";
 import { StoredTeachingConfigurationSchema } from "../../teaching/configuration/configuration-schema.js";
-import { notesModels, sessionSnapshots } from "./notes-models.js";
+import { ModelCatalogs } from "../../model-gateway/model-catalogs.js";
+import { classContextWindow, notesModels, sessionSnapshots } from "./notes-models.js";
 
 const found = inferenceProviderCatalog[0];
 if (found === undefined) throw new Error("missing provider fixture");
@@ -68,10 +69,12 @@ it("reads the model's context window from the provider catalog with the saved co
   await expect(
     models.contextWindow(provider.manifest.id, "synthetic/common", signal),
   ).resolves.toBe(131_072);
+  // The shared load has its own signal: no one request's cancellation stops it.
   expect(f.listModels).toHaveBeenCalledWith(
     { apiKey: "synthetic-key", settings: { apiKey: "synthetic-key" } },
-    signal,
+    expect.any(AbortSignal),
   );
+  expect(f.listModels.mock.calls[0]?.[1]).not.toBe(signal);
   await expect(
     models.contextWindow(provider.manifest.id, "synthetic/unknown", signal),
   ).resolves.toBeUndefined();
@@ -83,7 +86,7 @@ it("reads the model's context window from the provider catalog with the saved co
       endpoint: "https://models.invalid/v1",
       settings: { endpoint: "https://models.invalid/v1" },
     },
-    signal,
+    expect.any(AbortSignal),
   );
   await expect(models.contextWindow("missing", "m", signal)).resolves.toBeUndefined();
   const unlisted = { manifest: provider.manifest, create: provider.create };
@@ -97,8 +100,11 @@ it("reads the model's context window from the provider catalog with the saved co
   await expect(
     notesModels(f.configurations, undefined).contextWindow(provider.manifest.id, "m", signal),
   ).resolves.toBeUndefined();
+  // An unreadable catalog is unknown, never a failure of the lookup.
   f.listModels.mockResolvedValueOnce([{ id: "" }]);
-  await expect(models.contextWindow(provider.manifest.id, "m", signal)).rejects.toThrow();
+  await expect(
+    notesModels(f.configurations, f.settings).contextWindow(provider.manifest.id, "m", signal),
+  ).resolves.toBeUndefined();
 });
 
 it("adapts new sessions through the insights and prepares them with the session route", async () => {
@@ -145,4 +151,66 @@ it("answers undefined for every unknown part instead of failing", async () => {
   });
   await expect(empty.contextWindow(provider.manifest.id, "m", signal)).resolves.toBeUndefined();
   expect(empty.classRoute("t1", "class:one")).toBe(configuration.providerRoute);
+});
+
+it("finds the window of the model a class's new sessions use, undefined without a route", async () => {
+  const f = fixture({ route: common });
+  const lookup = classContextWindow(notesModels(f.configurations, f.settings));
+  const signal = new AbortController().signal;
+  expect(await lookup("teacher", "class:one", signal)).toBe(131_072);
+  expect(f.listModels).toHaveBeenCalledOnce();
+  const none = classContextWindow({
+    classRoute: () => undefined,
+    contextWindow: () => Promise.reject(new Error("unused")),
+  });
+  expect(await none("teacher", "class:one", signal)).toBeUndefined();
+});
+
+it("keeps a known 32,000-token window through a catalog outage, without waiting for it", async () => {
+  let now = 0;
+  const f = fixture({ route: common });
+  f.listModels.mockResolvedValueOnce([
+    { id: "synthetic/common", name: "Common", pricing: null, contextWindowTokens: 32_000 },
+  ]);
+  const lookup = classContextWindow(
+    notesModels(f.configurations, f.settings, new ModelCatalogs(() => now)),
+  );
+  const signal = new AbortController().signal;
+  expect(await lookup("teacher", "class:one", signal)).toBe(32_000);
+  now = 300_000;
+  f.listModels.mockReturnValueOnce(new Promise(() => undefined));
+  expect(await lookup("teacher", "class:one", signal)).toBe(32_000);
+  expect(await lookup("teacher", "class:one", signal)).toBe(32_000);
+  expect(f.listModels).toHaveBeenCalledTimes(2);
+});
+
+it("consults no catalog without a saved connection or an installed provider", async () => {
+  const f = fixture();
+  const catalogs = new ModelCatalogs();
+  const catalogFor = vi.spyOn(catalogs, "catalogFor");
+  const signal = new AbortController().signal;
+  const uninstalled = notesModels(f.configurations, { ...f.settings, catalog: [] }, catalogs);
+  await expect(
+    uninstalled.contextWindow(provider.manifest.id, "synthetic/common", signal),
+  ).resolves.toBeUndefined();
+  Reflect.deleteProperty(f.state.connections, provider.manifest.id);
+  await expect(
+    notesModels(f.configurations, f.settings, catalogs).contextWindow(
+      provider.manifest.id,
+      "synthetic/common",
+      signal,
+    ),
+  ).resolves.toBeUndefined();
+  expect(catalogFor).not.toHaveBeenCalled();
+  // A provider that lists no models has no catalog to consult.
+  const unlisted = { manifest: provider.manifest, create: provider.create };
+  const connected = fixture();
+  await expect(
+    notesModels(
+      connected.configurations,
+      { ...connected.settings, catalog: [unlisted] },
+      catalogs,
+    ).contextWindow(provider.manifest.id, "synthetic/common", signal),
+  ).resolves.toBeUndefined();
+  expect(catalogFor).toHaveReturnedWith(undefined);
 });

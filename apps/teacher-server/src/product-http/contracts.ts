@@ -70,6 +70,7 @@ export interface ProductRunService {
     identity: AuthenticatedIdentity,
     request: OpenRunRequest,
     socraticSupport?: boolean,
+    contextBudgetSupport?: boolean,
   ): OpenRunResponse;
   /** Slow work a new run may need before `open`, such as summarizing long learning notes. */
   prepare?(identity: AuthenticatedIdentity, request: OpenRunRequest): Promise<void>;

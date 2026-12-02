@@ -5,7 +5,20 @@ import { ModelAliasSchema, UtcTimestampSchema } from "./runs.js";
 import { ToolNameSchema } from "./technical.js";
 import { CurrentProtocolVersionSchema } from "./version.js";
 
-const MessageContentSchema = z.string().min(1).max(65_536);
+/**
+ * Message text has no fixed size: the model context bounds a request, checked by the server's
+ * admission against the model window, and the request body bound below caps transport.
+ * Clients send a message over `LEGACY_MESSAGE_CHARACTERS` only to servers announcing
+ * `LARGE_MESSAGES_CAPABILITY`; older servers reject it.
+ */
+const MessageContentSchema = z.string().min(1);
+
+/** The per-message size older servers accept. */
+export const LEGACY_MESSAGE_CHARACTERS = 65_536;
+/** Servers announcing it accept model messages of any size within the request body bound. */
+export const LARGE_MESSAGES_CAPABILITY = "marea.models.large-messages";
+/** The largest model gateway request body a server accepts. */
+export const MAX_MODEL_GATEWAY_REQUEST_BYTES = 2 * 1_024 * 1_024;
 
 const TextModelMessageSchema = z
   .object({
@@ -27,7 +40,7 @@ const ModelMessageToolCallSchema = z
 const AssistantModelMessageSchema = z
   .object({
     role: z.literal("assistant"),
-    content: z.string().max(65_536),
+    content: z.string(),
     toolCalls: z
       .array(ModelMessageToolCallSchema)
       .max(64)

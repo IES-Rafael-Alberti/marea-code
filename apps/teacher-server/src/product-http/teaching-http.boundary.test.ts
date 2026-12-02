@@ -10,6 +10,7 @@ import {
   TeachingConfigurationResponseSchema,
   type TeachingSettings,
   type SaveTeachingConfigurationRequest,
+  type TeachingConfiguration,
 } from "@marea/protocol";
 import { describe, expect, it, vi } from "vitest";
 
@@ -364,13 +365,9 @@ describe("teaching HTTP boundary", () => {
   });
 });
 
-it("negotiates the writing-gate extension and preserves strict baseline teaching responses", async () => {
+/** An application whose teaching service reads and saves exactly `configuration`. */
+function negotiationApp(configuration: TeachingConfiguration) {
   const query = readQuery();
-  const configuration = {
-    version: "revision:gate",
-    settings: { ...settings(), socraticMode: "strict" as const },
-  };
-  const service = recordedService();
   const save = vi.fn(() =>
     Promise.resolve(
       SaveTeachingConfigurationResponseSchema.parse({
@@ -383,7 +380,7 @@ it("negotiates the writing-gate extension and preserves strict baseline teaching
   const app = createApplication({
     ...createServices(new RecordingProvider()),
     teachingConfiguration: {
-      ...service,
+      ...recordedService(),
       save,
       read: () =>
         Promise.resolve({
@@ -393,6 +390,14 @@ it("negotiates the writing-gate extension and preserves strict baseline teaching
           operatorReady: true,
         }),
     },
+  });
+  return { app, query, save };
+}
+
+it("negotiates the writing-gate extension and preserves strict baseline teaching responses", async () => {
+  const { app, query, save } = negotiationApp({
+    version: "revision:gate",
+    settings: { ...settings(), socraticMode: "strict" as const },
   });
   for (const extended of [false, true]) {
     const headers = {
@@ -416,5 +421,41 @@ it("negotiates the writing-gate extension and preserves strict baseline teaching
   }
   const denied = await app.fetch(teachingRequest("save", saveRequest({ socraticMode: "strict" })));
   expect(denied.status).toBe(400);
+  expect(save).toHaveBeenCalledTimes(2);
+});
+
+it("negotiates the context budget fields and preserves strict baseline teaching responses", async () => {
+  const materials = { tokens: 70_000, contextWindowTokens: 256_000 };
+  const { app, query, save } = negotiationApp({
+    version: "revision:context",
+    settings: { ...settings(), compactionPercent: 45 },
+    materials,
+  });
+  for (const extended of [false, true]) {
+    const headers = {
+      ...origin,
+      ...teacherCookie,
+      ...(extended ? { "x-marea-context-budget": "1" } : {}),
+    };
+    const read = await app.fetch(teachingRequest("read", query, headers));
+    const body = TeachingConfigurationResponseSchema.parse(await read.json());
+    expect(body.configuration?.settings.compactionPercent).toBe(extended ? 45 : undefined);
+    expect(body.configuration?.materials).toEqual(extended ? materials : undefined);
+    const saved = await app.fetch(
+      teachingRequest("save", saveRequest(extended ? { compactionPercent: 45 } : {}), headers),
+    );
+    expect(saved.status).toBe(200);
+    expect(JSON.stringify(await saved.json()).includes('"materials"')).toBe(extended);
+  }
+  const denied = await app.fetch(teachingRequest("save", saveRequest({ compactionPercent: 45 })));
+  expect(denied.status).toBe(400);
+  const socraticOnly = await app.fetch(
+    teachingRequest("save", saveRequest({ compactionPercent: 45 }), {
+      ...origin,
+      ...teacherCookie,
+      "x-marea-socratic-gate": "1",
+    }),
+  );
+  expect(socraticOnly.status).toBe(400);
   expect(save).toHaveBeenCalledTimes(2);
 });

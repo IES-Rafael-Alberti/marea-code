@@ -176,6 +176,10 @@ const spanishCatalog = {
     "El modelo de IA elegido para la clase no está disponible; avisa al profesorado.",
   "student.tui.failure.empty-response":
     "El modelo no ha devuelto ninguna respuesta. Escribe /retry para intentarlo de nuevo.",
+  "student.tui.failure.context-exceeded":
+    "La conversación no cabe en el contexto del modelo, ni siquiera resumiéndola. Prueba con un mensaje más corto; si vuelve a pasar, avisa a tu profesor.",
+  "student.tui.failure.materials-exceed-context":
+    "El tutor no puede responder: los materiales de la clase no caben en el contexto del modelo elegido. Avisa a tu profesor para que los reduzca o elija un modelo con más contexto.",
   "student.tui.failure.log-location": "Registro de fallos en este equipo: {{path}}",
   "student.tui.failure.session-ended-by-teacher":
     "Tu docente ha finalizado esta sesión. Ejecuta marea de nuevo para empezar una nueva.",

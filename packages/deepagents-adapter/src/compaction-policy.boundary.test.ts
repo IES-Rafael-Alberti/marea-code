@@ -1,15 +1,20 @@
-import { AIMessage, type BaseMessage, HumanMessage, ToolMessage } from "@langchain/core/messages";
+import {
+  AIMessage,
+  type BaseMessage,
+  HumanMessage,
+  SystemMessage,
+  ToolMessage,
+} from "@langchain/core/messages";
 import { Command } from "@langchain/langgraph";
 import { describe, expect, it, vi } from "vitest";
 import * as z from "zod";
 
+import { COMPACTION_KEEP_MESSAGES } from "./compaction-budget.boundary.js";
 import {
-  COMPACTION_KEEP_MESSAGES,
-  COMPACTION_TRIGGER_MESSAGES,
   SUMMARY_CHARACTERS,
   SUMMARY_TRANSCRIPT_CHARACTERS,
-  createCompactionMiddleware,
-} from "./compaction.boundary.js";
+} from "./compaction-summary.boundary.js";
+import { COMPACTION_TRIGGER_MESSAGES, createCompactionMiddleware } from "./compaction.boundary.js";
 
 interface Compaction {
   readonly cutoffIndex: number;
@@ -67,6 +72,7 @@ async function compact(
   if (wrap === undefined) throw new Error("Compaction must wrap model calls.");
   const request = {
     messages,
+    systemMessage: new SystemMessage("Teach."),
     model: { invoke },
     state: { messages, mareaCompaction: previous },
   };
@@ -169,6 +175,15 @@ describe("compaction policy", () => {
     const { sent } = await compact(messages, "unused", { cutoffIndex: 8, summary: "all" });
     expect(sent).toHaveLength(1);
     expect(sent[0]?.text).toMatch(/all$/u);
+  });
+
+  it("compacts by size and keeps the student's question with the turn in progress", async () => {
+    // 10 results of 60,000 characters exceed 60% of the default 256,000-token window.
+    const messages = [...history(2), ...history(1, 10, "y".repeat(60_000))];
+    const { result, sent } = await compact(messages);
+    expect(update(result).cutoffIndex).toBe(8);
+    expect(sent).toHaveLength(1 + 13);
+    expect(sent[1]?.text).toBe("question 0");
   });
 
   it("keeps a whole large tool batch with its assistant call", async () => {

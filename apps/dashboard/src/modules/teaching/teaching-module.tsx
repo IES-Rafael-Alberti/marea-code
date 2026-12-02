@@ -4,6 +4,7 @@ import type { TeachingConfigurationResponse } from "@marea/protocol";
 
 import type { TeachingActions, TeachingState } from "./teaching-contracts.js";
 import { TeachingEditor } from "./teaching-editor.js";
+import { MaterialsNotice } from "./teaching-context.js";
 import type { TeachingMessages } from "./teaching-messages.js";
 import { teachingMessages } from "./teaching-messages.js";
 
@@ -40,6 +41,7 @@ export function TeachingModule({
         <p role="status">{m.chooseClass}</p>
       ) : (
         <TeachingClassConfiguration
+          locale={locale}
           showSkills={showSkills}
           state={state}
           controller={controller}
@@ -104,8 +106,10 @@ function TeachingClassConfiguration({
   showSkills,
   state,
   controller,
+  locale,
   messages: m,
 }: {
+  readonly locale: string;
   readonly showSkills: boolean;
   readonly state: TeachingState;
   readonly controller: TeachingActions;
@@ -186,6 +190,7 @@ function TeachingClassConfiguration({
           {blocked ? m.saveBlocked : m.save}
         </button>
       </div>
+      <MaterialsNotice materials={state.configuration?.materials} locale={locale} messages={m} />
       {state.draft === null ? (
         <p role="status">{m.noDraft}</p>
       ) : (

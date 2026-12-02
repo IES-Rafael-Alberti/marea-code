@@ -10,11 +10,9 @@ import {
   unusedTool,
 } from "./adapter.fixture.js";
 import { createInMemoryCheckpointForTest } from "./checkpoint.boundary.js";
-import {
-  COMPACTION_KEEP_MESSAGES,
-  COMPACTION_TRIGGER_MESSAGES,
-  SUMMARY_TRANSCRIPT_CHARACTERS,
-} from "./compaction.boundary.js";
+import { COMPACTION_KEEP_MESSAGES } from "./compaction-budget.boundary.js";
+import { COMPACTION_TRIGGER_MESSAGES } from "./compaction.boundary.js";
+import { SUMMARY_TRANSCRIPT_CHARACTERS } from "./compaction-summary.boundary.js";
 import type { AgentEvent, ApprovalTool } from "./contracts.js";
 import {
   gatewayChunk,

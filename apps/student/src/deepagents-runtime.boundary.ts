@@ -305,6 +305,7 @@ class DeepAgentsStudentRuntime implements AgentRuntime {
         readOnlyTools: this.options.readOnlyTools?.(runId, snapshot) ?? [],
         readOnly: startup,
         questions: !startup,
+        compactionPercent: snapshot.compactionPercent,
         ...socraticOptions(snapshot, startup, mediator, operations),
       }),
       snapshotId: snapshot.id,

@@ -18,3 +18,19 @@ it("wires catalog admission into the production plugin and never sends an oversi
   expect(fetch).toHaveBeenCalledTimes(2);
   expect(fetch.mock.calls.map(([, init]) => init?.method)).toEqual(["GET", "GET"]);
 });
+
+it("admits with the host's shared catalog instead of loading its own", async () => {
+  const fetch = vi.fn<typeof globalThis.fetch>();
+  vi.stubGlobal("fetch", fetch);
+  const models = vi.fn(() =>
+    Promise.resolve([
+      { id: REQUEST.upstreamModel, name: "Model", pricing: null, contextWindowTokens: 100 },
+    ]),
+  );
+  const provider = plugin.create({ apiKey: "synthetic-secret-key", models });
+  await expect(collect(provider.stream(REQUEST, new TestCancellation()))).rejects.toMatchObject({
+    code: "context-exceeded",
+  });
+  expect(models).toHaveBeenCalledOnce();
+  expect(fetch).not.toHaveBeenCalled();
+});

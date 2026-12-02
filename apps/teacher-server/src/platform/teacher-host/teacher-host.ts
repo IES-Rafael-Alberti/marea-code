@@ -47,7 +47,8 @@ import {
   cryptoSecretIssuer,
   systemClock,
 } from "../../identity/system-security.boundary.js";
-import { managedProviderResolver } from "../../model-gateway/managed-provider-resolver.js";
+import { ModelCatalogs } from "../../model-gateway/model-catalogs.js";
+import { hostProviders } from "./host-providers.js";
 import { serverSettingsStore } from "./server-settings-store.boundary.js";
 import { protocolError } from "../../product-http/response.js";
 import { createTeacherProductHttp } from "../../product-http/teacher-product-http.boundary.js";
@@ -293,6 +294,8 @@ async function composeHostServices(
   const { host, operator } = ports.loaded();
   const database = required(ports.state.handle).database as SqliteApplicationDatabase;
   const settings = serverSettingsStore(options.installationRoot);
+  // One catalog per connection for admission, learning notes and the materials warning.
+  const models = new ModelCatalogs();
   const activeIdentityConnections =
     settings.read()?.identityConnections ??
     identityConnectionValues(identityProviderCatalog, host.identityProviders);
@@ -301,6 +304,7 @@ async function composeHostServices(
     serverSettings: {
       store: settings,
       catalog: inferenceProviderCatalog,
+      models,
       connectionOrigins: studentConnectionOrigins(host),
       identities: {
         catalog: identityProviderCatalog,
@@ -328,16 +332,7 @@ async function composeHostServices(
       teachers: new Map(operator.teachers.map((owner) => [owner.id, owner.root])),
       operatorPersonalOwnerForClass: personalOwnerForClass(operator),
     },
-    providers: managedProviderResolver(
-      inferenceProviderCatalog,
-      () => settings.read(),
-      Object.fromEntries(
-        host.providers.map(({ pluginId, credentialPath, ...configuration }) => [
-          pluginId,
-          { ...configuration, apiKey: readFileSync(credentialPath, "utf8") },
-        ]),
-      ),
-    ),
+    providers: hostProviders(host.providers, () => settings.read(), models),
     retry: createRetryScheduler(host.retry),
     identities: createAccountCreationGuard(
       createSqliteCreationGate(ports.indexDatabase(), ports.loaded().storage),
