@@ -38,10 +38,10 @@ function putCheckpoint(
   return saver.put(config, emptyCheckpoint(checkpointId), { step: 1, source: "loop", parents: {} });
 }
 
-it("forgets other sessions and the turns before the head, never a pending approval", async () => {
+it("forgets the turns before the head but no other session and no pending approval", async () => {
   const saver = new MemoryTurnSaver();
-  await putCheckpoint(saver, "closed-run", "old", "001");
-  await saver.recordTurn("closed-run", "old", completed);
+  await putCheckpoint(saver, "other-run", "old", "001");
+  await saver.recordTurn("other-run", "old", completed);
   await putCheckpoint(saver, "class", "first", "002");
   await putCheckpoint(saver, "class", "approval", "003");
   await saver.recordTurn("class", "approval", waiting);
@@ -52,9 +52,9 @@ it("forgets other sessions and the turns before the head, never a pending approv
 
   await saver.compactSession("class", head);
 
-  expect(Object.keys(saver.storage)).toEqual(["class"]);
+  expect(Object.keys(saver.storage).sort()).toEqual(["class", "other-run"]);
   expect(Object.keys(saver.storage.class?.[""] ?? {}).sort()).toEqual(["003", "005"]);
-  expect(saver.findTurn("closed-run", "old")).toBeNull();
+  expect(saver.findTurn("other-run", "old")).toEqual(completed);
   expect(saver.findTurn("class", "second")).toEqual(completed);
   await expect(saver.findTurnCheckpoint("class", "approval")).resolves.toMatchObject({
     configurable: { checkpoint_id: "003" },
@@ -66,10 +66,33 @@ it("forgets other sessions and the turns before the head, never a pending approv
 it("writes a compacted session and reopens it", async () => {
   const statePath = join(temporaryRoot(), "checkpoints.bin");
   const saver = new DurableFileSaver(statePath);
-  await putCheckpoint(saver, "closed-run", "old", "001");
+  await putCheckpoint(saver, "class", "before", "001");
+  await saver.recordTurn("class", "before", completed);
   const head = await putCheckpoint(saver, "class", "turn", "002");
   await saver.compactSession("class", head);
-  expect(Object.keys(new DurableFileSaver(statePath).storage)).toEqual(["class"]);
+  expect(Object.keys(new DurableFileSaver(statePath).storage.class?.[""] ?? {})).toEqual(["002"]);
+});
+
+it("forgets a closed session only when none of its turns awaits an approval", async () => {
+  const statePath = join(temporaryRoot(), "checkpoints.bin");
+  const saver = new DurableFileSaver(statePath);
+  await putCheckpoint(saver, "closed", "answered", "001");
+  await saver.recordTurn("closed", "answered", completed);
+  await putCheckpoint(saver, "waiting", "answered", "002");
+  await saver.recordTurn("waiting", "answered", completed);
+  await putCheckpoint(saver, "waiting", "approval", "003");
+  await saver.recordTurn("waiting", "approval", waiting);
+  await putCheckpoint(saver, "kept", "answered", "004");
+  await saver.recordTurn("kept", "answered", completed);
+
+  await saver.forgetClosedSession("closed");
+  await saver.forgetClosedSession("waiting");
+
+  const reopened = new DurableFileSaver(statePath);
+  expect(Object.keys(reopened.storage).sort()).toEqual(["kept", "waiting"]);
+  expect(reopened.findTurn("closed", "answered")).toBeNull();
+  expect(reopened.findTurn("waiting", "approval")).toEqual(waiting);
+  expect(reopened.findTurn("kept", "answered")).toEqual(completed);
 });
 
 it("prunes and rewrites a store saved before pruning instead of setting it aside", () => {

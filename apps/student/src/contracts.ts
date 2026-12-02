@@ -360,6 +360,8 @@ export interface AgentRuntime {
   ): AsyncIterable<AgentEvent>;
   resumeApproval(turn: AgentApprovalTurn, signal: AbortSignal): AsyncIterable<AgentEvent>;
   streamMessage(turn: AgentMessageTurn, signal: AbortSignal): AsyncIterable<AgentEvent>;
+  /** Forgets the tutor's memory of a run that is closed; it will never be resumed. */
+  forgetRun?(runId: RunId): Promise<void>;
 }
 
 export interface StoredEffect {

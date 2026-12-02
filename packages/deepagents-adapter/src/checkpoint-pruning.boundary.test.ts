@@ -3,7 +3,7 @@ import { expect, it } from "vitest";
 import {
   pruneOrphanWrites,
   pruneSupersededCheckpoints,
-  retainSession,
+  pruneBeforeHead,
 } from "./checkpoint-pruning.boundary.js";
 
 type CheckpointStore = Parameters<typeof pruneOrphanWrites>[0];
@@ -74,7 +74,7 @@ it("drops writes whose checkpoint no longer exists", () => {
   expect(Object.keys(value.writes)).toEqual([key("class", "001")]);
 });
 
-it("keeps one session and, in it, the head and what follows it", () => {
+it("keeps the head of a session and what follows it, and leaves other sessions alone", () => {
   const value = store({
     old: { "": { "001": entry(turn("x")) } },
     class: {
@@ -91,9 +91,9 @@ it("keeps one session and, in it, the head and what follows it", () => {
     later: { "": { "020": entry(turn("y")) } },
   });
   value.writes[key("class", "009")] = {};
-  const forgotten = retainSession(value, "class", "014", (id) => !["a", "b", "c"].includes(id));
-  expect(forgotten).toEqual(["old", "later"]);
-  expect(Object.keys(value.storage)).toEqual(["class"]);
+  pruneBeforeHead(value, "class", "014", (id) => !["a", "b", "c"].includes(id));
+  expect(Object.keys(value.storage).sort()).toEqual(["class", "later", "old"]);
+  expect(ids(value, "old")).toEqual(["001"]);
   expect(ids(value, "class")).toEqual(["012", "014", "015"]);
   expect(ids(value, "class", "tools:1")).toEqual(["001"]);
   expect(Object.keys(value.writes).sort()).toEqual(
@@ -102,6 +102,8 @@ it("keeps one session and, in it, the head and what follows it", () => {
       key("class", "014"),
       key("class", "015"),
       key("class", "001", "tools:1"),
+      key("old", "001"),
+      key("later", "020"),
     ].sort(),
   );
 });
@@ -111,8 +113,8 @@ it("keeps every checkpoint of the session before it has a head", () => {
     class: { "": { "001": entry(turn("a")), "002": entry(turn("b")) } },
     old: { "": { "001": entry(turn("a")) } },
   });
-  expect(retainSession(value, "class", null, () => false)).toEqual(["old"]);
+  pruneBeforeHead(value, "class", null, () => false);
   expect(ids(value, "class")).toEqual(["001", "002"]);
-  expect(retainSession(value, "new", "001", () => false)).toEqual(["class"]);
-  expect(value.storage).toEqual({});
+  pruneBeforeHead(value, "new", "001", () => false);
+  expect(Object.keys(value.storage).sort()).toEqual(["class", "old"]);
 });

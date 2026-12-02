@@ -25,7 +25,7 @@ import * as z from "zod";
 import {
   pruneOrphanWrites,
   pruneSupersededCheckpoints,
-  retainSession,
+  pruneBeforeHead,
 } from "./checkpoint-pruning.boundary.js";
 import { invalidCheckpointState, readPersistedState } from "./checkpoint-state.boundary.js";
 import type { AgentEvent } from "./contracts.js";
@@ -54,10 +54,12 @@ export interface RuntimeCheckpointSaver extends BaseCheckpointSaver {
   recordTurn(sessionId: string, messageId: string, record: CheckpointTurnRecord): Promise<void>;
   cancelTurn(sessionId: string, messageId: string, events: readonly AgentEvent[]): Promise<void>;
   /**
-   * Keeps only what the session needs once a new message starts from `head`: every other
-   * session and the turns before the head are forgotten, except a turn awaiting an approval.
+   * Keeps only what the session needs once a new message starts from `head`: the turns before
+   * the head are forgotten, except a turn awaiting an approval. Other sessions are kept.
    */
   compactSession(sessionId: string, head: RunnableConfig | null): Promise<void>;
+  /** Forgets a session its owner knows is closed, unless one of its turns awaits an approval. */
+  forgetClosedSession(sessionId: string): Promise<void>;
 }
 
 export interface CheckpointFileOperations {
@@ -97,19 +99,25 @@ export class MemoryTurnSaver extends MemorySaver implements RuntimeCheckpointSav
 
   compactSession(sessionId: string, head: RunnableConfig | null): Promise<void> {
     const headId = head === null ? null : checkpointConfigSchema.parse(head.configurable);
-    const forgotten = retainSession(
+    pruneBeforeHead(
       this,
       sessionId,
       headId?.checkpoint_id ?? null,
       (messageId) => this.turns.get(turnKey(sessionId, messageId))?.state === "pending-approval",
     );
-    for (const threadId of forgotten) this.forgetTurns(threadId);
     return Promise.resolve();
   }
 
-  protected forgetTurns(threadId: string): void {
+  async forgetClosedSession(sessionId: string): Promise<void> {
+    const turns = [...this.turns].filter(([key]) => key.startsWith(threadPrefix(sessionId)));
+    if (turns.some(([, record]) => record.state === "pending-approval")) return;
+    await this.deleteThread(sessionId);
+  }
+
+  override async deleteThread(threadId: string): Promise<void> {
+    await super.deleteThread(threadId);
     for (const key of this.turns.keys()) {
-      if (key.startsWith(`${JSON.stringify(threadId)}\u0000`)) this.turns.delete(key);
+      if (key.startsWith(threadPrefix(threadId))) this.turns.delete(key);
     }
   }
 
@@ -240,7 +248,6 @@ export class DurableFileSaver extends MemoryTurnSaver {
 
   override async deleteThread(threadId: string): Promise<void> {
     await super.deleteThread(threadId);
-    this.forgetTurns(threadId);
     await this.persist();
   }
 
@@ -377,6 +384,10 @@ function metadataWithMessageId(
     : metadata;
 }
 
+function threadPrefix(sessionId: string): string {
+  return `${JSON.stringify(sessionId)}\u0000`;
+}
+
 function turnKey(sessionId: string, messageId: string): string {
-  return `${JSON.stringify(sessionId)}\u0000${JSON.stringify(messageId)}`;
+  return `${threadPrefix(sessionId)}${JSON.stringify(messageId)}`;
 }

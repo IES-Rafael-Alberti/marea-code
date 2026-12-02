@@ -98,21 +98,18 @@ function beforeHead(
 }
 
 /**
- * Keeps one session: every other thread belongs to a run this store will not resume. In the
- * session, the turns before its head are dropped, since the head holds the whole conversation,
- * except a turn still waiting for an approval. Returns the removed thread ids.
+ * Drops the turns of one session before its head, since the head holds the whole conversation,
+ * except a turn still waiting for an approval. Other sessions are never touched here: only the
+ * session lifecycle knows when one is closed.
  */
-export function retainSession(
+export function pruneBeforeHead(
   store: CheckpointStore,
   sessionId: string,
   headId: string | null,
   awaitsApproval: (messageId: string) => boolean,
-): readonly string[] {
-  const others = Object.keys(store.storage).filter((threadId) => threadId !== sessionId);
-  for (const threadId of others) Reflect.deleteProperty(store.storage, threadId);
+): void {
   const checkpoints = store.storage[sessionId]?.[ROOT_NAMESPACE] ?? {};
   if (headId !== null)
     remove(store, sessionId, checkpoints, beforeHead(checkpoints, headId, awaitsApproval));
   pruneOrphanWrites(store);
-  return others;
 }

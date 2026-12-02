@@ -645,7 +645,7 @@ export class StudentSessionController {
       // The server no longer accepts this run (a teacher ended it, or it expired), so nothing
       // more can be delivered and leaving it is already complete. Its undeliverable events
       // are discarded with the run, as after any other refused close.
-      await this.options.localSession.finishClose(closed);
+      await this.finishClose(closed);
       return;
     }
     const request = {
@@ -674,7 +674,20 @@ export class StudentSessionController {
       }
       response = closed;
     }
+    await this.finishClose(response);
+  }
+
+  /**
+   * The run is closed: its local state goes, and so does the tutor's memory of it, which is never
+   * resumed. Forgetting it only frees space, so a failure to do so does not undo the close.
+   */
+  private async finishClose(response: CloseRunResponse): Promise<void> {
     await this.options.localSession.finishClose(response);
+    try {
+      await this.options.agent.forgetRun?.(response.runId);
+    } catch {
+      // The conversation stays on disk until a later close; nothing else depends on it.
+    }
   }
 
   private openRequest(run: StoredRun) {

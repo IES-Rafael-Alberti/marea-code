@@ -71,6 +71,35 @@ describe("DeepAgents student runtime bridge", () => {
     );
   });
 
+  it("forgets a closed run's memory and its cached runtime", async () => {
+    const root = mkdtempSync(join(tmpdir(), "marea-forget-"));
+    try {
+      const projectDirectory = join(root, "project");
+      mkdirSync(projectDirectory);
+      const local = createLocalCheckpoint({
+        projectDirectory,
+        storageDirectory: join(root, "state"),
+      });
+      const deep = harness();
+      const runtime = createDeepAgentsStudentRuntime({
+        checkpoint: local,
+        createRuntime: (value) => {
+          deep.options.push(value);
+          return deep.deep;
+        },
+        model,
+      });
+      await collect(runtime.streamMessage(message(), new AbortController().signal));
+      await runtime.forgetRun?.(runId);
+      await collect(runtime.streamMessage(message(), new AbortController().signal));
+      expect(deep.options).toHaveLength(2);
+      closeAgentCheckpoint(local);
+      await expect(runtime.forgetRun?.(runId)).rejects.toThrow("checkpoint handle");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it("rejects a changed snapshot when resuming an existing runtime", async () => {
     const instance = harness();
     await collect(instance.runtime.streamMessage(message(), new AbortController().signal));
