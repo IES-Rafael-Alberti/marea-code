@@ -52,9 +52,9 @@ import { handOverWindowsLaunchers } from ${here("./windows-launchers.boundary.ts
 ${record}if (argv.at(-1) === "update") {
   const programs = join(root, "programs");
   const release = join(programs, "student-0.1.0-preview.2");
-  fs.mkdirSync(release);
+  mkdirSync(release);
   copyFileSync(process.env.MAREA_NEXT, join(release, "marea-install.exe"));
-  fs.writeFileSync(join(programs, "active.json"), JSON.stringify({ current: "student-0.1.0-preview.2", previous: "student-0.1.0-preview.1" }));
+  writeFileSync(join(programs, "active.json"), JSON.stringify({ current: "student-0.1.0-preview.2", previous: "student-0.1.0-preview.1" }));
   writeActivePointer(programs, "student-0.1.0-preview.2");
   handOverWindowsLaunchers(root, release, "student");
 }
