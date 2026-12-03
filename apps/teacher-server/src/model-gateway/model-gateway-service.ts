@@ -16,6 +16,7 @@ import type {
   ModelGatewayRetryScheduler,
   PrivateModelRoute,
 } from "./contracts.js";
+import { withOpeningTurn } from "./opening-turn.js";
 import { providerStream, type ProviderFailure } from "./provider-stream.boundary.js";
 
 export interface ModelGatewayServiceOptions {
@@ -54,7 +55,7 @@ function providerRequest(
   route: PrivateModelRoute,
 ): InferenceProviderRequest {
   return Object.freeze({
-    messages: request.messages.map(inferenceMessage),
+    messages: withOpeningTurn(request.messages.map(inferenceMessage)),
     requestId: request.requestId,
     tools: request.tools.map((tool) => ({
       description: tool.description,

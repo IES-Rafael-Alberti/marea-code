@@ -39,7 +39,7 @@ export class StartupInferenceProvider extends DeterministicInferenceProvider {
     cancellation: InferenceCancellation,
   ): AsyncIterable<InferenceProviderEvent> {
     const last = request.messages.at(-1);
-    if (last?.role === "user") {
+    if (last?.role === "user" && last.content !== "/start") {
       yield* super.stream(request, cancellation);
       return;
     }

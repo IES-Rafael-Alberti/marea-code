@@ -236,7 +236,9 @@ describe("compiled pilot", () => {
 
     // P3-01/P3-02: the guided run starts itself with read-only tools and the guided instructions.
     const startup = lastRequest();
-    expect(startup.messages.some((message) => message.role === "user")).toBe(false);
+    expect(startup.messages.filter((message) => message.role === "user")).toEqual([
+      { content: "/start", role: "user" },
+    ]);
     expect(systemText(startup)).toContain("PILOT-GUIDED-INSTRUCTIONS");
     expect(JSON.stringify(provider.requests)).not.toContain("PILOT-FREE-INSTRUCTIONS");
     const toolNames = (startup.tools ?? []).map((tool) => tool.function.name);

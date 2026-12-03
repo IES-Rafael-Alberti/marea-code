@@ -346,9 +346,13 @@ jobs:
       - name: Prepare complete publication
         run: bun scripts/release/preview-publish.mjs prepare reports/native-candidates reports/publication "$GITHUB_REPOSITORY" "$PREVIEW_VERSION"
       - name: Publish only after every asset has uploaded
+        env:
+          # The maintainer writes the notes in the release itself after publication.
+          RELEASE_NOTES: >-
+            See the [installation and update guide](https://github.com/${{ github.repository }}/blob/v${{ inputs.version }}/DISTRIBUTION.md).
         run: |
           test "$GITHUB_REF" = "refs/tags/v$PREVIEW_VERSION"
-          gh release create "v$PREVIEW_VERSION" --verify-tag --draft --prerelease --title "Marea $PREVIEW_VERSION" --notes-file DISTRIBUTION.md
+          gh release create "v$PREVIEW_VERSION" --verify-tag --draft --prerelease --title "Marea $PREVIEW_VERSION" --notes "$RELEASE_NOTES"
           find reports/publication -type f -print0 | xargs -0 -n 20 gh release upload "v$PREVIEW_VERSION"
           gh release edit "v$PREVIEW_VERSION" --draft=false --prerelease --latest=false
 

@@ -1,263 +1,10 @@
 # Preview installation and updates
 
-The commands below target `0.1.0-preview.49`.
+This guide covers installing, updating, recovering, uninstalling and publishing Marea. What changed
+in each version is in its [GitHub release](https://github.com/IES-Rafael-Alberti/marea-code/releases).
 
-This preview fixes the most frequent classroom failures seen with preview 48 and adds tools for
-teachers. The protocol remains 0.1. The first server start backs up the database and migrates it
-to **schema 16**. **Update the server first**, then **students update the client**
-(`marea update`).
-
-Students no longer lose their turn or their session:
-
-- When the model fails in the middle of an answer and the automatic retry writes a different
-  answer, the student sees the new complete answer with a short notice instead of a failed turn
-  ("invalid-replay-prefix"). Odd chunks in the middle of an OpenRouter stream are retried, the
-  error no longer blames the teacher server, and a failed question stays in the tutor's context.
-- A student who keeps working is no longer signed out after about half an hour (for example on a
-  computer whose clock is a few minutes behind): presence keeps the sign-in alive within the
-  8-hour limit, background checks never open the sign-in prompt while the student types, and
-  connection failures reach the teacher as diagnostics.
-- On Windows, the student client no longer changes folder permissions, so `set-acl-failed` can no
-  longer keep a student out. It relies on the user profile's protection and only records a
-  warning when the folder is readable by others.
-- After `marea --server URL` signs in, a plain `marea` reuses that server next time.
-- When the client and the server versions differ, the student sees both versions and confirms
-  once per pair; the teacher sees the difference in **Sessions**.
-
-For teachers:
-
-- **Learning notes** keep a dated history per student and criterion instead of being replaced on
-  each approval; a manual level adjustment no longer erases them. Teachers can view, edit and
-  ask for a proposed summary in **Progress**. Long notes are summarized automatically for a
-  session when they would not fit the tutor's context, and the session always starts (see
-  [SETUP-UX.md](SETUP-UX.md#learning-notes)). Schema 16 keeps notes when their session is
-  deleted and dates existing notes.
-- **Sessions** show each session's review status and filter by state, review and evidence; the
-  search filters instantly and then completes from the server, without closing the open session.
-- Evaluations under an unlimited budget request the model's maximum output (32 768 tokens when
-  the model declares none), so long evaluations are no longer cut, and the server logs why a
-  draft was rejected.
-
-Preview 48, the previous published release, fixed situations that could leave a session or a
-server permanently blocked:
-
-Sessions that no longer block:
-
-- One event the server refuses (for example the diagnostic of a failed tutor startup) no longer
-  stops every later event: the client sets it aside in its private failure log and keeps
-  delivering, and the server logs the refusal on stderr. The server now accepts that diagnostic.
-- An empty model reply is retried automatically; if it stays empty the student is told to use
-  `/retry`. Empty messages already stored in a session are dropped, so those sessions heal.
-- Rejecting an action without typing a reason no longer breaks the next message.
-- Writing a new message after a failed turn closes the failed one. A computer left with several
-  pending turns (which refused to start with "the pending student turn is ambiguous") recovers
-  on the next start.
-- Mistakes the model can correct (an `old_string` that is not in the file, a path that does not
-  exist, a write or question with invalid arguments, a file changed after review) go back to the
-  model as tool errors instead of failing the turn. Duplicate tool-call ids, `content_filter` and
-  `error` finish reasons, very long text chunks and messages near the size limit are handled.
-- Long sessions keep their local state bounded, and a failed lease recovery no longer leaves the
-  run unusable until restart. A `session.json` written by a newer Marea is refused with an
-  "update Marea" message instead of being set aside.
-
-Student computers:
-
-- Commands with quotes and accented output work in Windows `cmd.exe`.
-- A Git failure while recording project changes (a file open in another program, a slow
-  repository, a huge diff) no longer fails the turn; the teacher sees that the change could not
-  be recorded.
-- Git's "dubious ownership" no longer offers to create a new repository; Marea explains the
-  `safe.directory` command instead. Folder comparisons on Windows ignore case and short names, and
-  the local state of a project no longer depends on how its path was typed.
-
-Teacher server:
-
-- Backups and restores stream the database to disk, so databases of any size can be backed up
-  before an update or a migration. The backup first checks the free disk space and names the
-  required and available space if it is not enough.
-- An update that fails before changing data returns to the previous release by itself, explains
-  why, and can be retried.
-- An initialization lock left by a crashed server is removed when its process no longer exists,
-  and a server that does not start writes the reason to stderr.
-- Turn diagnostics stay out of the student's history and the evaluation input.
-
-Preview 47 helped students who start Marea in the wrong folder
-and added a guide for students.
-
-- Starting Marea in a subfolder of a Git repository shows both folders. At a terminal it offers
-  to leave (the default, with the `cd` command to run) or to create a new repository in the
-  current folder. Without a terminal it only explains and creates nothing. When the repository
-  above is the home folder, Marea says it was probably created by mistake.
-- [STUDENTS.md](STUDENTS.md) explains `marea logout`, the project root, several approvals in one
-  turn, the `/usage` line and what to do after an error.
-
-Preview 46, the previous published release, fixed the failures seen in the classroom test of
-preview 43: a turn no longer
-breaks when the model sends several actions or a malformed tool call, and the teacher can now
-see why a turn failed. The protocol remains 0.1. The new fields only travel when the server
-announces the new capabilities `marea.runs.turn-diagnostics` and `marea.models.context-window`.
-The database schema remains 15. **Update the server first**; its first start backs up the
-database and migrates it when needed. **Students must update the client** (`marea update`)
-to receive the client fixes.
-
-Server and dashboard:
-
-- The new server migrates the database itself when it starts, after a backup, instead of
-  relying on the previous version's updater. This also works on Windows installations reached
-  through short names or junctions. One `schema-migration` line on stderr records it.
-- Unexpected HTTP 500 responses write one JSON line to the `marea-teacher` stderr with the
-  route, `requestId` and the exception. **End session** now explains whether the server was
-  offline, refused the request, or failed, and shows the `requestId` to look up.
-- Each failed student turn reaches the dashboard with its category, exception, stack, client
-  version and what the model returned. The session view has a **copy** button for an issue
-  report, and session exports include it.
-
-Student computers:
-
-- A model message with several actions asks about each one in order («Acción 1 de 3»). It
-  lists what follows and offers **Autorizar todas** (key `A`). Rejecting one action no longer
-  cancels the others.
-- A malformed tool call from the model (non-text arguments, broken JSON, a missing name or
-  id) is repaired or answered as a tool error, so the turn continues. Recoverable failures
-  are retried automatically up to two times before an error is shown, and the provider's
-  usage is accounted for even when the response fails.
-- The tutor's read tools use the standard names `read_file`, `ls`, `glob` and `grep`, with
-  declared parameters. A call to a tool that does not exist lists the available tools instead
-  of failing the turn.
-- Long sessions are summarized before reaching the gateway's 256-message limit, and very large
-  tool results are shortened with a notice to the model.
-- `/usage` (or `/uso`) shows or hides a line with the session's input and output tokens and,
-  when the server reports the model's context window, how much of it the latest call used.
-  The counts survive a restart; the preference is saved.
-- `marea logout` forgets the stored sign-in of the current server and project, so the next
-  `marea` asks how to sign in. It keeps the session and does not contact the server.
-- Error messages are in the student's language. The technical detail is behind `/details`,
-  which also names a private local log of failed attempts.
-
-Previews 44 and 45 were not published; their immutable tags are retained for traceability. Native
-acceptance found two tests to update and a real failure: on Windows, a server whose database
-needed migrating refused to start, because the pre-migration backup compared the configured
-installation path with its physically resolved form. Preview 46 fixes it. Preview 43, the previous published release, made classroom sessions more resilient and let
-runs end on their own. It kept protocol 0.1 and moved the database schema to 15 (new
-`closed_by` column recording which teacher ended a run).
-
-Sessions and runs:
-
-- Student sign-ins slide with activity up to an 8-hour cap, and teacher dashboard
-  sessions slide as well. Presence and lease renewal count as activity.
-- The server closes runs with no connection for 60 minutes, or past the 8-hour cap,
-  so automatic evaluation can start. Teachers can use **End session** or
-  **End all sessions** in the dashboard; evaluation follows the class setting.
-  Students see why a session ended and start a new one by running `marea` again.
-- A closed or refused run can be restarted with a fresh run, and runs are recovered
-  when reopened. Local state of closed runs is cleaned up and bounded to 20 MiB.
-- The terminal is suspended while a re-authentication prompt is shown.
-
-Student computers:
-
-- Project folder names with `_`, `(` and `)`, spaces in paths and any other openable
-  folder name no longer break history, writing or opening a run.
-- Windows private-state checks report typed diagnostics, and damaged local state is
-  quarantined instead of blocking startup. The client shows diagnostic codes you can
-  report.
-- Agent commands may run for up to 10 minutes, keeping the head and tail of long
-  output.
-
-Server and dashboard:
-
-- HTTP responses slower than 10 seconds are no longer cut by the idle timeout.
-- Class reports are tolerant, bounded and diagnosable, and the dashboard explains
-  failed reports and refused requests. Larger session exports are supported.
-- Google group membership checks run in parallel; external sign-in completions
-  queue instead of being rejected at capacity.
-- Hono is updated to 4.13.16.
-
-Preview 40 and 41 were not published; their immutable tags are retained for
-traceability. Preview 42 (the previous published and recommended release) fixed
-installation and update downloads on slow connections: transfers stop after 30 seconds
-without data, with unchanged signature, hash and size checks.
-
-Selected didactic skills are now loaded in full before the tutor starts. Missing,
-unverifiable or oversized required materials block the turn with a clear error;
-resumed sessions retain their captured versions. Private evaluation materials
-remain separate from the tutor context. Preview 42 retained protocol 0.1 and database schema 14.
-
-Preview 39 updated Zod to 4.6.7 throughout the application and dependency tree,
-fixing [GHSA-mrhx-c7xc-m3w5](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5).
-Oversized constrained collections are rejected before validating their elements.
-An included compatibility patch preserves existing Unicode passwords and protocol
-text limits while keeping the upstream collection-size security fix.
-It also updates both server Hono dependencies to 4.13.11 for
-[GHSA-5r4p-p66f-jhc7](https://github.com/advisories/GHSA-5r4p-p66f-jhc7).
-The protocol remains 0.1 and the database schema remains 14. Existing installations
-retain their data, credentials and settings when updated.
-
-Preview 35 validated the existing direct OTLP exporter against Langfuse 4.68.0
-and added a repeatable check of the stored observations through the modern API.
-No Langfuse SDK or collector migration is needed in Marea. See
-[Observability](OBSERVABILITY.md) for verified fields, retry semantics and costs.
-It also updated the dashboard build tool to Vite 8.2.4 to address
-[GHSA-587h-7wmj-h5pm](https://github.com/advisories/GHSA-587h-7wmj-h5pm).
-
-Preview 34 fixed Windows installation and startup, including Windows PowerShell
-5.1 on ARM64. Architecture detection uses the native processor, the bootstrap waits
-for installation in the same console, and cleanup warnings preserve the installer's
-result. All Marea executables explicitly run with the invoking user's privileges,
-so installation and ordinary startup do not require administrator rights.
-The complete bootstrap, managed launcher and uninstall are tested under a standard
-Windows account on x64 and ARM64, with both PowerShell 5.1 and PowerShell 7.
-
-Preview 33 added optional curriculum links to didactic `SKILL.md` files. Modules
-can be identified by name, quoted code, or both; learning outcomes use numeric `ra`
-values. Library search and module filters use these references. The bundled Testing
-example corrects its former RA5 labels and links its own indicators to Programación
-0485, RA3.f, with the normative source recorded in the Markdown.
-If a class already uses the previous Testing revision, open Testing in Library,
-choose **Use in this class**, and save the selection to use the corrected version
-for new sessions. Existing sessions and individual selections retain their captured
-version until the teacher changes those selections.
-
-Generated skill drafts now appear directly in the editor with an undo action.
-Creation belongs in Library; assigning and removing class skills have distinct labels.
-The dashboard restores each teacher's saved language, including the choice made in
-web setup. Visiting the server root opens the dashboard, and startup prints its URLs.
-
-Managed server updates check installation ownership and offer abandoned-lock recovery
-before downloading. The activation step still rechecks ownership to protect against
-a server starting during the download. The updated server migrates the database to schema 15 when it
-first starts, after a backup in `installation/backups/`; the migration only adds the teacher who ended a
-session (`marea_runs.closed_by`); existing
-sessions keep their frozen skill content, and compatible students continue to connect.
-
-Download progress now distinguishes files received from verified files reused locally,
-and reports the transferred bytes. The counter covers the whole signed inventory;
-reused files are not presented as additional downloads.
-
-Downloads are compressed,
-and initial installations reuse the installer and signature verifier already
-fetched by the bootstrap script. Updates reuse installed files only after their
-bytes match the newly signed inventory; damaged or changed files are downloaded.
-The signature verifier ships without debugging symbols, and application code is
-minified. Every platform still includes its native runtime and works without a
-separate Bun or Node installation.
-
-Existing updaters remain compatible: releases also retain the original raw assets
-and manifest format. Updating from preview 26 or earlier uses the old downloader
-once; subsequent updates use compression and verified reuse. New installations
-benefit immediately. Download sizes differ by platform and by the files changed
-between releases.
-
-This preview retains the Safari 17.1 dashboard fixes, interrupted-install recovery,
-abandoned-lock recovery, stable password validation layout and restored Marea Code
-heading from preview 26.
-
-Fresh teacher installations open a browser setup wizard on their first launch.
-Existing schools retain their data and settings. Earlier features remain available:
-LAN HTTP, Google sign-in, provider model discovery, unlimited usage defaults,
-the tutor writing gate, the example testing skill, session ZIP exports and optional
-full-content observability through Langfuse or an OTLP collector.
-
-Published installers and tags remain immutable.
+The commands below use the installer of the recommended preview, `0.1.0-preview.49`. Update the
+teacher server before the student computers. Published installers and tags remain immutable.
 
 ## Teacher server
 
@@ -385,7 +132,7 @@ configure **Settings → Server → External traces**, test a synthetic connecti
 explicitly enable delivery with content. Langfuse supports self-hosted base URLs;
 OTLP accepts an HTTP collector. No student-side credentials are needed.
 
-The updated server backs up and migrates the database to schema 15 when it first starts. Export authorization,
+An updated server backs up and migrates the database when needed as it first starts. Export authorization,
 content limits, retries and local/external retention are documented in
 [Observability](OBSERVABILITY.md). Existing clients remain compatible; their traces
 contain only the diagnostic detail they actually recorded.
@@ -398,15 +145,17 @@ and change tracking. The application runtime is included in the package.
 Installation selects the recommended client without querying the school server.
 Replace the example origin with the address supplied by the teacher, including
 `http://` when the server was started with `--allow-http`. After installation,
-a different server can be selected for one invocation:
+a different server can be selected:
 
 ```sh
 marea --server http://192.168.1.20:18787
 ```
 
-`--server` takes precedence over `MAREA_SERVER_URL` and the saved installation
-address. Compatibility discovery uses the same selected server. It does not
-change the saved address or silently downgrade an HTTPS connection.
+`--server` takes precedence over the last server selected that way, which is remembered
+after a successful sign-in, and over the installation address (`MAREA_SERVER_URL`).
+Compatibility discovery uses the same selected server. An HTTPS connection is never
+silently downgraded.
+
 macOS Apple Silicon or Linux x64/ARM64:
 
 ```sh
@@ -619,26 +368,11 @@ If only download scratch directories remain, removing those directories and then
 the empty root allows the same installation command to run again. Do not delete
 `installation/` or `student-state/` as download residue.
 
-## Test this preview in a classroom
-
-1. Update the teacher server (`marea-teacher update`) and start it, then update a Windows student
-   PC (`marea update`) and check that `marea --version` shows `0.1.0-preview.49`.
-2. Keep a student working for more than 45 minutes: they are not asked to sign in again.
-3. A Windows student who saw `set-acl-failed` starts `marea`: it opens normally.
-4. Start once with `marea --server URL`, then with plain `marea`: it connects to the same server.
-5. In **Progress**, open a student's **Notas de aprendizaje**, edit and save them; approve an
-   evaluation and check that a dated line is added.
-6. In **Sessions**, type in the search box and change **Mostrar**: the open session stays open.
-7. If a student sees "La respuesta se cortó; el tutor la ha vuelto a generar", the turn completes.
-
-Report back: the preview and OS, which step failed, and any diagnostic code shown by the client
-or the dashboard (do not send student passwords or API keys).
-
 ## Publish a version
 
 1. Review the change and pass `bun run release:audit` and `bun run quality`.
 2. Commit the complete tested source, including the MIT license, dependency patch
-   and workflows. Create and push an immutable tag such as `v0.1.0-preview.49`.
+   and workflows. Create and push an immutable tag such as `v0.1.0-preview.31`.
 3. Run **Native preview releases** on that tag with the matching version. Leave
    `publish` false for a rehearsal; enable it for an actual prerelease.
    `native_only` avoids duplicating an already-running quality check during a
@@ -657,8 +391,16 @@ or the dashboard (do not send student passwords or API keys).
    If its tooling needs a fix, run the corrected `publish-preview-channel.mjs`
    with the repository and existing version from `main` after the public-download
    test has passed. This repairs the availability index without rebuilding binaries.
-7. Ask pilot users to run `update` (or install the explicit version). After classroom
-   testing, recommend it separately; publication never recommends automatically.
+7. Replace the short text of the new GitHub release with its notes: what changed, how to
+   update and what to try in class. Write them there, not in this repository:
+
+   ```sh
+   gh release edit v0.1.0-preview.31 --notes-file notes.md
+   ```
+
+8. Ask pilot users to run `update` (or install the explicit version). After classroom
+   testing, recommend it separately; publication never recommends automatically. Then point
+   the installation commands of this guide to the recommended version.
 
 ## Recommend a tested preview
 
