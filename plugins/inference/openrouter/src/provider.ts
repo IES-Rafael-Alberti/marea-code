@@ -8,7 +8,7 @@ import type {
 } from "@marea/plugin-api";
 import { InferenceProviderError } from "@marea/plugin-api";
 
-import type { OpenRouterHttpPort, OpenRouterHttpResponse } from "./contracts.js";
+import type { OpenRouterChunk, OpenRouterHttpPort, OpenRouterHttpResponse } from "./contracts.js";
 import type { OpenRouterConfiguration } from "./configuration.js";
 import { parseOpenRouterData } from "./openrouter-http.boundary.js";
 import { safeCode } from "./chunk-shape.boundary.js";
@@ -136,10 +136,19 @@ function* abnormalCompletion(
   yield Object.freeze({ finishReason: "stop", type: "completed" });
 }
 
+/** Tells who answers once, from the first chunk that names it. */
+function originReporter(onOrigin: InferenceProviderRequest["onOrigin"]) {
+  let reported = false;
+  return (origin: OpenRouterChunk["origin"]): void => {
+    if (reported || origin === undefined) return;
+    reported = true;
+    onOrigin?.(origin);
+  };
+}
+
 async function* translateStream(
   response: OpenRouterHttpResponse,
-  requestId: string,
-  contextWindowTokens: number | undefined,
+  { contextWindowTokens, onOrigin, requestId }: AdmittedRequest,
 ): AsyncIterable<InferenceProviderEvent> {
   if (response.body === null) {
     throw providerError(
@@ -150,6 +159,7 @@ async function* translateStream(
   }
   const calls = new ToolCallAccumulator(requestId);
   let completed = false;
+  const reportOrigin = originReporter(onOrigin);
   let reason: InferenceFinishReason | AbnormalFinish | undefined;
   let streamedText = false;
   let usage: InferenceProviderEvent | undefined;
@@ -159,6 +169,7 @@ async function* translateStream(
       break;
     }
     const chunk = parseOpenRouterData(data);
+    reportOrigin(chunk.origin);
     if (chunk.errorCode !== undefined) {
       throw providerError(
         "unavailable",
@@ -248,7 +259,7 @@ export function createOpenRouterProviderWith(
           throw await httpError(response);
         }
         try {
-          yield* translateStream(response, admitted.requestId, admitted.contextWindowTokens);
+          yield* translateStream(response, admitted);
         } catch (error) {
           if (controller.signal.aborted) throw aborted();
           if (error instanceof InferenceProviderError) throw error;

@@ -1,4 +1,5 @@
-import { SessionExportQuerySchema } from "@marea/protocol";
+import { ModelCallsQuerySchema, SessionExportQuerySchema } from "@marea/protocol";
+import type * as z from "zod";
 import type { AuthenticatedIdentity } from "../identity/contracts.js";
 import { sessionZip } from "../platform/session-export/zip.js";
 import {
@@ -8,9 +9,9 @@ import {
 } from "./contracts.js";
 import { sessionMarkdown, sessionSummary } from "./render.js";
 
-function decodeQuery(input: Uint8Array) {
+function decode<Query>(schema: z.ZodType<Query>, input: Uint8Array): Query {
   try {
-    return SessionExportQuerySchema.parse(JSON.parse(new TextDecoder().decode(input)));
+    return schema.parse(JSON.parse(new TextDecoder().decode(input)));
   } catch {
     throw new SessionExportError(400);
   }
@@ -38,14 +39,17 @@ function pseudonyms(sessions: readonly ExportSession[]): readonly ExportSession[
     };
   });
 }
-const README = `Marea session export, format 1\n\nTimes use UTC. Date filters select session opening time; the end is exclusive.\nActive sessions are a consistent snapshot at download time, not a live feed.\n\nconversations/: readable Markdown; events.jsonl: stored events and session headers;\nusage.jsonl: model attempts, recorded times and policy cost units; sessions.csv: summary.\nMissing usage is null/blank, not zero. Totals include only settled attempts and may be partial.\nCost units are estimates under the session policy, not a provider invoice.\nTruncated content remains marked; old clients may not have captured model or tool details.\n\nPseudonyms replace identity fields in the export. Free text, code, paths and conversation\ncontent can still identify people: this is NOT an anonymous dataset. Review before sharing.\nNo server configuration, credentials or session authentication tokens are included.\n`;
+const README = `Marea session export, format 1\n\nTimes use UTC. Date filters select session opening time; the end is exclusive.\nActive sessions are a consistent snapshot at download time, not a live feed.\n\nconversations/: readable Markdown; events.jsonl: stored events and session headers;\nusage.jsonl: model attempts, who answered them, recorded times and policy cost units; sessions.csv: summary.\nMissing usage is null/blank, not zero. Totals include only settled attempts and may be partial.\nCost units are estimates under the session policy, not a provider invoice.\nTruncated content remains marked; old clients may not have captured model or tool details.\n\nPseudonyms replace identity fields in the export. Free text, code, paths and conversation\ncontent can still identify people: this is NOT an anonymous dataset. Review before sharing.\nNo server configuration, credentials or session authentication tokens are included.\n`;
 export class SessionExportService {
   constructor(readonly repository: SessionExportRepository) {}
   students(identity: AuthenticatedIdentity) {
     return this.repository.students(identity);
   }
+  modelCalls(identity: AuthenticatedIdentity, input: Uint8Array) {
+    return this.repository.modelCalls(identity, decode(ModelCallsQuerySchema, input).runId);
+  }
   download(identity: AuthenticatedIdentity, input: Uint8Array): Uint8Array<ArrayBuffer> {
-    const query = decodeQuery(input);
+    const query = decode(SessionExportQuerySchema, input);
     const data = this.repository.read(identity, query);
     const sessions = query.identities === "pseudonyms" ? pseudonyms(data) : data;
     const events = sessions

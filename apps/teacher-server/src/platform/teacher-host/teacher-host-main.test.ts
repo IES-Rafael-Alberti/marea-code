@@ -401,7 +401,7 @@ it("writes startup schema migration events to stderr as one JSON line each", asy
     event: "schema-migration",
     outcome: "backup-failed",
     detectedSchema: 15,
-    targetSchema: 16,
+    targetSchema: 17,
     error: "OperatorCliError",
   } as const;
   mocks.start.mockImplementationOnce((options: TeacherHostOptions) => {

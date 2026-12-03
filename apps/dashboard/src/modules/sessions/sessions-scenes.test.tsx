@@ -127,6 +127,23 @@ it("shows current project context, turn accounting and separate internal diagnos
   controller.dispose();
 });
 
+it("offers who answered each model call inside the diagnostics of the open session", () => {
+  const exports = { students: vi.fn(), download: vi.fn(), modelCalls: vi.fn() };
+  const controller = new SessionsController(
+    { ...evaluationClientFixture(), classes: vi.fn(), exports },
+    { publish: vi.fn(), query: vi.fn() },
+    vi.fn(),
+  );
+  controller.state = { ...controller.state, runId: "run:one" };
+  const html = renderToStaticMarkup(
+    <SessionsModule locale="en" controller={controller} classes={[]} />,
+  );
+  const diagnostics = html.slice(html.indexOf('<details class="session-diagnostics">'));
+  expect(diagnostics).toContain("Who answered each model call");
+  expect(exports.modelCalls).not.toHaveBeenCalled();
+  controller.dispose();
+});
+
 it("keeps session diagnostics separate from both conversational roles and finds context after other events", () => {
   const controller = new SessionsController(
     { ...evaluationClientFixture(), classes: vi.fn() },
@@ -243,7 +260,7 @@ it("offers export from the list and the selected session when the server client 
   const client = {
     ...evaluationClientFixture(),
     classes: vi.fn(),
-    exports: { students: vi.fn(), download: vi.fn() },
+    exports: { students: vi.fn(), download: vi.fn(), modelCalls: vi.fn() },
   };
   const controller = new SessionsController(client, { publish: vi.fn(), query: vi.fn() }, vi.fn());
   const html = () =>

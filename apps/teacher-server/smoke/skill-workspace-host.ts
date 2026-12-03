@@ -30,7 +30,7 @@ f.writeHost({
 });
 const storage = initializeSqliteStorage({
   databasePath: f.databasePath,
-  schema: "learning-notes",
+  schema: "model-responses",
 });
 storage.database.execute(
   "INSERT INTO marea_classes VALUES ('class:ready', 'ready', 'Clase de prueba')",

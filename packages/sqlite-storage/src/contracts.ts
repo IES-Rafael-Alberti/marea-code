@@ -84,7 +84,8 @@ export type SqliteSchemaCatalog =
   | "observability"
   | "skill-assignments"
   | "run-closure"
-  | "learning-notes";
+  | "learning-notes"
+  | "model-responses";
 
 export interface SqliteDatabaseFileOptions {
   readonly databasePath: string;
