@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { governanceDatabase } from "../test-support/governance-database.fixture.js";
 import { createCriterionLevelsMigrationCatalog } from "./criterion-levels-migration-catalog.js";
@@ -6,15 +6,13 @@ import { migrateDatabase, verifyDatabase } from "./database-schema.js";
 import { parseMigrationCatalog } from "./migration-catalog.boundary.js";
 import { createModelResponseMigrationCatalog } from "./model-response-migration-catalog.js";
 
-const opened: ReturnType<typeof governanceDatabase>[] = [];
-afterEach(() => {
-  for (const f of opened.splice(0)) f.close();
+let f: ReturnType<typeof governanceDatabase>;
+beforeEach(() => {
+  f = governanceDatabase(8);
 });
-function database() {
-  const f = governanceDatabase(8);
-  opened.push(f);
-  return f;
-}
+afterEach(() => {
+  f.close();
+});
 
 const NOW = "2026-12-03T10:00:00.000Z";
 
@@ -35,7 +33,6 @@ describe("criterion levels schema 18", () => {
   });
 
   it("keeps every row in order and then accepts higher levels", () => {
-    const f = database();
     migrateDatabase(f.port, createModelResponseMigrationCatalog());
     f.database.exec(`
       INSERT INTO marea_classes VALUES ('class-1', 'seed-1', 'One');
@@ -69,7 +66,6 @@ describe("criterion levels schema 18", () => {
   });
 
   it("starts fresh databases on schema 18", () => {
-    const f = database();
     const catalog = createCriterionLevelsMigrationCatalog();
     expect(migrateDatabase(f.port, catalog).version).toBe(18);
     expect(verifyDatabase(f.port, catalog).version).toBe(18);
