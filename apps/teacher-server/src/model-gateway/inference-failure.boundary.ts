@@ -1,4 +1,8 @@
-import { InferenceProviderError, type InferenceToolCallRepairCause } from "@marea/plugin-api";
+import {
+  InferenceProviderError,
+  type InferenceConnectionFailure,
+  type InferenceToolCallRepairCause,
+} from "@marea/plugin-api";
 
 /** Safe local gateway failures; these are not provider plugin failures. */
 export class InferenceFailure extends Error {
@@ -6,6 +10,7 @@ export class InferenceFailure extends Error {
     readonly code: string,
     message: string,
     readonly retryable = false,
+    readonly connection?: InferenceConnectionFailure,
   ) {
     super(message);
     this.name = "InferenceFailure";
@@ -15,7 +20,7 @@ export class InferenceFailure extends Error {
 export function inferenceFailure(error: unknown): InferenceFailure {
   if (error instanceof InferenceFailure) return error;
   if (error instanceof InferenceProviderError)
-    return new InferenceFailure(error.code, error.message, error.retryable);
+    return new InferenceFailure(error.code, error.message, error.retryable, error.connection);
   return new InferenceFailure("inference-failed", "The inference request failed.");
 }
 

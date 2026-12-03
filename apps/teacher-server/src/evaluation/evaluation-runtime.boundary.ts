@@ -10,8 +10,9 @@ export interface EvaluationRuntimeOptions {
 }
 
 /** One scheduler per host. Stop and await it before closing the database.
- * Every tick runs housekeeping and discovery, then fills each free evaluation slot. Slots are
- * independent and have no time limit: a generation that never ends only occupies its own slot,
+ * Every tick runs housekeeping and discovery, then fills each free evaluation slot. A slot
+ * goes on with the next evaluation as soon as one ends, until the worker has no more to start.
+ * Slots are independent and have no time limit: a generation that never ends only occupies its own slot,
  * and never delays housekeeping, discovery or the other slots.
  * Recovery of abandoned claims belongs to exclusive server bootstrap, not each worker start.
  */
@@ -59,17 +60,18 @@ export class EvaluationRuntime {
     this.guard(() => this.options.beforeTick?.());
     this.guard(() => this.options.worker.discoverClosedRuns());
     while (this.slots.size < EVALUATION_CONCURRENCY) {
-      const slot: Promise<void> = this.options.worker
-        .runNext(signal)
-        .then(
-          () => undefined,
-          () => {
-            this.options.onError();
-          },
-        )
+      const slot: Promise<void> = this.work(signal)
+        .catch(() => {
+          this.options.onError();
+        })
         .finally(() => this.slots.delete(slot));
       this.slots.add(slot);
     }
+  }
+
+  private async work(signal: AbortSignal): Promise<void> {
+    let more = true;
+    while (more) more = await this.options.worker.runNext(signal);
   }
 
   private guard(step: () => unknown): void {

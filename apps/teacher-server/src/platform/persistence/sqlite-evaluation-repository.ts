@@ -137,7 +137,12 @@ export class SqliteEvaluationRepository implements EvaluationRepository {
         [workerToken, now],
       );
       if (row === undefined) return null;
-      return { evaluationId: rowText(row, "id"), workerToken, input: storedEvaluationInput(row) };
+      return {
+        evaluationId: rowText(row, "id"),
+        workerToken,
+        input: storedEvaluationInput(row),
+        resumed: row.failure_code !== null,
+      };
     });
   }
 
@@ -179,10 +184,22 @@ export class SqliteEvaluationRepository implements EvaluationRepository {
     });
   }
 
+  // While an evaluation is queued or running, its failure code only marks that it already resumed
+  // after a cut. It is exposed as a failure in no state but `failed`, and finishing replaces it.
+  // `created_at` never changes, so a resumed evaluation keeps its place in the queue.
+  public requeue(claim: EvaluationClaim, cause: "waiting" | "cut", now: string): void {
+    this.database.execute(
+      `UPDATE marea_evaluations SET state = 'queued', worker_token = NULL, updated_at = ?3,
+        failure_code = CASE WHEN ?4 = 'cut' THEN 'interrupted' ELSE failure_code END
+        WHERE id = ?1 AND worker_token = ?2 AND state = 'running'`,
+      [claim.evaluationId, claim.workerToken, now, cause],
+    );
+  }
+
   public recoverInterrupted(now: string): void {
     this.database.execute(
-      `UPDATE marea_evaluations SET state = 'failed', failure_code = 'interrupted',
-        worker_token = NULL, updated_at = ?1 WHERE state = 'running'`,
+      `UPDATE marea_evaluations SET state = CASE WHEN failure_code IS NULL THEN 'queued' ELSE 'failed' END,
+        failure_code = 'interrupted', worker_token = NULL, updated_at = ?1 WHERE state = 'running'`,
       [now],
     );
   }

@@ -2,7 +2,7 @@ import type { EvaluationDraft, EvaluationFailure } from "@marea/protocol";
 
 import type { Clock, IdGenerator } from "../identity/contracts.js";
 import type { EvaluationClaim, EvaluationRepository } from "./contracts.js";
-import { EvaluationGenerationError } from "./generation-error.js";
+import { EvaluationConnectionError, EvaluationGenerationError } from "./generation-error.js";
 
 export interface EvaluationWorkerOptions {
   readonly repository: EvaluationRepository;
@@ -44,8 +44,17 @@ export class EvaluationWorker {
     this.running.get(evaluationId)?.abort();
   }
 
-  /** Claims and evaluates one queued evaluation. Every claim is one atomic repository
-   * statement, so two slots never receive the same evaluation. There is no time limit. */
+  /**
+   * Claims and evaluates one queued evaluation. Every claim is one atomic repository statement,
+   * so two slots never receive the same evaluation. There is no time limit.
+   *
+   * Stopping the server or failing to reach the provider is not an evaluation failure: the
+   * evaluation returns to its place in the queue. A connection that breaks after the request was
+   * sent may have been charged, so that repeats only once.
+   *
+   * Answers whether another evaluation may start at once. Without one to claim, or without a
+   * connection, the slot waits for the next tick instead of working through the whole queue.
+   */
   public async runNext(signal: AbortSignal): Promise<boolean> {
     if (signal.aborted) return false;
     const claim = this.options.repository.claim(
@@ -56,36 +65,53 @@ export class EvaluationWorker {
     const cancellation = new AbortController();
     this.running.set(claim.evaluationId, cancellation);
     const stopped = AbortSignal.any([signal, cancellation.signal]);
-    let result: EvaluationDraft | EvaluationFailure;
-    try {
-      const settled = await Promise.race([
-        this.options.generator.generate(claim, stopped),
-        abortion(stopped),
-      ]);
-      result = stopped.aborted ? "interrupted" : settled;
-    } catch (error) {
-      result = stopped.aborted
-        ? "interrupted"
-        : error instanceof EvaluationGenerationError
-          ? error.code
-          : "inference-failed";
-    }
+    const result = await this.outcome(claim, stopped);
     // Evaluation ids are unique, so a stale entry would only be memory, never consulted again.
     // Stryker disable next-line CallExpression: releasing memory is not observable.
     this.running.delete(claim.evaluationId);
-    if (!cancellation.signal.aborted)
-      this.options.repository.finish(claim, result, this.options.clock.now());
+    // The teacher's cancellation is already recorded and frees the slot for the next evaluation.
+    if (cancellation.signal.aborted) return true;
+    const { repository, clock } = this.options;
+    if (result === "stopped" || result === "unreachable") {
+      repository.requeue(claim, "waiting", clock.now());
+      return false;
+    }
+    if (result === "connection-lost") {
+      if (claim.resumed) repository.finish(claim, "inference-failed", clock.now());
+      else repository.requeue(claim, "cut", clock.now());
+      return false;
+    }
+    repository.finish(claim, result, clock.now());
     return true;
+  }
+
+  private async outcome(
+    claim: EvaluationClaim,
+    stopped: AbortSignal,
+  ): Promise<EvaluationDraft | EvaluationFailure | Unfinished> {
+    try {
+      return await Promise.race([
+        this.options.generator.generate(claim, stopped),
+        abortion(stopped),
+      ]);
+    } catch (error) {
+      if (stopped.aborted) return "stopped";
+      if (error instanceof EvaluationConnectionError)
+        return error.connection === "none" ? "unreachable" : "connection-lost";
+      return error instanceof EvaluationGenerationError ? error.code : "inference-failed";
+    }
   }
 }
 
+/** Why a claimed evaluation ended without an outcome of its own. */
+type Unfinished = "stopped" | "unreachable" | "connection-lost";
+
 /** Settles as soon as the signal aborts, without waiting for a provider that ignores it. The
  * signal is private to one claim, so its listener is released with it. */
-function abortion(signal: AbortSignal): Promise<EvaluationFailure> {
+function abortion(signal: AbortSignal): Promise<Unfinished> {
   return new Promise((resolve) => {
     signal.addEventListener("abort", () => {
-      // Stryker disable next-line StringLiteral: the caller records every aborted run as interrupted.
-      resolve("interrupted");
+      resolve("stopped");
     });
   });
 }

@@ -162,6 +162,27 @@ change it immediately in **Settings → My dashboard**. The dedicated authentica
 The preference is namespaced account metadata in the existing SQLite database, included
 in backups and removed by account retention. Database schema 15 only adds the closing teacher of a session.
 
+## Evaluations, shutdowns and lost connections
+
+Up to four evaluations run at once, and the next one starts as soon as one ends. A new session is
+picked up within a minute of closing.
+
+Shutting the server down is not an evaluation error. Evaluations in progress return to the queue
+and, when the server starts again, they run from the beginning before the rest, in their original
+order. What happens otherwise:
+
+- **The server ended abruptly** (closed window, power cut): the same, but only once per
+  evaluation, so one that breaks the server cannot do it on every start.
+- **The AI service cannot be reached** (no network): the evaluation stays queued and is tried
+  again every minute, without spending budget.
+- **The connection broke during the answer**: it is repeated once, because the first attempt may
+  have been charged. It stays recorded with unknown usage.
+- **The AI service answered with an error**, or the evaluation was cancelled by a teacher: it
+  stays failed until a teacher generates a new draft.
+
+Under a limited budget a repeated evaluation uses the same session budget and can exhaust it.
+Evaluations that failed before this behaviour existed are not resumed.
+
 ## Learning notes
 
 With adaptive tutoring, each criterion of a student keeps a private history of learning notes

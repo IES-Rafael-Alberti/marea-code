@@ -38,6 +38,8 @@ export interface BudgetedProviderOptions {
   readonly clock: ModelGatewayClock;
   readonly createReservationId: () => string;
   readonly requestId: string;
+  /** Attempts already recorded for this request, when it resumes in a new process. */
+  readonly previousAttempts?: number;
   /** Operator-declared full input ceiling of this captured upstream model route. */
   readonly providerInputTokenCeiling: number;
 }
@@ -94,10 +96,11 @@ function limitedRequest(
 }
 
 export class BudgetedInferenceProvider implements InferenceProvider {
-  private attempt = 0;
+  private attempt: number;
 
   public constructor(private readonly options: BudgetedProviderOptions) {
     z.number().int().positive().parse(options.providerInputTokenCeiling);
+    this.attempt = options.previousAttempts ?? 0;
   }
 
   public async *stream(
@@ -181,7 +184,7 @@ export class BudgetedInferenceProvider implements InferenceProvider {
       );
       retryable = failure.retryable && retryBlockedBy === null;
       if (failure.retryable && !retryable)
-        throw new InferenceFailure(failure.code, failure.message);
+        throw new InferenceFailure(failure.code, failure.message, false, failure.connection);
       throw error;
     } finally {
       if (!settlement.done) {

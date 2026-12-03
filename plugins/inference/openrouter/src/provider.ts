@@ -9,6 +9,7 @@ import type {
 import { InferenceProviderError } from "@marea/plugin-api";
 
 import type { OpenRouterHttpPort, OpenRouterHttpResponse } from "./contracts.js";
+import { sendFailure, streamFailure } from "./connection-failure.boundary.js";
 import type { OpenRouterConfiguration } from "./configuration.js";
 import { parseOpenRouterData } from "./openrouter-http.boundary.js";
 import { safeCode } from "./chunk-shape.boundary.js";
@@ -239,10 +240,8 @@ export function createOpenRouterProviderWith(
             endpoint: configuration.endpoint,
             signal: controller.signal,
           });
-        } catch {
-          throw controller.signal.aborted
-            ? aborted()
-            : providerError("unavailable", "The inference provider is unavailable.", true);
+        } catch (error) {
+          throw controller.signal.aborted ? aborted() : sendFailure(error);
         }
         if (!response.ok) {
           throw await httpError(response);
@@ -252,11 +251,7 @@ export function createOpenRouterProviderWith(
         } catch (error) {
           if (controller.signal.aborted) throw aborted();
           if (error instanceof InferenceProviderError) throw error;
-          throw providerError(
-            "unavailable",
-            "The inference provider stream was interrupted.",
-            true,
-          );
+          throw streamFailure();
         }
       } finally {
         unsubscribe();

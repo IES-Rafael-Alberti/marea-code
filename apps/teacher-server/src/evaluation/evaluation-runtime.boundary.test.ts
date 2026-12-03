@@ -35,7 +35,7 @@ describe("hosted evaluation scheduling", () => {
         signals.push(input);
         return new Promise<boolean>((resolve) => {
           finishes.push(() => {
-            resolve(true);
+            resolve(false);
           });
         });
       }),
@@ -75,12 +75,12 @@ describe("hosted evaluation scheduling", () => {
     let release = (): void => undefined;
     const hung = new Promise<boolean>((resolve) => {
       release = () => {
-        resolve(true);
+        resolve(false);
       };
     });
     const worker = {
       discoverClosedRuns: vi.fn(() => 0),
-      runNext: vi.fn().mockReturnValueOnce(hung).mockResolvedValue(true),
+      runNext: vi.fn().mockReturnValueOnce(hung).mockResolvedValue(false),
     };
     const runtime = new EvaluationRuntime({
       worker,
@@ -98,6 +98,38 @@ describe("hosted evaluation scheduling", () => {
     // The hung slot stays occupied; the three others are refilled on every tick.
     expect(worker.runNext).toHaveBeenCalledTimes(4 + 10 * 3);
     release();
+    await runtime.stop();
+  });
+
+  it("starts the next evaluation as soon as one ends, never more than four at once", async () => {
+    vi.useFakeTimers();
+    let queued = 10;
+    let active = 0;
+    let most = 0;
+    const worker = {
+      discoverClosedRuns: vi.fn(() => 0),
+      runNext: vi.fn(async () => {
+        if (queued === 0) return false;
+        queued -= 1;
+        active += 1;
+        most = Math.max(most, active);
+        await new Promise((resolve) => setTimeout(resolve, 1_000));
+        active -= 1;
+        return true;
+      }),
+    };
+    const runtime = new EvaluationRuntime({ worker, intervalMs: 60_000, onError: vi.fn() });
+    runtime.start();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect([queued, active]).toEqual([6, 4]);
+    // Ten evaluations of one second end in three seconds, long before the next tick.
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect([queued, active, most]).toEqual([0, 0, 4]);
+    expect(worker.discoverClosedRuns).toHaveBeenCalledOnce();
+    // The emptied slots are free again for the following tick.
+    queued = 1;
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(queued).toBe(0);
     await runtime.stop();
   });
 

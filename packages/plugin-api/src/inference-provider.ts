@@ -174,13 +174,21 @@ export type InferenceProviderErrorCode =
   /** The provider has no route for the selected model; the teacher must select another. */
   | "model-unavailable";
 
+/**
+ * What happened to the network connection, when that is why a request failed. `none`: it was never
+ * established, so the provider received nothing and charged nothing. `lost`: it broke afterwards.
+ */
+export type InferenceConnectionFailure = "none" | "lost";
+
 export class InferenceProviderError extends Error {
   public readonly code: InferenceProviderErrorCode;
+  public readonly connection: InferenceConnectionFailure | undefined;
   public readonly retryAfterMs: number | undefined;
   public readonly retryable: boolean;
 
   public constructor(options: {
     readonly code: InferenceProviderErrorCode;
+    readonly connection?: InferenceConnectionFailure;
     readonly message: string;
     readonly retryAfterMs?: number;
     readonly retryable: boolean;
@@ -188,6 +196,7 @@ export class InferenceProviderError extends Error {
     super(options.message);
     this.name = "InferenceProviderError";
     this.code = options.code;
+    this.connection = options.connection;
     this.retryable = options.retryable;
     this.retryAfterMs = options.retryAfterMs;
   }

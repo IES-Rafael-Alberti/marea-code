@@ -112,7 +112,7 @@ describe("budgeted private evaluation generation", () => {
     }
   });
 
-  it("records interruption even when a generator resolves after ignoring cancellation", async () => {
+  it("keeps a draft that was already complete when the server stopped", async () => {
     const test = evaluationFixture();
     const controller = new AbortController();
     try {
@@ -130,8 +130,8 @@ describe("budgeted private evaluation generation", () => {
       });
       expect(await worker.runNext(controller.signal)).toBe(true);
       expect(test.repository.latest(teacher, "run:b")).toMatchObject({
-        state: "failed",
-        failure: "interrupted",
+        state: "draft",
+        draft: EVALUATION_DRAFT,
       });
     } finally {
       test.database.close();
@@ -248,7 +248,7 @@ describe("budgeted private evaluation generation", () => {
     },
   );
 
-  it("does not claim pre-cancelled work and records interruption during generation", async () => {
+  it("does not claim work once stopped and returns a generation in progress to the queue", async () => {
     const controller = new AbortController();
     const test = setup(response(), () => {
       controller.abort();
@@ -260,11 +260,8 @@ describe("budgeted private evaluation generation", () => {
       expect(await test.worker.runNext(cancelled.signal)).toBe(false);
       expect(test.repository.latest(teacher, "run:b")).toMatchObject({ state: "queued" });
       expect(test.requests).toEqual([]);
-      expect(await test.worker.runNext(controller.signal)).toBe(true);
-      expect(test.repository.latest(teacher, "run:b")).toMatchObject({
-        state: "failed",
-        failure: "interrupted",
-      });
+      expect(await test.worker.runNext(controller.signal)).toBe(false);
+      expect(test.repository.latest(teacher, "run:b")).toMatchObject({ state: "queued" });
       expect(test.ledger.totals({ runId: "run:b", purpose: "evaluation" })).toMatchObject({
         requests: 1,
         tokens: 81_920,
