@@ -6,6 +6,8 @@ import { fixture, collect, cancellation, completed } from "./budgeted-provider.f
 import { streamWithinDeadline } from "./inference-deadline.boundary.js";
 import { cancellationFor } from "./inference-cancellation.js";
 import { BudgetedInferenceProvider } from "./budgeted-provider.boundary.js";
+
+const onOrigin = expect.any(Function) as () => void;
 const unlimited = {
   ...USAGE_POLICY,
   unlimited: true,
@@ -34,7 +36,8 @@ it("admits requests and tools beyond every ceiling while recording actual usage 
       await expect(collect(provider.stream(USAGE_REQUEST, cancellation()))).resolves.toEqual(
         f.provider.events,
       );
-    expect(f.provider.requests).toEqual([USAGE_REQUEST, USAGE_REQUEST]);
+    const forwarded = { ...USAGE_REQUEST, onOrigin };
+    expect(f.provider.requests).toEqual([forwarded, forwarded]);
     expect(f.ledger.totals(USAGE_ACCOUNT)).toEqual({
       requests: 2,
       tokens: 220,
@@ -113,8 +116,10 @@ it("forwards the model-maximum preference only under an unlimited budget", async
   try {
     await collect(open.metered.stream(asked, cancellation()));
     await collect(limited.metered.stream(asked, cancellation()));
-    expect(open.provider.requests).toEqual([asked]);
-    expect(limited.provider.requests).toEqual([{ ...USAGE_REQUEST, maxOutputTokens: 10 }]);
+    expect(open.provider.requests).toEqual([{ ...asked, onOrigin }]);
+    expect(limited.provider.requests).toEqual([
+      { ...USAGE_REQUEST, maxOutputTokens: 10, onOrigin },
+    ]);
     expect(limited.provider.requests[0]).not.toHaveProperty("preferModelMaxOutput");
   } finally {
     open.database.close();

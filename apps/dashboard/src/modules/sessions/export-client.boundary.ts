@@ -1,5 +1,10 @@
 import * as z from "zod";
-import { SessionExportQuerySchema, type SessionExportQuery } from "@marea/protocol";
+import {
+  ModelCallsResponseSchema,
+  SessionExportQuerySchema,
+  type ModelCall,
+  type SessionExportQuery,
+} from "@marea/protocol";
 import type { DashboardFetch } from "../active-runs/active-runs-client.boundary.js";
 import { EvaluationRequestError } from "../evaluation/evaluation-client.boundary.js";
 
@@ -13,6 +18,7 @@ const Students = z
 export interface SessionExportClient {
   students(signal: AbortSignal): Promise<z.infer<typeof Students>["students"]>;
   download(query: SessionExportQuery, signal: AbortSignal): Promise<Blob>;
+  modelCalls(runId: string, signal: AbortSignal): Promise<readonly ModelCall[]>;
 }
 export function sessionExportClient(fetchRequest: DashboardFetch): SessionExportClient {
   const request = async (action: string, body: object, signal: AbortSignal) => {
@@ -36,6 +42,10 @@ export function sessionExportClient(fetchRequest: DashboardFetch): SessionExport
       if (response.headers.get("content-type") !== "application/zip")
         throw new Error("Invalid export response.");
       return response.blob();
+    },
+    async modelCalls(runId, signal) {
+      const response = await request("model-calls", { runId }, signal);
+      return ModelCallsResponseSchema.parse(await response.json()).calls;
     },
   };
 }

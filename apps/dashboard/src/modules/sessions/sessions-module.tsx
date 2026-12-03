@@ -10,6 +10,7 @@ import type { SessionsController } from "./sessions-controller.js";
 import { sessionsMessages } from "./sessions-messages.js";
 import { ConversationEvent } from "./conversation-events.js";
 import { CreditNotice } from "./credit-notice.js";
+import { ModelCallsPanel } from "./model-calls-panel.js";
 import { NoticePanel } from "./notice-panel.js";
 import { VersionMismatch } from "./version-mismatch.js";
 import { sessionTime } from "./session-time.js";
@@ -256,6 +257,12 @@ export function SessionsModule({
               )}
               <details className="session-diagnostics">
                 <summary>{m.diagnostics}</summary>
+                <ModelCallsPanel
+                  key={state.runId}
+                  client={controller.exportClient}
+                  locale={locale}
+                  runId={state.runId}
+                />
                 <p>{m.diagnosticsHelp}</p>
                 <pre>
                   {JSON.stringify(

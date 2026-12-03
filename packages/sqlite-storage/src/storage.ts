@@ -1,6 +1,7 @@
 import { dirname } from "node:path";
 
 import { createLearningNotesMigrationCatalog } from "./learning-notes-migration-catalog.js";
+import { createModelResponseMigrationCatalog } from "./model-response-migration-catalog.js";
 import { createRunClosureMigrationCatalog } from "./run-closure-migration-catalog.js";
 import { createSkillAssignmentMigrationCatalog } from "./skill-assignment-migration-catalog.js";
 import { createEducationalMigrationCatalog } from "./educational-migration-catalog.js";
@@ -65,6 +66,7 @@ const RELEASE_CATALOGS = {
   "skill-assignments": createSkillAssignmentMigrationCatalog,
   "run-closure": createRunClosureMigrationCatalog,
   "learning-notes": createLearningNotesMigrationCatalog,
+  "model-responses": createModelResponseMigrationCatalog,
 } as const satisfies Record<ReleaseSchemaCatalogKey, () => readonly MigrationDefinition[]>;
 
 /**

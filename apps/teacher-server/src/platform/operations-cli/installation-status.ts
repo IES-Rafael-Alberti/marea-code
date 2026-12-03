@@ -10,6 +10,7 @@ import {
   createSkillAssignmentMigrationCatalog,
   createRunClosureMigrationCatalog,
   createLearningNotesMigrationCatalog,
+  createModelResponseMigrationCatalog,
   inspectSqliteSchemaVersion,
 } from "@marea/sqlite-storage";
 
@@ -44,6 +45,7 @@ export async function readInstallationStatus(root: string): Promise<Summary> {
       createSkillAssignmentMigrationCatalog().length,
       createRunClosureMigrationCatalog().length,
       createLearningNotesMigrationCatalog().length,
+      createModelResponseMigrationCatalog().length,
       createEducationalMigrationCatalog().length,
       createProfileMigrationCatalog().length,
     ].find((version) => version === schemaVersion) ?? createAuditMigrationCatalog().length;
@@ -75,15 +77,16 @@ export async function readInstallationStatus(root: string): Promise<Summary> {
     schemaVersion === 13 ||
     schemaVersion === 14 ||
     schemaVersion === 15 ||
-    schemaVersion === 16
+    schemaVersion === 16 ||
+    schemaVersion === 17
       ? {
           profileUpgrade: {
-            targetSchemaVersion: 16,
-            state: schemaVersion === 16 ? "active" : "available-offline",
+            targetSchemaVersion: 17,
+            state: schemaVersion === 17 ? "active" : "available-offline",
             release: profileReleaseReadiness(root, config.releaseId),
             command: "installation upgrade-profiles --input <private-json-with-new-backup-name>",
             recovery:
-              "After interruption inspect status: schema 9, 10, 11, 12, 13, 14 or 15 requires a new backup name and retry; schema 16 is committed. Recover abandoned ownership through the existing lock workflow.",
+              "After interruption inspect status: schema 9, 10, 11, 12, 13, 14, 15 or 16 requires a new backup name and retry; schema 17 is committed. Recover abandoned ownership through the existing lock workflow.",
             rollback:
               "Stop the host. Use backup restore into an isolated destination; reconcile against the current deletion index. Switch the restored database, matching previous binaries/assets/config together under installation ownership; retain the current deletion index. Never downgrade the live database or copy an old deletion index.",
           },

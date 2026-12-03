@@ -24,6 +24,7 @@ import {
   createSkillAssignmentMigrationCatalog,
   createRunClosureMigrationCatalog,
   createLearningNotesMigrationCatalog,
+  createModelResponseMigrationCatalog,
   createMigrationCatalog,
   initializeSqliteStorage,
   inspectSqliteSchemaVersion,
@@ -103,7 +104,9 @@ export function createOperationsApplication(
   const schemaVersion = existsSync(config.databasePath)
     ? inspectSqliteSchemaVersion({ databasePath: config.databasePath })
     : null;
-  let learningNotes = schemaVersion === createLearningNotesMigrationCatalog().length;
+  let modelResponses = schemaVersion === createModelResponseMigrationCatalog().length;
+  const learningNotes =
+    modelResponses || schemaVersion === createLearningNotesMigrationCatalog().length;
   const runClosure = learningNotes || schemaVersion === createRunClosureMigrationCatalog().length;
   const skillAssignments =
     runClosure || schemaVersion === createSkillAssignmentMigrationCatalog().length;
@@ -117,6 +120,7 @@ export function createOperationsApplication(
   const activatedSchema = (): SqliteSchemaCatalog =>
     (
       [
+        [modelResponses, "model-responses"],
         [learningNotes, "learning-notes"],
         [runClosure, "run-closure"],
         [skillAssignments, "skill-assignments"],
@@ -317,7 +321,7 @@ export function createOperationsApplication(
         installations.profileUpgradeDurable,
       );
       // The newest schema selects its own catalog regardless of the older flags.
-      learningNotes = true;
+      modelResponses = true;
       return result;
     },
     async preview(input: PreviewInput) {
@@ -425,6 +429,7 @@ export function createOperationsApplication(
         [createSkillAssignmentMigrationCatalog().length, "skill-assignments" as const],
         [createRunClosureMigrationCatalog().length, "run-closure" as const],
         [createLearningNotesMigrationCatalog().length, "learning-notes" as const],
+        [createModelResponseMigrationCatalog().length, "model-responses" as const],
       ]).get(release.schemaVersion);
       if (catalog === undefined) throw unavailable();
       const blocked = (reasonCode: RestoreResult["reasonCode"], checked = 0, tombstoned = 0) => ({

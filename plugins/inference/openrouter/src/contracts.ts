@@ -1,4 +1,4 @@
-import type { InferenceProviderRequest } from "@marea/plugin-api";
+import type { InferenceOrigin, InferenceProviderRequest } from "@marea/plugin-api";
 
 export interface OpenRouterHttpRequest {
   readonly apiKey: string;
@@ -35,6 +35,8 @@ export interface OpenRouterChunk {
   /** Present when the provider reported a failure inside the stream; sanitized. */
   readonly errorCode?: string;
   readonly finishReason?: string | null | undefined;
+  /** The company serving the request and the exact model version, when the chunk names them. */
+  readonly origin?: InferenceOrigin;
   readonly usage?: OpenRouterUsage | undefined;
 }
 

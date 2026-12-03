@@ -161,6 +161,9 @@ function generationSpans(
         costUnits: attempt.costUnits ?? "unknown",
         costUnit: attempt.costUnit,
         timingComplete: attempt.endedAt !== null,
+        servedBy: attempt.servedBy ?? "unknown",
+        servedModel: attempt.servedModel ?? "unknown",
+        finishReason: attempt.finishReason ?? "unknown",
       },
       ...(attempt.inputTokens === null || attempt.outputTokens === null
         ? {}

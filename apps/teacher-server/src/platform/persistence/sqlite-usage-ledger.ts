@@ -1,3 +1,4 @@
+import { ModelAnswerSchema, type ModelAnswer } from "@marea/protocol";
 import type { SqliteApplicationDatabase, SqliteRow } from "@marea/sqlite-storage";
 
 import { TeacherDomainError } from "../../identity/errors.js";
@@ -130,6 +131,13 @@ export class SqliteUsageLedger implements UsageLedger {
       }
       return this.settleKnown(row, usage, now);
     });
+  }
+
+  public recordAnswer(reservationId: string, answer: ModelAnswer): void {
+    this.database.execute("UPDATE marea_usage_attempts SET response_json = ?2 WHERE id = ?1", [
+      reservationId,
+      JSON.stringify(ModelAnswerSchema.parse(answer)),
+    ]);
   }
 
   public recoverUnfinished(now: string): void {

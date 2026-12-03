@@ -8,7 +8,7 @@ Times use UTC. Date filters select session opening time; the end is exclusive.
 Active sessions are a consistent snapshot at download time, not a live feed.
 
 conversations/: readable Markdown; events.jsonl: stored events and session headers;
-usage.jsonl: model attempts, recorded times and policy cost units; sessions.csv: summary.
+usage.jsonl: model attempts, who answered them, recorded times and policy cost units; sessions.csv: summary.
 Missing usage is null/blank, not zero. Totals include only settled attempts and may be partial.
 Cost units are estimates under the session policy, not a provider invoice.
 Truncated content remains marked; old clients may not have captured model or tool details.
@@ -40,7 +40,7 @@ Closed: still open
 {"type":"event","runId":"run:a","event":{"eventId":"event:run:a:2","sequence":2,"occurredAt":"2026-09-07T12:00:00.000Z","eventType":"assistant-message","content":"Canonical 2"}}",
   "sessions.csv": "session,class,student,project,opened_at,closed_at,duration_ms,events,model_attempts,unknown_attempts,known_input_tokens,known_output_tokens,known_cost_by_unit,turn_errors,model_diagnostics
 "run:a","one","s1","Synthetic project","2026-09-07T12:00:00.000Z",,,"2","1","0","2","3","{""nano-USD"":4}","0","not captured"",
-  "usage.jsonl": "{"runId":"run:a","requestId":"request","attempt":1,"purpose":"tutoring","state":"settled","inputTokens":2,"outputTokens":3,"costUnits":4,"costUnit":"nano-USD","startedAt":"2026-09-07T12:00:00.000Z","endedAt":"2026-09-07T12:00:00.000Z"}",
+  "usage.jsonl": "{"runId":"run:a","requestId":"request","attempt":1,"purpose":"tutoring","state":"settled","inputTokens":2,"outputTokens":3,"costUnits":4,"costUnit":"nano-USD","startedAt":"2026-09-07T12:00:00.000Z","endedAt":"2026-09-07T12:00:00.000Z","servedBy":null,"servedModel":null,"finishReason":null}",
 }
 `;
 
@@ -52,7 +52,7 @@ Times use UTC. Date filters select session opening time; the end is exclusive.
 Active sessions are a consistent snapshot at download time, not a live feed.
 
 conversations/: readable Markdown; events.jsonl: stored events and session headers;
-usage.jsonl: model attempts, recorded times and policy cost units; sessions.csv: summary.
+usage.jsonl: model attempts, who answered them, recorded times and policy cost units; sessions.csv: summary.
 Missing usage is null/blank, not zero. Totals include only settled attempts and may be partial.
 Cost units are estimates under the session policy, not a provider invoice.
 Truncated content remains marked; old clients may not have captured model or tool details.
@@ -163,7 +163,7 @@ Times use UTC. Date filters select session opening time; the end is exclusive.
 Active sessions are a consistent snapshot at download time, not a live feed.
 
 conversations/: readable Markdown; events.jsonl: stored events and session headers;
-usage.jsonl: model attempts, recorded times and policy cost units; sessions.csv: summary.
+usage.jsonl: model attempts, who answered them, recorded times and policy cost units; sessions.csv: summary.
 Missing usage is null/blank, not zero. Totals include only settled attempts and may be partial.
 Cost units are estimates under the session policy, not a provider invoice.
 Truncated content remains marked; old clients may not have captured model or tool details.
