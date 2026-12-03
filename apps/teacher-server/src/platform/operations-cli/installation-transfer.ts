@@ -13,7 +13,6 @@ import { dirname, join } from "node:path";
 import {
   openSqliteDatabaseFile,
   type SqliteApplicationDatabase,
-  type SqliteSchemaCatalog,
   type SqliteStorage,
 } from "@marea/sqlite-storage";
 import { z } from "zod";
@@ -47,7 +46,7 @@ import {
   createRecoveryBundle,
   restoreRecoveryBundle,
 } from "../recovery/recovery-bundle-service.js";
-import { schemaCatalogFor } from "../operator-cli/schema-catalog.js";
+import { requireSchemaCatalog } from "../operator-cli/schema-catalog.js";
 import type { OperationsConfig } from "./operations-config.js";
 import { transferContinuationSchema, type TransferContinuation } from "./transfer-schemas.js";
 
@@ -234,7 +233,7 @@ export function createInstallationTransfer(options: {
       {
         destinationRoot: staging,
         path: bundlePath(record),
-        schema: restoreSchema(bundle.manifest.release.schemaVersion),
+        schema: requireSchemaCatalog(bundle.manifest.release.schemaVersion),
       },
       bundle.manifest.release,
       destination.config.limits,
@@ -460,10 +459,4 @@ export function createInstallationTransfer(options: {
       return summary(record);
     },
   });
-}
-
-/** A bundle without its own activated catalog restores through the retention audit catalog. */
-function restoreSchema(schemaVersion: number): SqliteSchemaCatalog {
-  const catalog = schemaCatalogFor(schemaVersion);
-  return catalog === undefined || catalog === "application" ? "retention-audit" : catalog;
 }

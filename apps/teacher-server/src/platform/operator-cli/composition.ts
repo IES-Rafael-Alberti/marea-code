@@ -29,7 +29,7 @@ import { BundledSkillSource } from "../../teaching/skills/bundled-skill-source.b
 import type { ComposedInstallation } from "./cli.js";
 import { OperatorCliError } from "./errors.js";
 import { currentUid, overlapsInstallationPaths, privateDescendantKind } from "./private-path.js";
-import { schemaCatalogFor } from "./schema-catalog.js";
+import { requireSchemaCatalog } from "./schema-catalog.js";
 
 const Owner = z.object({ id: z.string(), root: z.string() }).strict();
 const ConfigSchema = z
@@ -100,8 +100,7 @@ export function createOperatorCliApplication(
 ): ComposedInstallation {
   capability.assertOwned();
   const version = inspectSqliteSchemaVersion({ databasePath: config.databasePath });
-  const schema = schemaCatalogFor(version);
-  if (schema === undefined) throw unavailable();
+  const schema = requireSchemaCatalog(version);
   const activated = schema !== "application";
   // After OPERATIONS activation, account creation consults the deletion index of this installation.
   const authority = activated

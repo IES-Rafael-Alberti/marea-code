@@ -30,7 +30,7 @@ import type { InstallationCapability } from "../../governance/authority.js";
 import { TeacherDomainError } from "../../identity/errors.js";
 import { OperatorCliError } from "../operator-cli/errors.js";
 import { currentUid, isInside, privateKind } from "../operator-cli/private-path.js";
-import { schemaCatalogFor } from "../operator-cli/schema-catalog.js";
+import { requireSchemaCatalog, schemaCatalogFor } from "../operator-cli/schema-catalog.js";
 import {
   createRecoveryBundle,
   restoreRecoveryBundle,
@@ -384,8 +384,7 @@ export function createOperationsApplication(
         throw new OperatorCliError("invalid-input");
       }
       const release = readVerifiedBundle(input.bundlePath, config.limits).manifest.release;
-      const catalog = schemaCatalogFor(release.schemaVersion);
-      if (catalog === undefined) throw unavailable();
+      const catalog = requireSchemaCatalog(release.schemaVersion);
       const blocked = (reasonCode: RestoreResult["reasonCode"], checked = 0, tombstoned = 0) => ({
         state: "blocked" as const,
         reasonCode,

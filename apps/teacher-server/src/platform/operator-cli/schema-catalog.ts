@@ -13,6 +13,8 @@ import {
   type SqliteSchemaCatalog,
 } from "@marea/sqlite-storage";
 
+import { OperatorCliError } from "./errors.js";
+
 /** The catalog that a stored schema version belongs to; undefined without a database or for an unknown version. */
 export function schemaCatalogFor(version: number | null): SqliteSchemaCatalog | undefined {
   return new Map<number | null, SqliteSchemaCatalog>([
@@ -28,4 +30,11 @@ export function schemaCatalogFor(version: number | null): SqliteSchemaCatalog | 
     [createModelResponseMigrationCatalog().length, "model-responses"],
     [createCriterionLevelsMigrationCatalog().length, "criterion-levels"],
   ]).get(version);
+}
+
+/** The same catalog for an operation that cannot continue with an unknown version. */
+export function requireSchemaCatalog(version: number): SqliteSchemaCatalog {
+  const catalog = schemaCatalogFor(version);
+  if (catalog === undefined) throw new OperatorCliError("prerequisite-unavailable");
+  return catalog;
 }
