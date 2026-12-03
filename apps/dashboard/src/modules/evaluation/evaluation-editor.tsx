@@ -79,7 +79,7 @@ export function EvaluationEditor({
               {criterion.skillId} / {criterion.code}
               {criterion.levelAttempted === undefined
                 ? ""
-                : ` · ${String(criterion.levelAttempted)}/4`}
+                : ` · ${m.level} ${String(criterion.levelAttempted)}`}
             </legend>
             {criterion.levelAttempted !== undefined && (
               <label>

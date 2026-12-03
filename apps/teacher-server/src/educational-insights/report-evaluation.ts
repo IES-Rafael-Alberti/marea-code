@@ -1,5 +1,5 @@
 import * as z from "zod";
-import { EvaluationDraftSchema } from "@marea/protocol";
+import { EvaluationDraftSchema, MAX_CRITERION_LEVELS } from "@marea/protocol";
 import { validateEvaluationDraft } from "../evaluation/validate-draft.js";
 import type { EducationalInference } from "./inference.js";
 import { classifyFailure, type InsightsFailure } from "./model-output.boundary.js";
@@ -15,7 +15,7 @@ const LenientCriterionSchema = z.object({
   confidence: z.enum(["low", "medium", "high"]).catch("low"),
   evidence: clamp(2000).catch(""),
   learningNote: clamp(1000).optional().catch(undefined),
-  levelAttempted: z.number().int().min(1).max(4).optional().catch(undefined),
+  levelAttempted: z.number().int().min(1).max(MAX_CRITERION_LEVELS).optional().catch(undefined),
 });
 const LenientDraftSchema = z.object({
   studentFeedback: clamp(16_384).catch(""),

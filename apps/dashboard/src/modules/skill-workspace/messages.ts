@@ -26,9 +26,9 @@ const labels = {
     "Ebaluazio-skill batek metodoa, ebidentziak eta irakasleak berrikusteko feedback-formatua azaltzen ditu. Skill didaktikoek ematen dituzte irizpideak; ez gehitu criterios fitxategi honetan.",
   ],
   guideCriteria: [
-    "En las skills didácticas, criterios es opcional: cada entrada tiene codigo y enunciado; niveles, si se incluye, contiene exactamente cuatro descripciones de progreso. Conserva los códigos curriculares que tengas; para criterios propios usa códigos locales.",
-    "In didactic skills, criterios is optional: each entry has codigo and enunciado; optional niveles contains exactly four progress descriptions. Keep supplied curriculum codes; use local codes for your own criteria.",
-    "Skill didaktikoetan criterios aukerakoa da: sarrera bakoitzak codigo eta enunciado ditu; aukerako niveles eremuak lau aurrerapen-deskribapen zehatz ditu. Mantendu curriculumeko kodeak; erabili tokiko kodeak irizpide propioentzat.",
+    "En las skills didácticas, criterios es opcional: cada entrada tiene codigo y enunciado; niveles, si se incluye, contiene tantas descripciones de progreso como necesites, de menor a mayor (al menos una). Conserva los códigos curriculares que tengas; para criterios propios usa códigos locales.",
+    "In didactic skills, criterios is optional: each entry has codigo and enunciado; optional niveles contains as many progress descriptions as you need, from lowest to highest (at least one). Keep supplied curriculum codes; use local codes for your own criteria.",
+    "Skill didaktikoetan criterios aukerakoa da: sarrera bakoitzak codigo eta enunciado ditu; aukerako niveles eremuak behar adina aurrerapen-deskribapen ditu, txikienetik handienera (gutxienez bat). Mantendu curriculumeko kodeak; erabili tokiko kodeak irizpide propioentzat.",
   ],
   guideName: [
     "name es un identificador de hasta 64 caracteres: minúsculas, números y guiones. Puedes elegirlo al crear; para renombrar una skill guardada cambia metadata.title.",
@@ -75,9 +75,9 @@ const labels = {
     "Bete description goiburuan, gehienez 1024 karaktererekin.",
   ],
   invalidCriteria: [
-    "Revisa criterios: códigos únicos, textos de hasta 1024 caracteres y exactamente cuatro niveles si los incluyes. Las skills de evaluación no llevan criterios.",
-    "Check criterios: unique codes, texts up to 1024 characters, and exactly four niveles when supplied. Assessment skills do not contain criterios.",
-    "Berrikusi criterios: kode bakarrak, gehienez 1024 karaktereko testuak eta lau niveles zehatz ematen badituzu. Ebaluazio-skillek ez dute criterios eremurik.",
+    "Revisa criterios: códigos únicos, textos de hasta 1024 caracteres y entre 1 y 256 niveles si los incluyes. Las skills de evaluación no llevan criterios.",
+    "Check criterios: unique codes, texts up to 1024 characters, and 1 to 256 niveles when supplied. Assessment skills do not contain criterios.",
+    "Berrikusi criterios: kode bakarrak, gehienez 1024 karaktereko testuak eta 1 eta 256 arteko niveles kopurua ematen baduzu. Ebaluazio-skillek ez dute criterios eremurik.",
   ],
   invalidBody: [
     "Escribe las instrucciones en Markdown debajo de la cabecera.",

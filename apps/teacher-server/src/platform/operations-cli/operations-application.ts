@@ -25,6 +25,7 @@ import {
   createRunClosureMigrationCatalog,
   createLearningNotesMigrationCatalog,
   createModelResponseMigrationCatalog,
+  createCriterionLevelsMigrationCatalog,
   createMigrationCatalog,
   initializeSqliteStorage,
   inspectSqliteSchemaVersion,
@@ -104,7 +105,9 @@ export function createOperationsApplication(
   const schemaVersion = existsSync(config.databasePath)
     ? inspectSqliteSchemaVersion({ databasePath: config.databasePath })
     : null;
-  let modelResponses = schemaVersion === createModelResponseMigrationCatalog().length;
+  let criterionLevels = schemaVersion === createCriterionLevelsMigrationCatalog().length;
+  const modelResponses =
+    criterionLevels || schemaVersion === createModelResponseMigrationCatalog().length;
   const learningNotes =
     modelResponses || schemaVersion === createLearningNotesMigrationCatalog().length;
   const runClosure = learningNotes || schemaVersion === createRunClosureMigrationCatalog().length;
@@ -120,6 +123,7 @@ export function createOperationsApplication(
   const activatedSchema = (): SqliteSchemaCatalog =>
     (
       [
+        [criterionLevels, "criterion-levels"],
         [modelResponses, "model-responses"],
         [learningNotes, "learning-notes"],
         [runClosure, "run-closure"],
@@ -321,7 +325,7 @@ export function createOperationsApplication(
         installations.profileUpgradeDurable,
       );
       // The newest schema selects its own catalog regardless of the older flags.
-      modelResponses = true;
+      criterionLevels = true;
       return result;
     },
     async preview(input: PreviewInput) {
@@ -430,6 +434,7 @@ export function createOperationsApplication(
         [createRunClosureMigrationCatalog().length, "run-closure" as const],
         [createLearningNotesMigrationCatalog().length, "learning-notes" as const],
         [createModelResponseMigrationCatalog().length, "model-responses" as const],
+        [createCriterionLevelsMigrationCatalog().length, "criterion-levels" as const],
       ]).get(release.schemaVersion);
       if (catalog === undefined) throw unavailable();
       const blocked = (reasonCode: RestoreResult["reasonCode"], checked = 0, tombstoned = 0) => ({

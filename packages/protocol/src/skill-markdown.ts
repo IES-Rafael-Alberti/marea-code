@@ -1,5 +1,6 @@
 import * as z from "zod";
 import { SkillCurriculumSchema, SkillCurricularReferenceSchema } from "./skill-curriculum.js";
+import { MAX_CRITERION_LEVELS } from "./teaching-skills.js";
 
 const MAX_DESCRIPTION_LENGTH = 1_024;
 const MAX_COMPATIBILITY_LENGTH = 500;
@@ -25,7 +26,7 @@ const criterionSchema = z
     codigo: criterionCode,
     enunciado: criterionStatement.default(""),
     referencias: z.array(SkillCurricularReferenceSchema).min(1).max(16).optional(),
-    niveles: z.tuple([criterionLevel, criterionLevel, criterionLevel, criterionLevel]).optional(),
+    niveles: z.array(criterionLevel).min(1).max(MAX_CRITERION_LEVELS).optional(),
   })
   .strict();
 

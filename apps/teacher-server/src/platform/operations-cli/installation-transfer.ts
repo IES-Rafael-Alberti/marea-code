@@ -7,6 +7,7 @@ import {
   createRunClosureMigrationCatalog,
   createLearningNotesMigrationCatalog,
   createModelResponseMigrationCatalog,
+  createCriterionLevelsMigrationCatalog,
   type SqliteSchemaCatalog,
 } from "@marea/sqlite-storage";
 import { createHash, randomUUID } from "node:crypto";
@@ -476,6 +477,7 @@ function restoreSchema(schemaVersion: number): SqliteSchemaCatalog {
   return (
     (
       [
+        [createCriterionLevelsMigrationCatalog().length, "criterion-levels"],
         [createModelResponseMigrationCatalog().length, "model-responses"],
         [createLearningNotesMigrationCatalog().length, "learning-notes"],
         [createRunClosureMigrationCatalog().length, "run-closure"],

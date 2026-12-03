@@ -35,23 +35,17 @@ it("publishes the endpoint and bounds learning targets and settings", async () =
   const insights = await load();
   expect(insights.EDUCATIONAL_INSIGHTS_PATH).toBe("/api/v1/dashboard/educational-insights");
   expect(insights.MAX_INSIGHTS_BYTES).toBe(4194304);
+  expect(insights.LEVELS_REDUCED_REASON).toBe("levels-reduced");
   const { LearningTargetSchema: schema } = insights;
   expect(schema.parse(target)).toEqual(target);
   for (const [field, valid, invalid] of [
     ["key", [text(1), text(256)], ["", text(257)]],
     ["code", [text(1), text(64)], ["", text(65)]],
     ["statement", ["", text(1024)], [text(1025)]],
-    ["achieved", [0, 4], [-1, 5, 1.5]],
-    ["target", [1, 4], [0, 5]],
+    ["achieved", [0, 256], [-1, 257, 1.5]],
+    ["target", [1, 256], [0, 257]],
     ["epoch", [0, 9], [-1]],
-    [
-      "levels",
-      [["", "", "", text(1024)]],
-      [
-        ["", "", ""],
-        ["", "", "", text(1025)],
-      ],
-    ],
+    ["levels", [[text(1024)], list(256)], [[], list(257), ["", text(1025)]]],
   ] as const) {
     for (const value of valid) expect(accepts(schema, { ...target, [field]: value })).toBe(true);
     for (const value of invalid) expect(accepts(schema, { ...target, [field]: value })).toBe(false);
@@ -113,7 +107,7 @@ it("bounds request scope, adjustments and report generation", async () => {
   };
   for (const [field, valid, invalid] of [
     ["keys", [list(1), list(64)], [[], list(65)]],
-    ["level", [0, 4], [-1, 5, 0.5]],
+    ["level", [0, 256], [-1, 257, 0.5]],
     ["reason", [text(1), text(1000)], ["", "   ", text(1001)]],
   ] as const) {
     for (const value of valid) expect(accepts(schema, { ...adjust, [field]: value })).toBe(true);

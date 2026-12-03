@@ -82,6 +82,43 @@ it("keeps the adjustment reason and level per student and resets a whole skill a
   expect(button(render(state), state.m.resetSkill).disabled).toBe(true);
 });
 
+it("offers the longest progression and blocks a level that a criterion does not have", () => {
+  const state = model();
+  const entries = [
+    { ...criterion, level: 1, levels: ["Only"] },
+    { ...criterion, key: "six", level: 5, levels: ["1", "2", "3", "4", "5", "6"] },
+  ];
+  const view = () => elements(render(state, { ...student, entries }));
+  const choose = (index: number, value: string) => {
+    view()
+      .filter((e) => e.props.onChange !== undefined)
+      [index]?.props.onChange?.({ currentTarget: { value, checked: false } });
+  };
+  const blocked = () =>
+    view()
+      .filter((e) => e.type === "button" && e.props.children === state.m.setLevel)
+      .map((e) => e.props.disabled);
+  const warnings = () =>
+    view()
+      .filter((e) => e.type === "small")
+      .map((e) => e.props.children);
+  expect(
+    view()
+      .filter((e) => e.type === "option")
+      .map((e) => e.props.value),
+  ).toEqual([0, 1, 2, 3, 4, 5, 6]);
+  expect(view().find((e) => e.type === "span")?.props.children).toBe(
+    `2 ${state.m.criteria} · 1 ${state.m.consolidatedCount}`,
+  );
+  choose(0, "Evidence");
+  choose(1, "1");
+  expect(blocked()).toEqual([false, false]);
+  expect(warnings()).toEqual([]);
+  choose(1, "2");
+  expect(blocked()).toEqual([true, false]);
+  expect(warnings()).toEqual(["El nivel más alto de este criterio es 1"]);
+});
+
 it("groups every criterion by skill in encounter order without Map.groupBy", () => {
   const state = model();
   const sections = elements(render(state)).filter((element) => element.type === "section");

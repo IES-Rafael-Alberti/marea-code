@@ -52,6 +52,8 @@
   "interrupted": "Etenda",
   "invalidated": "Ebidentziak ezabatu dira",
   "level": "Maila",
+  "levelTooHigh": "Irizpide honen mailarik altuena {maximum} da",
+  "levelsReduced": "Maila jaitsi da, skillak orain maila gutxiago dituelako",
   "loading": "Kargatzen…",
   "low": "Konfiantza baxua",
   "map": "Arreta mapa",

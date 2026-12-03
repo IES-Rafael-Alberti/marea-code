@@ -52,6 +52,8 @@
   "interrupted": "Interrupted",
   "invalidated": "Evidence deleted",
   "level": "Level",
+  "levelTooHigh": "The highest level of this criterion is {maximum}",
+  "levelsReduced": "Level lowered because the skill now has fewer levels",
   "loading": "Loading…",
   "low": "Low confidence",
   "map": "Attention map",

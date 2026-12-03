@@ -9,6 +9,7 @@ import {
 import { TeacherDomainError } from "../../identity/errors.js";
 import type { AuthorizedRunLease } from "../../sessions/contracts.js";
 import type { TeachingSnapshotContent } from "../configuration/configuration-schema.js";
+import type { SkillCriterion } from "./skill-source.js";
 
 export interface StoredRunTeachingSnapshot {
   readonly snapshot: StudentRunSnapshot;
@@ -48,7 +49,15 @@ export class RunSkillService {
       requestId: request.requestId,
       runId: request.runId,
       snapshotId: request.snapshotId,
-      skill: bundle,
+      skill: { ...bundle, criteria: bundle.criteria.map(deliveredCriterion) },
     });
   }
+}
+
+/**
+ * Clients up to preview 50 reject a list that does not have four levels. No client reads the list:
+ * the tutor uses the complete SKILL.md, so other lists are simply left out.
+ */
+function deliveredCriterion(criterion: SkillCriterion): SkillCriterion {
+  return criterion.levels?.length === 4 ? criterion : { ...criterion, levels: null };
 }

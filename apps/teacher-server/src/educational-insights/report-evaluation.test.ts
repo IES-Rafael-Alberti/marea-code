@@ -82,8 +82,8 @@ describe("evaluationSchema", () => {
     const parsed = parse(
       draft(
         [
-          criterion("C1", { confidence: "certain", levelAttempted: 9, learningNote: 4 }),
-          criterion("C2", { levelAttempted: 3 }),
+          criterion("C1", { confidence: "certain", levelAttempted: 257, learningNote: 4 }),
+          criterion("C2", { levelAttempted: 256 }),
         ],
         {
           difficulties: "none",
@@ -94,7 +94,7 @@ describe("evaluationSchema", () => {
     expect(parsed.data?.criteria[0]).toMatchObject({ confidence: "low" });
     expect(parsed.data?.criteria[0]?.levelAttempted).toBeUndefined();
     expect(parsed.data?.criteria[0]?.learningNote).toBeUndefined();
-    expect(parsed.data?.criteria[1]?.levelAttempted).toBe(3);
+    expect(parsed.data?.criteria[1]?.levelAttempted).toBe(256);
     expect(parsed.data).toMatchObject({ difficulties: [], teacherNote: "" });
   });
   it("replaces empty feedback, which is never shown to students in a report", () => {

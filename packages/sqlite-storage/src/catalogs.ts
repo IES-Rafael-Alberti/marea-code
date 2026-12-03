@@ -9,3 +9,4 @@ export { createSkillAssignmentMigrationCatalog } from "./skill-assignment-migrat
 export { createRunClosureMigrationCatalog } from "./run-closure-migration-catalog.js";
 export { createLearningNotesMigrationCatalog } from "./learning-notes-migration-catalog.js";
 export { createModelResponseMigrationCatalog } from "./model-response-migration-catalog.js";
+export { createCriterionLevelsMigrationCatalog } from "./criterion-levels-migration-catalog.js";

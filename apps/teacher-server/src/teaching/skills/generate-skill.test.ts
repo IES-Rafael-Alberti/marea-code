@@ -105,7 +105,7 @@ it("rejects invalid Markdown, empty bodies, invalid criteria, missing examples a
     content.replace("name: testing", "name: wrong"),
     `${content.split("# Practice")[0] ?? ""} \n`,
     content + "\0",
-    content.replace("---\n#", "criterios: [{codigo: x, niveles: [a, b]}]\n---\n#"),
+    content.replace("---\n#", "criterios: [{codigo: x, niveles: []}]\n---\n#"),
   ]) {
     f.current.content = invalid;
     await expect(

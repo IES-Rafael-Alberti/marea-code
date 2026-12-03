@@ -142,19 +142,22 @@ describe("skill content contract", () => {
       SkillBundleSchema.parse({ ...bundle, id: "center/c1/testing", source: "center" }).source,
     ).toBe("center");
   });
-  it("enforces criterion limits and four nonempty levels", () => {
+  it("enforces criterion limits and nonempty levels", () => {
     for (const value of [
       { ...criterion, code: "" },
       { ...criterion, code: "x".repeat(65) },
       { ...criterion, statement: "x".repeat(1_025) },
       { ...criterion, levels: [] },
-      { ...criterion, levels: ["1", "2", "3"] },
-      { ...criterion, levels: ["1", "2", "3", "4", "5"] },
+      { ...criterion, levels: Array.from({ length: 257 }, () => "1") },
       { ...criterion, levels: ["", "2", "3", "4"] },
       { ...criterion, levels: ["x".repeat(1_025), "2", "3", "4"] },
       { ...criterion, extra: true },
     ])
       expect(SkillCriterionSchema.safeParse(value).success).toBe(false);
+    for (const count of [1, 5, 256]) {
+      const levels = Array.from({ length: count }, () => "1");
+      expect(SkillCriterionSchema.parse({ ...criterion, levels }).levels).toEqual(levels);
+    }
   });
   it("rejects mismatched identities, evaluation criteria and duplicate metadata", () => {
     for (const value of [

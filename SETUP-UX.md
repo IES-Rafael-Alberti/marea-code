@@ -52,7 +52,7 @@ a personal definition after reviewing its usage.
 
 The library shows human names, descriptions, curricular references and provenance. Built-in and school skills
 are read-only; **Create my version** creates a personal draft. Both details and the
-editor show the complete `SKILL.md`, including YAML, criteria and all four levels.
+editor show the complete `SKILL.md`, including YAML, criteria and all their levels.
 The teacher writes Markdown directly, with a commented template and an expandable
 guide based on Testing. YAML validation shares the server's frontmatter contract.
 The new UI does not add or manage companion files; existing files are preserved.
@@ -109,8 +109,20 @@ Each module supplies a quoted string `codigo`, a `nombre`, or both. Each criteri
 retains its own stable `codigo` and may add `referencias`: objects with `modulo`,
 positive integer `ra` (for example `3`) and string `criterio` (for example `f`).
 The display formats this as `Programación · 0485 · RA3.f`. Criterion statements and
-four progression levels remain teacher-authored indicators; a skill assessment is
+progression levels remain teacher-authored indicators; a skill assessment is
 not automatic certification of an entire official learning outcome.
+
+### Levels of a criterion
+
+Optional `niveles` lists the levels of a criterion from lowest to highest. Each criterion
+may have its own number, from 1 to 256 (a technical limit). Without `niveles`, Marea uses
+four standard levels, and the skill generator also writes four unless the teacher asks for
+another number.
+
+When only the levels of a criterion change, students keep their level, notes and history.
+A level above the new maximum becomes that maximum, and the criterion history records it.
+The change applies when the student opens the next tutoring session. Changing the criterion
+statement starts a new criterion, as before.
 
 The library and assignment picker search names, module codes and RA/criterion labels,
 and filter by module or lack of curricular links. Module codes take precedence for

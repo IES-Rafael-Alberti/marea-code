@@ -2,6 +2,7 @@ import * as z from "zod";
 
 import { SkillIdSchema } from "./identifiers.js";
 import { NoticeTextSchema } from "./notices.js";
+import { MAX_CRITERION_LEVELS } from "./teaching-skills.js";
 
 export const MAX_EVALUATION_DRAFT_BYTES = 2 * 1_024 * 1_024;
 /** Criteria one evaluation draft may assess. */
@@ -13,7 +14,7 @@ export const CriterionAssessmentSchema = z
     code: z.string().min(1).max(64),
     result: z.enum(["passed", "not-passed", "no-evidence"]),
     learningNote: z.string().max(1000).optional(),
-    levelAttempted: z.number().int().min(1).max(4).optional(),
+    levelAttempted: z.number().int().min(1).max(MAX_CRITERION_LEVELS).optional(),
     confidence: z.enum(["low", "medium", "high"]),
     evidence: z.string().trim().max(2_000),
   })

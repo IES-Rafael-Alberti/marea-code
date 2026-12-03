@@ -1,6 +1,6 @@
 import { rowNullableText, rowText } from "../platform/persistence/row-parser.boundary.js";
 import { studentClassMember } from "../platform/persistence/governance-access-sql.js";
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import {
   StudentRunSnapshotSchema,
   type EvaluationDraft,
@@ -13,7 +13,13 @@ import { TeacherDomainError } from "../identity/errors.js";
 import type { RunSnapshotCapture } from "../sessions/contracts.js";
 import type { EvaluationInput } from "../evaluation/evaluation-input.js";
 import { SqliteTeachingConfigurationRepository } from "../platform/persistence/sqlite-teaching-configuration-repository.js";
-import type { TeachingSnapshotContent } from "../teaching/configuration/configuration-schema.js";
+import {
+  adoptDefinition,
+  definitions,
+  storedProgress,
+  type CriterionDefinition,
+} from "./criterion-definitions.js";
+import { digest } from "./digest.js";
 import { appendNote, noteDate } from "./notes-text.js";
 import { LearningSettings } from "./learning-settings.js";
 import { readNotesNotice, recordNotesNotice } from "./notes-notice.js";
@@ -28,29 +34,6 @@ interface Projection {
     readonly revision: string;
     readonly notesLength: number;
   })[];
-}
-const digest = (value: string): string =>
-  `sha256:${createHash("sha256").update(value).digest("hex")}`;
-const DEFAULT_LEVELS = [
-  "Completar la tarea con guía paso a paso",
-  "Completar la tarea con ayuda parcial",
-  "Resolver de forma autónoma y justificar las decisiones",
-  "Transferir el aprendizaje a una situación nueva",
-];
-/** Every criterion of the session's didactic skills, keyed by its frozen definition. */
-function definitions(teaching: TeachingSnapshotContent) {
-  return teaching.didacticSkills.flatMap((skill) =>
-    skill.criteria.map((criterion) => {
-      const levels = criterion.levels ?? DEFAULT_LEVELS;
-      return {
-        key: digest(JSON.stringify([skill.id, criterion.code, criterion.statement, levels])),
-        skillId: skill.id,
-        code: criterion.code,
-        statement: criterion.statement,
-        levels,
-      };
-    }),
-  );
 }
 export class LearningProgress extends LearningSettings {
   constructor(
@@ -84,13 +67,10 @@ export class LearningProgress extends LearningSettings {
   private notesOf(
     classId: string,
     studentId: string,
-    criteria: ReturnType<typeof definitions>,
+    criteria: readonly CriterionDefinition[],
   ): CriterionNotes[] {
     return criteria.flatMap((criterion) => {
-      const notes = this.database.readOne(
-        "SELECT memory FROM marea_learning_progress WHERE class_id = ?1 AND student_id = ?2 AND criterion_key = ?3",
-        [classId, studentId, criterion.key],
-      )?.memory;
+      const notes = storedProgress(this.database, classId, studentId, criterion)?.memory;
       return notes
         ? [{ label: `${criterion.skillId}/${criterion.code}`, notes: String(notes) }]
         : [];
@@ -117,10 +97,7 @@ export class LearningProgress extends LearningSettings {
     const criteria = definitions(teaching);
     const targets: LearningTarget[] = [];
     for (const definition of criteria) {
-      this.database.execute(
-        "INSERT OR IGNORE INTO marea_learning_progress (class_id,student_id,criterion_key,definition_json,level,epoch,revision) VALUES (?1, ?2, ?3, ?4, 0, 0, ?5)",
-        [classId, identity.userId, definition.key, JSON.stringify(definition), randomUUID()],
-      );
+      adoptDefinition(this.database, classId, identity.userId, definition, this.clock.now());
       const row = this.database.readOne(
         "SELECT level, epoch FROM marea_learning_progress WHERE class_id = ?1 AND student_id = ?2 AND criterion_key = ?3",
         [classId, identity.userId, definition.key],
@@ -128,9 +105,8 @@ export class LearningProgress extends LearningSettings {
       const achieved = Number(row?.level ?? 0);
       targets.push({
         ...definition,
-        levels: [...definition.levels],
         achieved,
-        target: Math.min(4, achieved + 1),
+        target: Math.min(definition.levels.length, achieved + 1),
         epoch: Number(row?.epoch ?? 0),
       });
     }
@@ -146,7 +122,7 @@ export class LearningProgress extends LearningSettings {
         shortened: notes.shortened,
       });
     const context = targets
-      .filter((item) => item.achieved < 4)
+      .filter((item) => item.achieved < item.levels.length)
       .map(
         (item) =>
           // Stryker disable next-line StringLiteral: the slice holds a single level, so no separator appears.
@@ -179,35 +155,26 @@ export class LearningProgress extends LearningSettings {
       );
       if (assessment?.levelAttempted !== target.target)
         throw new TeacherDomainError("request.conflict");
-      const row = this.database.readOne(
-        "SELECT * FROM marea_learning_progress WHERE class_id = ?1 AND student_id = ?2 AND criterion_key = ?3",
-        [classId, studentId, target.key],
-      );
+      // The skill's levels may have changed since the session opened.
+      const row = storedProgress(this.database, classId, studentId, target);
+      if (row === undefined) continue;
+      const key = rowText(row, "criterion_key");
       if (
-        row === undefined ||
         Number(row.epoch) !== target.epoch ||
         this.database.readOne(
           "SELECT id FROM marea_learning_history WHERE run_id = ?1 AND criterion_key = ?2",
-          [input.runId, target.key],
+          [input.runId, key],
         ) !== undefined
       )
         continue;
       const previous = Number(row.level);
       const next =
-        assessment.result === "passed" && target.target === previous + 1 ? target.target : previous;
+        assessment.result === "passed" && target.target === previous + 1
+          ? Math.min(target.target, Number(row.maximum))
+          : previous;
       this.database.execute(
         "INSERT INTO marea_learning_history (class_id, student_id, criterion_key, run_id, previous_level, level, reason, actor, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
-        [
-          classId,
-          studentId,
-          target.key,
-          input.runId,
-          previous,
-          next,
-          assessment.evidence,
-          actor,
-          now,
-        ],
+        [classId, studentId, key, input.runId, previous, next, assessment.evidence, actor, now],
       );
       // One dated line per reviewed note; a note without evidence or text adds nothing.
       const note = (assessment.learningNote ?? "").replaceAll(/\s+/gu, " ").trim();
@@ -217,7 +184,7 @@ export class LearningProgress extends LearningSettings {
         [
           classId,
           studentId,
-          target.key,
+          key,
           next,
           randomUUID(),
           adds
@@ -296,10 +263,11 @@ export class LearningProgress extends LearningSettings {
         throw new TeacherDomainError("request.conflict");
       for (const key of new Set(keys)) {
         const row = this.database.readOne(
-          "SELECT level FROM marea_learning_progress WHERE class_id = ?1 AND student_id = ?2 AND criterion_key = ?3",
+          "SELECT level, json_array_length(definition_json, '$.levels') AS maximum FROM marea_learning_progress WHERE class_id = ?1 AND student_id = ?2 AND criterion_key = ?3",
           [classId, studentId, key],
         );
-        if (row === undefined) throw new TeacherDomainError("request.conflict");
+        if (row === undefined || level > Number(row.maximum))
+          throw new TeacherDomainError("request.conflict");
         this.database.execute(
           "INSERT INTO marea_learning_history (class_id, student_id, criterion_key, previous_level, level, reason, actor, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
           [classId, studentId, key, Number(row.level), level, reason, actor, now],

@@ -100,7 +100,8 @@ export function StudentProgress({
     entries.push(entry);
     skills.set(entry.skillId, entries);
   }
-  const consolidated = student.entries.filter((entry) => entry.level === 4).length;
+  const consolidated = student.entries.filter((entry) => entry.level >= entry.levels.length).length;
+  const maximum = Math.max(...student.entries.map((entry) => entry.levels.length));
   const long = student.entries.some((entry) => entry.notesLength > LONG_NOTES_CHARACTERS);
   return (
     <details className="progress-student" open={open}>
@@ -142,7 +143,7 @@ export function StudentProgress({
                 setLevel(Number(event.currentTarget.value));
               }}
             >
-              {[0, 1, 2, 3, 4].map((option) => (
+              {Array.from({ length: maximum + 1 }, (_, option) => (
                 <option key={option} value={option}>
                   {option}
                 </option>
@@ -161,6 +162,7 @@ export function StudentProgress({
               entry,
               m,
               blocked,
+              level,
               () => void adjust([entry.key], level),
               <>
                 <CriterionHistory
@@ -205,24 +207,30 @@ function criterion(
   entry: Entry,
   m: Model["m"],
   blocked: boolean,
+  level: number,
   setLevel: () => void,
   history: ReactNode,
 ) {
+  const maximum = entry.levels.length;
+  const tooHigh = level > maximum;
   return (
     <article className="progress-criterion" key={entry.key}>
       <p className="progress-statement">
         <strong>{entry.code}</strong> · {entry.statement}
       </p>
-      <p className="progress-level">{entry.level}/4</p>
+      <p className="progress-level">
+        {entry.level}/{maximum}
+      </p>
       <p className="progress-next">
-        {entry.level >= 4
+        {entry.level >= maximum
           ? m.consolidated
-          : `${m.nextLevel} ${String(entry.level + 1)}/4 · ${entry.levels[entry.level] ?? ""}`}
+          : `${m.nextLevel} ${String(entry.level + 1)}/${String(maximum)} · ${entry.levels.slice(entry.level, entry.level + 1).join("")}`}
       </p>
       <div className="progress-actions">
-        <button type="button" disabled={blocked} onClick={setLevel}>
+        <button type="button" disabled={blocked || tooHigh} onClick={setLevel}>
           {m.setLevel}
         </button>
+        {tooHigh && <small>{m.levelTooHigh.replace("{maximum}", String(maximum))}</small>}
         {history}
       </div>
     </article>
