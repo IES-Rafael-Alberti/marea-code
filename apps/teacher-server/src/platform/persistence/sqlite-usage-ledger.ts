@@ -134,12 +134,11 @@ export class SqliteUsageLedger implements UsageLedger {
 
   public lastAttempt(account: UsageAccount, requestId: string): number {
     const row = this.database.readOne(
-      `SELECT COALESCE(MAX(attempt), 0) AS attempt FROM marea_usage_attempts
-        WHERE run_id = ?1 AND purpose = ?2 AND request_id = ?3`,
+      `SELECT attempt FROM marea_usage_attempts
+        WHERE run_id = ?1 AND purpose = ?2 AND request_id = ?3 ORDER BY attempt DESC LIMIT 1`,
       [account.runId, account.purpose, requestId],
     );
-    if (row === undefined) throw new TeacherDomainError("request.conflict");
-    return rowInteger(row, "attempt");
+    return row === undefined ? 0 : rowInteger(row, "attempt");
   }
 
   public discardUnsent(reservationId: string): void {

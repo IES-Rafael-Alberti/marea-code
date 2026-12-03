@@ -94,6 +94,7 @@ export class EvaluationDraftGenerator {
       throw new EvaluationGenerationError("input-too-large");
     const account = { runId: input.runId, purpose: "evaluation" as const };
     this.options.ledger.configure(account, budget.evaluation, this.options.clock.now());
+    // Stryker disable next-line StringLiteral: every request reserves first, which replaces it.
     let reservationId = "";
     const budgeted = new BudgetedInferenceProvider({
       account,

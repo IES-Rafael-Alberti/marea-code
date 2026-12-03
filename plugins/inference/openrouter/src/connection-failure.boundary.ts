@@ -5,7 +5,7 @@ import { InferenceProviderError } from "@marea/plugin-api";
  * nobody listening. Bun uses its own names for some of them. Anything else, including a reset or
  * a timeout, may have happened after the provider received the request.
  */
-const NEVER_CONNECTED: ReadonlySet<string> = new Set([
+const NEVER_CONNECTED: ReadonlySet<unknown> = new Set([
   "ConnectionRefused",
   "ECONNREFUSED",
   "EAI_AGAIN",
@@ -21,7 +21,7 @@ export function sendFailure(error: unknown): InferenceProviderError {
   const code = error instanceof Error && "code" in error ? error.code : undefined;
   return new InferenceProviderError({
     code: "unavailable",
-    connection: typeof code === "string" && NEVER_CONNECTED.has(code) ? "none" : "lost",
+    connection: NEVER_CONNECTED.has(code) ? "none" : "lost",
     message: "The inference provider is unavailable.",
     retryable: true,
   });
