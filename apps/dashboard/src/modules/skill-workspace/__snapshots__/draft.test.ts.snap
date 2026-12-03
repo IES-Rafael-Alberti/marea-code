@@ -7,7 +7,7 @@ description: ''
 metadata:
   title: ''
 # Completa la descripción y el título. Conserva name al editar una skill existente.
-# Opcional: criterios con codigo, enunciado y exactamente cuatro niveles.
+# Opcional: criterios con codigo, enunciado y los niveles que necesites, de menor a mayor.
 # criterios:
 #   - codigo: local-1
 #     enunciado: Qué debe demostrar el alumno

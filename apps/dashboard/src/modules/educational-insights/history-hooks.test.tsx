@@ -80,3 +80,19 @@ it("shows a history failure and permits retry", async () => {
   expect(renderToStaticMarkup(render(history))).toContain('role="alert"');
   expect(button(render(history), model().m.history).disabled).toBe(false);
 });
+
+it("explains a level lowered by a change in the skill and keeps the teacher's own reasons", async () => {
+  mocked.client.mockResolvedValueOnce({
+    entries: [
+      { ...entry, previousLevel: 6, level: 4, reason: "levels-reduced", actor: "marea" },
+      { ...entry, id: 2, previousLevel: 4, level: 3, reason: "Reviewed in class", actor: "t1" },
+    ],
+  });
+  button(render(history), model().m.history).onClick?.();
+  await vi.advanceTimersByTimeAsync(1);
+  const html = renderToStaticMarkup(render(history));
+  expect(html).toContain(
+    "6 → 4. Nivel reducido porque la skill tiene ahora menos niveles (marea)</li>",
+  );
+  expect(html).toContain("4 → 3. Reviewed in class (t1)</li>");
+});

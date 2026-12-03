@@ -8,7 +8,7 @@ import type { fixture } from "./insights.fixture.js";
 interface Criterion {
   code: string;
   statement: string;
-  levels: readonly [string, string, string, string] | null;
+  levels: readonly string[] | null;
 }
 export function capture(
   f: ReturnType<typeof fixture>,

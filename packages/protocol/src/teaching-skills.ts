@@ -43,15 +43,14 @@ export const SkillFileSchema = z
   )
   .readonly();
 
+/** A technical bound far above any real progression; each skill chooses its own number. */
+export const MAX_CRITERION_LEVELS = 256;
 const criterionLevel = z.string().min(1).max(1_024);
 export const SkillCriterionSchema = z
   .object({
     code: z.string().min(1).max(64),
     statement: z.string().max(1_024),
-    levels: z
-      .tuple([criterionLevel, criterionLevel, criterionLevel, criterionLevel])
-      .readonly()
-      .nullable(),
+    levels: z.array(criterionLevel).min(1).max(MAX_CRITERION_LEVELS).readonly().nullable(),
   })
   .strict()
   .readonly();

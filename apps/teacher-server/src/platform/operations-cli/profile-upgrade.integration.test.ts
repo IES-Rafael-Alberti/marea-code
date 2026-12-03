@@ -52,11 +52,13 @@ describe("explicit offline profile upgrade", () => {
           command: "installation upgrade-profiles --input <private-json-with-new-backup-name>",
           release: { ready: true },
           rollback: expect.stringContaining("current deletion index") as unknown,
-          recovery: expect.stringContaining("schema 17 is committed") as unknown,
+          recovery: expect.stringContaining(
+            "schema 9 to 17 requires a new backup name and retry; schema 18 is committed",
+          ) as unknown,
         },
       });
       expect(await owned.app.upgradeProfiles("before-profiles")).toEqual({
-        schemaVersion: 17,
+        schemaVersion: 18,
         backupPath: join(f.root, "backups", "before-profiles"),
       });
       expect(
@@ -76,7 +78,7 @@ describe("explicit offline profile upgrade", () => {
     }
     const restarted = open(f);
     try {
-      expect(restarted.app.activate()).toEqual({ schemaVersion: 17 });
+      expect(restarted.app.activate()).toEqual({ schemaVersion: 18 });
       expect(await readInstallationStatus(f.root)).toMatchObject({
         profileUpgrade: { state: "active" },
       });
@@ -101,7 +103,7 @@ describe("explicit offline profile upgrade", () => {
     try {
       expect(educational.app.activate()).toEqual({ schemaVersion: 11 });
       expect(await educational.app.upgradeProfiles("before-identities")).toMatchObject({
-        schemaVersion: 17,
+        schemaVersion: 18,
       });
       expect(
         inspectSqliteSchemaVersion({
@@ -124,7 +126,7 @@ describe("explicit offline profile upgrade", () => {
         owned.close();
       }
       expect(inspectSqliteSchemaVersion({ databasePath: f.databasePath })).toBe(
-        step === "backed-up" ? 9 : 17,
+        step === "backed-up" ? 9 : 18,
       );
       expect(
         inspectSqliteSchemaVersion({
@@ -135,7 +137,7 @@ describe("explicit offline profile upgrade", () => {
       try {
         await expect(restarted.app.upgradeProfiles("interrupted")).rejects.toThrow();
         if (step === "backed-up")
-          expect(await restarted.app.upgradeProfiles("retry")).toMatchObject({ schemaVersion: 17 });
+          expect(await restarted.app.upgradeProfiles("retry")).toMatchObject({ schemaVersion: 18 });
       } finally {
         restarted.close();
       }

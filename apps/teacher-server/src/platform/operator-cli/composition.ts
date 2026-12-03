@@ -7,20 +7,10 @@ import {
   RevisionIdSchema,
 } from "@marea/protocol";
 import {
-  createAuditMigrationCatalog,
-  createProfileMigrationCatalog,
-  createEducationalMigrationCatalog,
-  createStudentIdentityMigrationCatalog,
-  createObservabilityMigrationCatalog,
-  createSkillAssignmentMigrationCatalog,
-  createRunClosureMigrationCatalog,
-  createLearningNotesMigrationCatalog,
-  createModelResponseMigrationCatalog,
   initializeSqliteStorage,
   inspectSqliteSchemaVersion,
   type SqliteStorage,
 } from "@marea/sqlite-storage";
-import { createMigrationCatalog } from "@marea/sqlite-storage/migrations";
 import type { InstallationCapability } from "../../governance/authority.js";
 import { createGovernanceOperatorApplication } from "../../governance/operator-application.boundary.js";
 import { bunArgon2idPasswordHasher } from "../../identity/password-hasher.boundary.js";
@@ -39,6 +29,7 @@ import { BundledSkillSource } from "../../teaching/skills/bundled-skill-source.b
 import type { ComposedInstallation } from "./cli.js";
 import { OperatorCliError } from "./errors.js";
 import { currentUid, overlapsInstallationPaths, privateDescendantKind } from "./private-path.js";
+import { requireSchemaCatalog } from "./schema-catalog.js";
 
 const Owner = z.object({ id: z.string(), root: z.string() }).strict();
 const ConfigSchema = z
@@ -109,7 +100,7 @@ export function createOperatorCliApplication(
 ): ComposedInstallation {
   capability.assertOwned();
   const version = inspectSqliteSchemaVersion({ databasePath: config.databasePath });
-  const schema = operatorSchema(version);
+  const schema = requireSchemaCatalog(version);
   const activated = schema !== "application";
   // After OPERATIONS activation, account creation consults the deletion index of this installation.
   const authority = activated
@@ -199,18 +190,4 @@ export function composeInstallation(capability: InstallationCapability): Compose
     if (error instanceof OperatorCliError) throw error;
     throw unavailable();
   }
-}
-
-function operatorSchema(version: number) {
-  if (version === createModelResponseMigrationCatalog().length) return "model-responses";
-  if (version === createLearningNotesMigrationCatalog().length) return "learning-notes";
-  if (version === createRunClosureMigrationCatalog().length) return "run-closure";
-  if (version === createSkillAssignmentMigrationCatalog().length) return "skill-assignments";
-  if (version === createObservabilityMigrationCatalog().length) return "observability";
-  if (version === createStudentIdentityMigrationCatalog().length) return "student-identities";
-  if (version === createEducationalMigrationCatalog().length) return "educational-insights";
-  if (version === createProfileMigrationCatalog().length) return "dashboard-profiles";
-  if (version === createAuditMigrationCatalog().length) return "retention-audit";
-  if (version === createMigrationCatalog().length) return "application";
-  throw unavailable();
 }

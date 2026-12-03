@@ -52,6 +52,8 @@
   "interrupted": "Interrumpido",
   "invalidated": "Evidencias eliminadas",
   "level": "Nivel",
+  "levelTooHigh": "El nivel más alto de este criterio es {maximum}",
+  "levelsReduced": "Nivel reducido porque la skill tiene ahora menos niveles",
   "loading": "Cargando…",
   "low": "Confianza baja",
   "map": "Mapa de atención",

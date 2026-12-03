@@ -34,7 +34,7 @@ export const progressSchema = z.object({
       code: z.string(),
       statement: z.string(),
       level: z.number(),
-      levels: z.array(z.string()).length(4),
+      levels: z.array(z.string()).min(1),
       epoch: z.number(),
       notesLength: z.number(),
     }),

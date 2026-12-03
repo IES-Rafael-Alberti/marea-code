@@ -2,6 +2,7 @@ import * as z from "zod";
 import { CurrentProtocolVersionSchema } from "./version.js";
 import { RequestIdSchema, SkillIdSchema } from "./identifiers.js";
 import { UtcTimestampSchema } from "./runs.js";
+import { MAX_CRITERION_LEVELS } from "./teaching-skills.js";
 
 export const EDUCATIONAL_INSIGHTS_PATH = "/api/v1/dashboard/educational-insights";
 export const MAX_INSIGHTS_BYTES = 4 * 1024 * 1024;
@@ -14,16 +15,18 @@ export const MAX_LEARNING_NOTES_CHARACTERS = 200_000;
 /** Request bodies stay bounded while admitting a full notes text, even if JSON escapes it. */
 export const MAX_INSIGHTS_REQUEST_BYTES = 2 * 1024 * 1024;
 const id = z.string().min(1).max(256);
-const level = z.number().int().min(0).max(4);
+const level = z.number().int().min(0).max(MAX_CRITERION_LEVELS);
+/** History reason of a level lowered because the skill now has fewer; the dashboard translates it. */
+export const LEVELS_REDUCED_REASON = "levels-reduced";
 export const LearningTargetSchema = z
   .object({
     key: id,
     skillId: SkillIdSchema,
     code: z.string().min(1).max(64),
     statement: z.string().max(1024),
-    levels: z.array(z.string().max(1024)).length(4),
+    levels: z.array(z.string().max(1024)).min(1).max(MAX_CRITERION_LEVELS),
     achieved: level,
-    target: z.number().int().min(1).max(4),
+    target: z.number().int().min(1).max(MAX_CRITERION_LEVELS),
     epoch: z.number().int().nonnegative(),
   })
   .strict();

@@ -324,7 +324,7 @@ it.each([undefined, "Previous guidance"])("edits adaptive learning notes (%s)", 
         edit={edit}
       />,
     ),
-  ).toContain(" · 2/4");
+  ).toContain(" · Level 2</legend>");
   const notes = elements.filter((element) => element.type === "textarea")[3];
   expect(notes?.props.value).toBe(learningNote ?? "");
   notes?.props.onChange?.({ currentTarget: { value: "Practice independently" } });

@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { SkillFrontmatterSchema } from "./skill-markdown.js";
-it("shares the full Markdown frontmatter contract, including optional four-level criteria", () => {
+it("shares the full Markdown frontmatter contract, including optional criterion levels", () => {
   const minimal = { name: "testing", description: "Practice" };
   expect(SkillFrontmatterSchema.parse(minimal)).toEqual(minimal);
   const criterion = {
@@ -34,8 +34,8 @@ it("shares the full Markdown frontmatter contract, including optional four-level
     { codigo: "a\tb" },
     { enunciado: "a\nb" },
     { enunciado: "a".repeat(1025) },
-    { niveles: ["a", "b", "c"] },
-    { niveles: ["a", "b", "c", "d", "e"] },
+    { niveles: [] },
+    { niveles: Array.from({ length: 257 }, () => "a") },
     { niveles: ["a", "b", "c", " "] },
     { niveles: ["a", "b", "c", "d\te"] },
     { niveles: ["a", "b", "c", "d".repeat(1025)] },
@@ -44,6 +44,16 @@ it("shares the full Markdown frontmatter contract, including optional four-level
       SkillFrontmatterSchema.safeParse({ ...minimal, criterios: [{ ...criterion, ...patch }] })
         .success,
     ).toBe(false);
+});
+it.each([1, 3, 6, 256])("accepts a criterion with %i levels", (count) => {
+  const niveles = Array.from({ length: count }, (_, index) => `Level ${String(index + 1)}`);
+  expect(
+    SkillFrontmatterSchema.parse({
+      name: "testing",
+      description: "Practice",
+      criterios: [{ codigo: "local", niveles }],
+    }).criterios?.[0]?.niveles,
+  ).toEqual(niveles);
 });
 it("trims criterion statements and identifies disallowed control characters precisely", () => {
   const base = { name: "testing", description: "Practice" };

@@ -154,3 +154,10 @@ it("keeps the learning notes fields and the session notice", async () => {
   const old = { ...student(null).students[0], entries: [{ ...criterion, notesLength: "1" }] };
   expect(overviewSchema.safeParse({ students: [old], next: null }).success).toBe(false);
 });
+
+it("accepts any number of levels from one", async () => {
+  const { progressSchema } = await load();
+  const accepts = (levels: string[]) =>
+    progressSchema.safeParse({ revision: "r", entries: [{ ...criterion, levels }] }).success;
+  expect([["1"], ["1", "2", "3", "4", "5"], []].map(accepts)).toEqual([true, true, false]);
+});

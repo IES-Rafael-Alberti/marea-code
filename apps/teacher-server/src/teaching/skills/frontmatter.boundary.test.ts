@@ -191,7 +191,7 @@ criterios:
     ["name: testing\ndescription: ok\nmetadata: []", "metadata"],
     ["name: testing\ndescription: ok\ncriterios: wrong", "criterios"],
     [
-      "name: testing\ndescription: ok\ncriterios:\n  - codigo: RA\n    niveles: [one, two]",
+      "name: testing\ndescription: ok\ncriterios:\n  - codigo: RA\n    niveles: []",
       "criterios.0.niveles",
     ],
   ])("reports an actionable schema error for %s", (yaml, field) => {

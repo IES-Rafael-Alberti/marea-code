@@ -178,7 +178,7 @@ it("edits exact Markdown without rewriting it and reports actionable validation 
     [
       text.replace(
         "description: Practice",
-        "description: Practice\ncriterios: [{codigo: x, niveles: [one]}]",
+        "description: Practice\ncriterios: [{codigo: x, niveles: []}]",
       ),
       "invalidCriteria",
     ],

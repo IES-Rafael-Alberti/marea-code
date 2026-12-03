@@ -45,7 +45,7 @@ describe("educational dashboard views", () => {
     ])
       expect(html).toContain(`<i aria-hidden="true"></i>${label}</li>`);
   });
-  it("shows the four criteria levels and requires a reason before adjusting", () => {
+  it("shows the levels of each criterion and requires a reason before adjusting", () => {
     const state = model();
     const html = renderToStaticMarkup(
       <StudentProgress
@@ -57,8 +57,7 @@ describe("educational dashboard views", () => {
           entries: [
             criterion,
             { ...criterion, key: "done", code: "C2", level: 4 },
-            // A malformed definition without level texts still names the next level.
-            { ...criterion, key: "bare", code: "C3", levels: [] },
+            { ...criterion, key: "six", code: "C3", levels: ["1", "2", "3", "4", "5", "6"] },
             { ...criterion, key: "loops", code: "C4", skillId: "teacher/class:a/loops" },
           ],
         }}
@@ -81,7 +80,12 @@ describe("educational dashboard views", () => {
       '<p class="progress-next">Consolidado: deja de ser foco de los ejercicios</p>',
     );
     expect(html).toContain('<button type="button" disabled="">Fijar nivel</button>');
-    expect(html).toContain('<p class="progress-next">Próximo nivel 3/4 · </p>');
+    expect(html).toContain(
+      '<p class="progress-level">2/6</p><p class="progress-next">Próximo nivel 3/6 · 3</p>',
+    );
+    // The form offers every level up to the longest progression.
+    expect(html).toContain('<option value="6">6</option></select>');
+    expect(html).not.toContain("nivel más alto");
     expect(html).toContain("Historial");
   });
   it("shows provisional sources and authorized student names in reports", () => {

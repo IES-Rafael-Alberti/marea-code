@@ -1,5 +1,5 @@
 import { afterEach, vi } from "vitest";
-import { createLearningNotesMigrationCatalog } from "@marea/sqlite-storage/catalogs";
+import { createCriterionLevelsMigrationCatalog } from "@marea/sqlite-storage/catalogs";
 import { InsightsRequestSchema } from "@marea/protocol";
 import { evaluationFixture, NOW } from "../../test-support/evaluation-fixture.js";
 import { SYNTHETIC_ROUTE_BUDGET } from "../../test-support/usage-fixture.js";
@@ -14,7 +14,7 @@ export function fixture() {
   disposers.push(() => {
     f.database.close();
   });
-  for (const migration of createLearningNotesMigrationCatalog().slice(8))
+  for (const migration of createCriterionLevelsMigrationCatalog().slice(8))
     for (const sql of migration.statements) f.database.executeScript(sql);
   let now = NOW;
   const route = {

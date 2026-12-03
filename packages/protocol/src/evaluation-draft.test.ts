@@ -82,7 +82,7 @@ describe("private evaluation draft protocol", () => {
   });
 
   it("bounds adaptive guidance and accepts every attempted learning level", () => {
-    for (const levelAttempted of [1, 2, 3, 4]) {
+    for (const levelAttempted of [1, 4, 256]) {
       const value = { ...assessment, levelAttempted, learningNote: "Practice independently" };
       expect(CriterionAssessmentSchema.parse(value)).toEqual(value);
     }
@@ -93,7 +93,7 @@ describe("private evaluation draft protocol", () => {
     for (const invalid of [
       { learningNote: "n".repeat(1001) },
       { levelAttempted: 0 },
-      { levelAttempted: 5 },
+      { levelAttempted: 257 },
       { levelAttempted: 1.5 },
     ])
       expect(CriterionAssessmentSchema.safeParse({ ...assessment, ...invalid }).success).toBe(

@@ -9,7 +9,7 @@ export type SkillProvenance = "marea" | "teacher" | "center";
 export interface SkillCriterion {
   readonly code: string;
   readonly statement: string;
-  readonly levels: readonly [string, string, string, string] | null;
+  readonly levels: readonly string[] | null;
 }
 
 export interface SkillSummary {

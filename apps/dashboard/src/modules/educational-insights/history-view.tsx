@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type * as z from "zod";
+import { LEVELS_REDUCED_REASON } from "@marea/protocol";
 import type { DashboardLocale } from "../../messages.js";
 import type { insightsClient } from "./client.js";
 import { historySchema } from "./schemas.js";
@@ -55,7 +56,8 @@ export function CriterionHistory(props: {
           <ol>
             {entries.map((e) => (
               <li key={e.id}>
-                {e.createdAt}: {e.previousLevel} → {e.level}. {e.reason} ({e.actor})
+                {e.createdAt}: {e.previousLevel} → {e.level}.{" "}
+                {e.reason === LEVELS_REDUCED_REASON ? m.levelsReduced : e.reason} ({e.actor})
               </li>
             ))}
           </ol>
