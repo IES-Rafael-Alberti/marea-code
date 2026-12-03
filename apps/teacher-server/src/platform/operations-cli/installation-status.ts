@@ -3,14 +3,7 @@ import { join } from "node:path";
 
 import {
   createAuditMigrationCatalog,
-  createProfileMigrationCatalog,
-  createEducationalMigrationCatalog,
-  createStudentIdentityMigrationCatalog,
-  createObservabilityMigrationCatalog,
-  createSkillAssignmentMigrationCatalog,
-  createRunClosureMigrationCatalog,
-  createLearningNotesMigrationCatalog,
-  createModelResponseMigrationCatalog,
+  currentSqliteSchema,
   inspectSqliteSchemaVersion,
 } from "@marea/sqlite-storage";
 
@@ -22,6 +15,7 @@ import {
   OperatorCliError,
   type ExitCode,
 } from "../operator-cli/errors.js";
+import { schemaCatalogFor } from "../operator-cli/schema-catalog.js";
 import { createFileHostStatus } from "../teacher-host/host-status.boundary.js";
 import { readTeacherHostConfig } from "../teacher-host/teacher-host-config.js";
 import { profileReleaseReadiness } from "./profile-release-readiness.js";
@@ -38,17 +32,11 @@ export async function readInstallationStatus(root: string): Promise<Summary> {
     ? inspectSqliteSchemaVersion({ databasePath: config.databasePath })
     : null;
   // Each activated schema is a supported running mode; anything else upgrades from schema 9.
-  const supported =
-    [
-      createStudentIdentityMigrationCatalog().length,
-      createObservabilityMigrationCatalog().length,
-      createSkillAssignmentMigrationCatalog().length,
-      createRunClosureMigrationCatalog().length,
-      createLearningNotesMigrationCatalog().length,
-      createModelResponseMigrationCatalog().length,
-      createEducationalMigrationCatalog().length,
-      createProfileMigrationCatalog().length,
-    ].find((version) => version === schemaVersion) ?? createAuditMigrationCatalog().length;
+  const catalog = schemaCatalogFor(schemaVersion);
+  const activated = catalog !== undefined && catalog !== "application";
+  const audit = createAuditMigrationCatalog().length;
+  const supported = (activated ? schemaVersion : null) ?? audit;
+  const current = currentSqliteSchema().version;
   // Older schemas are activated forward; a newer one belongs to a later release.
   const upgrade =
     schemaVersion === null
@@ -70,23 +58,14 @@ export async function readInstallationStatus(root: string): Promise<Summary> {
           statusPath: hostConfig.statusPath,
         });
   return {
-    ...(schemaVersion === 9 ||
-    schemaVersion === 10 ||
-    schemaVersion === 11 ||
-    schemaVersion === 12 ||
-    schemaVersion === 13 ||
-    schemaVersion === 14 ||
-    schemaVersion === 15 ||
-    schemaVersion === 16 ||
-    schemaVersion === 17
+    ...(activated
       ? {
           profileUpgrade: {
-            targetSchemaVersion: 17,
-            state: schemaVersion === 17 ? "active" : "available-offline",
+            targetSchemaVersion: current,
+            state: schemaVersion === current ? "active" : "available-offline",
             release: profileReleaseReadiness(root, config.releaseId),
             command: "installation upgrade-profiles --input <private-json-with-new-backup-name>",
-            recovery:
-              "After interruption inspect status: schema 9, 10, 11, 12, 13, 14, 15 or 16 requires a new backup name and retry; schema 17 is committed. Recover abandoned ownership through the existing lock workflow.",
+            recovery: `After interruption inspect status: schema ${String(audit)} to ${String(current - 1)} requires a new backup name and retry; schema ${String(current)} is committed. Recover abandoned ownership through the existing lock workflow.`,
             rollback:
               "Stop the host. Use backup restore into an isolated destination; reconcile against the current deletion index. Switch the restored database, matching previous binaries/assets/config together under installation ownership; retain the current deletion index. Never downgrade the live database or copy an old deletion index.",
           },

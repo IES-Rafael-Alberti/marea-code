@@ -93,7 +93,7 @@ export function createOperationsApplication(
   const schemaVersion = existsSync(config.databasePath)
     ? inspectSqliteSchemaVersion({ databasePath: config.databasePath })
     : null;
-  const stored = schemaVersion === null ? undefined : schemaCatalogFor(schemaVersion);
+  const stored = schemaCatalogFor(schemaVersion);
   const activated = stored !== undefined && stored !== "application";
   let activeSchema: SqliteSchemaCatalog = activated ? stored : "retention-audit";
   const storageConfiguration = parseStorageConfiguration({

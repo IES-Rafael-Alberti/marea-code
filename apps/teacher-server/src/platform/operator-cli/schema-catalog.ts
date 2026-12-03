@@ -13,9 +13,9 @@ import {
   type SqliteSchemaCatalog,
 } from "@marea/sqlite-storage";
 
-/** The catalog that a stored schema version belongs to; undefined when no catalog ends there. */
-export function schemaCatalogFor(version: number): SqliteSchemaCatalog | undefined {
-  return new Map<number, SqliteSchemaCatalog>([
+/** The catalog that a stored schema version belongs to; undefined without a database or for an unknown version. */
+export function schemaCatalogFor(version: number | null): SqliteSchemaCatalog | undefined {
+  return new Map<number | null, SqliteSchemaCatalog>([
     [createMigrationCatalog().length, "application"],
     [createAuditMigrationCatalog().length, "retention-audit"],
     [createProfileMigrationCatalog().length, "dashboard-profiles"],

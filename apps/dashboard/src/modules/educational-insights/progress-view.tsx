@@ -224,7 +224,7 @@ function criterion(
       <p className="progress-next">
         {entry.level >= maximum
           ? m.consolidated
-          : `${m.nextLevel} ${String(entry.level + 1)}/${String(maximum)} · ${entry.levels.slice(entry.level, entry.level + 1).join("")}`}
+          : `${m.nextLevel} ${String(entry.level + 1)}/${String(maximum)} · ${String(entry.levels[entry.level])}`}
       </p>
       <div className="progress-actions">
         <button type="button" disabled={blocked || tooHigh} onClick={setLevel}>
