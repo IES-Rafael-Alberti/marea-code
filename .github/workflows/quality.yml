@@ -44,6 +44,8 @@ jobs:
         run: bun run quality:checks
 
       - name: Audit dependencies and verify local mitigation
+        # The Security workflow audits every pull request and push to main. Releases call this one.
+        if: github.event_name != 'pull_request' && github.event_name != 'push'
         run: bun run release:audit
 
   skills-browser:
