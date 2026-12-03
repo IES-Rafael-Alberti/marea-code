@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { toInternalToolName, toPublicToolName } from "./tool-names.js";
+import { DEEPAGENTS_BUILT_IN_TOOLS, toInternalToolName, toPublicToolName } from "./tool-names.js";
 
 const publicNames = {
   marea_write_file: "write_file",
@@ -25,4 +25,19 @@ describe("tool names", () => {
     expect(toPublicToolName("write_todos")).toBe("write_todos");
     expect(toInternalToolName("write_todos")).toBe("write_todos");
   });
+});
+
+it("lists every built-in DeepAgents tool, so none of them reaches the model", () => {
+  expect([...DEEPAGENTS_BUILT_IN_TOOLS].toSorted()).toEqual([
+    "delete",
+    "edit_file",
+    "execute",
+    "glob",
+    "grep",
+    "ls",
+    "read_file",
+    "task",
+    "write_file",
+    "write_todos",
+  ]);
 });
