@@ -29,7 +29,10 @@ export interface PromptCompositionInput {
 export interface ComposedTeachingPrompt {
   readonly prompt: PromptSnapshot;
   readonly layers: readonly VersionedPromptLayer[];
-  /** Execute once as a read-only logical turn; never fabricate a user message. */
+  /**
+   * Execute once as a read-only logical turn; never record a user message for it. The gateway adds
+   * the one providers need only to the request it sends them.
+   */
   readonly startup: VersionedPromptLayer | null;
 }
 
