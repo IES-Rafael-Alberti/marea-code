@@ -133,6 +133,21 @@ export class SqliteUsageLedger implements UsageLedger {
     });
   }
 
+  public lastAttempt(account: UsageAccount, requestId: string): number {
+    const row = this.database.readOne(
+      `SELECT attempt FROM marea_usage_attempts
+        WHERE run_id = ?1 AND purpose = ?2 AND request_id = ?3 ORDER BY attempt DESC LIMIT 1`,
+      [account.runId, account.purpose, requestId],
+    );
+    return row === undefined ? 0 : rowInteger(row, "attempt");
+  }
+
+  public discardUnsent(reservationId: string): void {
+    this.database.execute("DELETE FROM marea_usage_attempts WHERE id = ?1 AND state = 'unknown'", [
+      reservationId,
+    ]);
+  }
+
   public recordAnswer(reservationId: string, answer: ModelAnswer): void {
     this.database.execute("UPDATE marea_usage_attempts SET response_json = ?2 WHERE id = ?1", [
       reservationId,

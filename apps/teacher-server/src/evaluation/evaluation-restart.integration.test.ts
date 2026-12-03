@@ -73,6 +73,13 @@ describe("evaluation host durable recovery", () => {
     });
     try {
       module.recoverAfterExclusiveStartup();
+      expect(module.service.query(teacher, query).evaluation).toMatchObject({ state: "queued" });
+      // It ends abruptly again while running: one resume was enough.
+      expect(new SqliteEvaluationRepository(database).claim("worker:again", NOW)).toMatchObject({
+        evaluationId: "evaluation:1",
+        resumed: true,
+      });
+      module.recoverAfterExclusiveStartup();
       expect(module.service.query(teacher, query).evaluation).toMatchObject({
         state: "failed",
         failure: "interrupted",

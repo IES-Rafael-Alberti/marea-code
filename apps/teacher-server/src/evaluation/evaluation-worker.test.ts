@@ -3,12 +3,14 @@ import { describe, expect, it, vi } from "vitest";
 
 import { EVALUATION_DRAFT, evaluationFixture, NOW } from "../../test-support/evaluation-fixture.js";
 import type { EvaluationClaim } from "./contracts.js";
+import { EvaluationConnectionError } from "./generation-error.js";
 import { EVALUATION_CONCURRENCY, EvaluationWorker } from "./evaluation-worker.js";
 
 /** A repository that hands each queued evaluation to exactly one caller, in order. */
 function setup(
   queued: number,
   generate: (claim: EvaluationClaim, signal: AbortSignal) => Promise<EvaluationDraft>,
+  resumed = false,
 ) {
   const fixture = evaluationFixture();
   fixture.queue();
@@ -21,9 +23,11 @@ function setup(
           ...template,
           evaluationId: `evaluation:${String(next++)}`,
           workerToken,
+          resumed,
         } satisfies EvaluationClaim)
       : null,
   );
+  const requeue = vi.spyOn(fixture.repository, "requeue");
   const finish = vi.spyOn(fixture.repository, "finish").mockImplementation(() => {
     // Results are observed through the spy instead of being stored.
   });
@@ -37,6 +41,7 @@ function setup(
   return {
     claim,
     finish,
+    requeue,
     worker,
     close: () => {
       fixture.database.close();
@@ -82,7 +87,7 @@ describe("evaluation worker slots", () => {
     }
   });
 
-  it("records a stopped generation as interrupted without waiting for a provider that ignores it", async () => {
+  it("returns a stopped generation to the queue without waiting for a provider that ignores it", async () => {
     let seen: AbortSignal | undefined;
     const test = setup(1, (_claim, signal) => {
       seen = signal;
@@ -96,10 +101,11 @@ describe("evaluation worker slots", () => {
       });
       controller.abort();
       expect(seen?.aborted).toBe(true);
-      expect(await slot).toBe(true);
-      expect(test.finish.mock.calls.map(([claim, result]) => [claim.evaluationId, result])).toEqual(
-        [["evaluation:0", "interrupted"]],
-      );
+      expect(await slot).toBe(false);
+      expect(test.finish).not.toHaveBeenCalled();
+      expect(test.requeue.mock.calls.map(([claim, cause]) => [claim.evaluationId, cause])).toEqual([
+        ["evaluation:0", "waiting"],
+      ]);
     } finally {
       test.close();
     }
@@ -142,15 +148,50 @@ describe("evaluation worker slots", () => {
     }
   });
 
-  it("records a generation that settles after a stop as interrupted", async () => {
+  it("returns a generation that fails because of the stop to the queue", async () => {
     const controller = new AbortController();
     const test = setup(1, () => {
       controller.abort();
-      return Promise.resolve(EVALUATION_DRAFT);
+      return Promise.reject(new EvaluationConnectionError("lost"));
     });
     try {
-      expect(await test.worker.runNext(controller.signal)).toBe(true);
-      expect(test.finish.mock.calls[0]?.[1]).toBe("interrupted");
+      expect(await test.worker.runNext(controller.signal)).toBe(false);
+      expect(test.finish).not.toHaveBeenCalled();
+      expect(test.requeue.mock.calls.map(([, cause]) => cause)).toEqual(["waiting"]);
+    } finally {
+      test.close();
+    }
+  });
+
+  it.each([
+    { connection: "none", resumed: false, requeued: ["waiting"], finished: [] },
+    { connection: "none", resumed: true, requeued: ["waiting"], finished: [] },
+    { connection: "lost", resumed: false, requeued: ["cut"], finished: [] },
+    { connection: "lost", resumed: true, requeued: [], finished: ["inference-failed"] },
+  ] as const)(
+    "waits for the next tick with connection $connection and resumed $resumed",
+    async ({ connection, resumed, requeued, finished }) => {
+      const test = setup(
+        1,
+        () => Promise.reject(new EvaluationConnectionError(connection)),
+        resumed,
+      );
+      try {
+        expect(await test.worker.runNext(new AbortController().signal)).toBe(false);
+        expect(test.requeue.mock.calls.map(([, cause]) => cause)).toEqual(requeued);
+        expect(test.finish.mock.calls.map(([, result]) => result)).toEqual(finished);
+      } finally {
+        test.close();
+      }
+    },
+  );
+
+  it("goes on with the next evaluation after one that failed by itself", async () => {
+    const test = setup(1, () => Promise.reject(new Error("private provider detail")));
+    try {
+      expect(await test.worker.runNext(new AbortController().signal)).toBe(true);
+      expect(test.finish.mock.calls.map(([, result]) => result)).toEqual(["inference-failed"]);
+      expect(test.requeue).not.toHaveBeenCalled();
     } finally {
       test.close();
     }

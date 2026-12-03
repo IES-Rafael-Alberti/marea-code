@@ -264,6 +264,8 @@ describe("durable evaluation lifecycle", () => {
     const test = evaluationFixture();
     try {
       const original = test.queue();
+      expect(test.repository.claim("worker:0", NOW)).toMatchObject({ resumed: false });
+      test.repository.recoverInterrupted("2026-09-07T00:00:00.000Z");
       const claim = test.repository.claim("worker:1", NOW);
       if (claim === null) throw new Error("Expected claimed work.");
       test.repository.recoverInterrupted("2026-09-08T00:00:00.000Z");

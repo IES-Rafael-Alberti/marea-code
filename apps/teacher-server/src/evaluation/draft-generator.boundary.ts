@@ -1,4 +1,4 @@
-import type { InferenceProvider } from "@marea/plugin-api";
+import type { InferenceProvider, InferenceProviderEvent } from "@marea/plugin-api";
 import {
   EvaluationDraftSchema,
   MAX_EVALUATION_DRAFT_BYTES,
@@ -8,11 +8,13 @@ import * as z from "zod";
 
 import { BudgetedInferenceProvider } from "../model-gateway/budgeted-provider.boundary.js";
 import { cancellationFor } from "../model-gateway/inference-cancellation.js";
+import { inferenceFailure } from "../model-gateway/inference-failure.boundary.js";
 import type { ModelGatewayClock } from "../model-gateway/contracts.js";
 import type { UsageLedger } from "../model-gateway/usage-ledger.js";
 import type { EvaluationClaim } from "./contracts.js";
 import { MAX_EVALUATION_INPUT_BYTES } from "./evaluation-input.js";
 import {
+  EvaluationConnectionError,
   EvaluationGenerationError,
   type EvaluationDraftDiagnostic,
   type InvalidDraftReason,
@@ -47,6 +49,21 @@ export interface DraftGeneratorOptions {
 
 const ignoreDiagnostic = (): void => undefined;
 
+/** The same events, with a failed connection told apart from a failed evaluation. */
+async function* connected(
+  events: AsyncIterable<InferenceProviderEvent>,
+  neverSent: () => void,
+): AsyncIterable<InferenceProviderEvent> {
+  try {
+    yield* events;
+  } catch (error) {
+    const { connection } = inferenceFailure(error);
+    if (connection === undefined) throw error;
+    if (connection === "none") neverSent();
+    throw new EvaluationConnectionError(connection);
+  }
+}
+
 export class EvaluationDraftGenerator {
   public constructor(private readonly options: DraftGeneratorOptions) {}
 
@@ -77,12 +94,16 @@ export class EvaluationDraftGenerator {
       throw new EvaluationGenerationError("input-too-large");
     const account = { runId: input.runId, purpose: "evaluation" as const };
     this.options.ledger.configure(account, budget.evaluation, this.options.clock.now());
+    // Stryker disable next-line StringLiteral: every request reserves first, which replaces it.
+    let reservationId = "";
     const budgeted = new BudgetedInferenceProvider({
       account,
       ledger: this.options.ledger,
       provider,
       clock: this.options.clock,
-      createReservationId: this.options.createReservationId,
+      createReservationId: () => (reservationId = this.options.createReservationId()),
+      // A resumed evaluation is the same request, so its attempts continue the recorded ones.
+      previousAttempts: this.options.ledger.lastAttempt(account, claim.evaluationId),
       requestId: claim.evaluationId,
       providerInputTokenCeiling: budget.inputTokenCeiling,
     });
@@ -102,20 +123,26 @@ export class EvaluationDraftGenerator {
       }
       return new EvaluationGenerationError("invalid-draft");
     };
-    for await (const event of budgeted.stream(
-      {
-        requestId: claim.evaluationId,
-        upstreamModel: selection.model,
-        maxOutputTokens: EVALUATION_OUTPUT_TOKENS,
-        preferModelMaxOutput: true,
-        tools: [],
-        messages: [
-          { role: "system", content: system },
-          { role: "user", content: material },
-        ],
+    const events = connected(
+      budgeted.stream(
+        {
+          requestId: claim.evaluationId,
+          upstreamModel: selection.model,
+          maxOutputTokens: EVALUATION_OUTPUT_TOKENS,
+          preferModelMaxOutput: true,
+          tools: [],
+          messages: [
+            { role: "system", content: system },
+            { role: "user", content: material },
+          ],
+        },
+        cancellationFor(signal),
+      ),
+      () => {
+        this.options.ledger.discardUnsent(reservationId);
       },
-      cancellationFor(signal),
-    )) {
+    );
+    for await (const event of events) {
       if (event.type === "tool-call") throw invalid("tool-call");
       if (event.type === "text-delta") {
         bytes += Buffer.byteLength(event.text);

@@ -14,6 +14,8 @@ export interface EvaluationClaim {
   readonly evaluationId: string;
   readonly workerToken: string;
   readonly input: EvaluationInput;
+  /** It already went back to the queue once after a cut, so the next cut is final. */
+  readonly resumed: boolean;
 }
 
 export interface QueueEvaluationInput {
@@ -46,5 +48,11 @@ export interface EvaluationRepository {
   cancel(input: CancelEvaluationInput): TeacherEvaluation;
   claim(workerToken: string, now: string): EvaluationClaim | null;
   finish(claim: EvaluationClaim, result: EvaluationDraft | EvaluationFailure, now: string): void;
+  /**
+   * Returns a claimed evaluation to its place in the queue. A cut the server did not choose is
+   * remembered, because an evaluation resumes after one of those only once.
+   */
+  requeue(claim: EvaluationClaim, cause: "waiting" | "cut", now: string): void;
+  /** Evaluations that were running when the server ended abruptly resume once, then fail. */
   recoverInterrupted(now: string): void;
 }

@@ -438,7 +438,7 @@ describe("production teacher host", () => {
     expectConnectionsClosed();
   });
 
-  it("recovers interrupted evaluations before the worker starts polling", async () => {
+  it("queues interrupted evaluations again before the worker starts polling", async () => {
     const f = installation();
     const database = openSqliteDatabaseFile({ databasePath: f.databasePath });
     try {
@@ -472,7 +472,7 @@ describe("production teacher host", () => {
       expect(
         check.database.readAll("SELECT id, state, failure_code FROM marea_evaluations ORDER BY id"),
       ).toEqual([
-        { id: "evaluation:interrupted", state: "failed", failure_code: "interrupted" },
+        { id: "evaluation:interrupted", state: "queued", failure_code: "interrupted" },
         { id: "evaluation:unreadable", state: "queued", failure_code: null },
       ]);
     } finally {
