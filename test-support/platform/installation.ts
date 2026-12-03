@@ -157,7 +157,7 @@ export class PilotProvider {
           const text =
             (body.tools ?? []).length === 0
               ? JSON.stringify(PILOT_EVALUATION)
-              : last?.role === "user"
+              : last?.role === "user" && last.content !== "/start"
                 ? PILOT_REPLY_TEXT
                 : PILOT_STARTUP_TEXT;
           response.writeHead(200, { "content-type": "text/event-stream" });

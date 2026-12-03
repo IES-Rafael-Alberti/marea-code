@@ -108,11 +108,18 @@ function assertInternalOnly(harness: Harness): void {
       .filter((event) => event.eventType !== "tool-started" && event.eventType !== "tool-finished")
       .map((event) => event.eventType),
   ).toEqual(["run-activated", "tutor-startup", "assistant-message", "tutor-startup"]);
+  // Only the provider receives the message that asks the tutor to begin.
+  for (const request of harness.provider.requests)
+    expect(
+      request.messages
+        .filter((message) => message.role === "user")
+        .map((message) => message.content),
+    ).toEqual(["/start"]);
   expect(
-    harness.provider.requests.every((request) =>
-      request.messages.every((message) => message.role !== "user"),
-    ),
-  ).toBe(true);
+    storedEvents(harness)
+      .map((row) => row.payload_json)
+      .join("\n"),
+  ).not.toContain("/start");
   expect(
     harness.provider.requests.every((request) =>
       request.tools.every((tool) => tool.name !== "write_file" && tool.name !== "execute"),
