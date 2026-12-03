@@ -10,9 +10,6 @@ const coverageThresholds = Object.freeze({
 
 const strykerDefaults = {
   coverageAnalysis: "perTest",
-  // With bail, Vitest cancels a run when its first test fails. A late cancellation can reach the
-  // next mutant's run, which then executes no test and is reported as a survivor.
-  disableBail: true,
   incremental: false,
   plugins: ["@stryker-mutator/vitest-runner"],
   testRunner: "vitest",

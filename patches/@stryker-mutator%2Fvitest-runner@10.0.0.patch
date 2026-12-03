@@ -1,0 +1,47 @@
+diff --git a/dist/src/vitest-test-runner.js b/dist/src/vitest-test-runner.js
+index 84f1ca0..8356e75 100644
+--- a/dist/src/vitest-test-runner.js
++++ b/dist/src/vitest-test-runner.js
+@@ -126,14 +126,30 @@ export class VitestTestRunner {
+         this.ctx.provide('hitLimit', options.hitLimit);
+         this.ctx.provide('mutantActivation', options.mutantActivation);
+         this.ctx.provide('activeMutant', options.activeMutant.id);
+-        const dryRunResult = await this.run({
++        const runTests = () => this.run({
+             testIds: options.testFilter,
+             relatedFiles: [options.sandboxFileName],
+         });
++        let dryRunResult = await runTests();
++        // Marea: cancelling a run after its first failure (bail) can lose that failure or skip tests of
++        // the next run. A mutant only survives when no test fails in runs that are not cancelled.
++        if (!this.options.disableBail && !hasFailedTest(dryRunResult)) {
++            this.#setBail(0);
++            for (let repeats = 0; repeats < 2 && !hasFailedTest(dryRunResult); repeats++) {
++                dryRunResult = await runTests();
++            }
++            this.#setBail(1);
++        }
+         const hitCount = this.readHitCount();
+         const timeOut = determineHitLimitReached(hitCount, options.hitLimit);
+         return toMutantRunResult(timeOut ?? dryRunResult);
+     }
++    #setBail(bail) {
++        this.ctx.config.bail = bail;
++        this.ctx.projects.forEach((project) => {
++            project.config.bail = bail;
++        });
++    }
+     async run({ testIds = [], relatedFiles, testFiles: explicitTestFiles, } = {}) {
+         this.resetContext();
+         this.ctx.config.related =
+@@ -249,6 +265,10 @@ export class VitestTestRunner {
+         await this.ctx?.close();
+     }
+ }
++function hasFailedTest(result) {
++    return (result.status === DryRunStatus.Complete &&
++        result.tests.some(({ status }) => status === TestStatus.Failed));
++}
+ export const vitestTestRunnerFactory = createVitestTestRunnerFactory();
+ export function createVitestTestRunnerFactory(namespace = INSTRUMENTER_CONSTANTS.NAMESPACE) {
+     createVitestTestRunner.inject = tokens(commonTokens.injector);

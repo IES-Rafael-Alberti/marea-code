@@ -2,9 +2,6 @@
 export default {
   concurrency: 4,
   coverageAnalysis: "perTest",
-  // With bail, Vitest cancels a run when its first test fails. A late cancellation can reach the
-  // next mutant's run, which then executes no test and is reported as a survivor.
-  disableBail: true,
   ignoreStatic: false,
   ignorePatterns: [
     ".stryker-tmp/**",
