@@ -16,16 +16,6 @@ import { existsSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 import {
-  createAuditMigrationCatalog,
-  createProfileMigrationCatalog,
-  createEducationalMigrationCatalog,
-  createStudentIdentityMigrationCatalog,
-  createObservabilityMigrationCatalog,
-  createSkillAssignmentMigrationCatalog,
-  createRunClosureMigrationCatalog,
-  createLearningNotesMigrationCatalog,
-  createModelResponseMigrationCatalog,
-  createCriterionLevelsMigrationCatalog,
   createMigrationCatalog,
   initializeSqliteStorage,
   inspectSqliteSchemaVersion,
@@ -40,6 +30,7 @@ import type { InstallationCapability } from "../../governance/authority.js";
 import { TeacherDomainError } from "../../identity/errors.js";
 import { OperatorCliError } from "../operator-cli/errors.js";
 import { currentUid, isInside, privateKind } from "../operator-cli/private-path.js";
+import { schemaCatalogFor } from "../operator-cli/schema-catalog.js";
 import {
   createRecoveryBundle,
   restoreRecoveryBundle,
@@ -99,41 +90,12 @@ export function createOperationsApplication(
   },
 ): OperationsApplication {
   capability.assertOwned();
-  const legacyVersion = createMigrationCatalog().length;
-  const auditVersion = createAuditMigrationCatalog().length;
-  const profileVersion = createProfileMigrationCatalog().length;
   const schemaVersion = existsSync(config.databasePath)
     ? inspectSqliteSchemaVersion({ databasePath: config.databasePath })
     : null;
-  let criterionLevels = schemaVersion === createCriterionLevelsMigrationCatalog().length;
-  const modelResponses =
-    criterionLevels || schemaVersion === createModelResponseMigrationCatalog().length;
-  const learningNotes =
-    modelResponses || schemaVersion === createLearningNotesMigrationCatalog().length;
-  const runClosure = learningNotes || schemaVersion === createRunClosureMigrationCatalog().length;
-  const skillAssignments =
-    runClosure || schemaVersion === createSkillAssignmentMigrationCatalog().length;
-  const observability =
-    skillAssignments || schemaVersion === createObservabilityMigrationCatalog().length;
-  const identities =
-    observability || schemaVersion === createStudentIdentityMigrationCatalog().length;
-  const educational = identities || schemaVersion === createEducationalMigrationCatalog().length;
-  const profiles = educational || schemaVersion === profileVersion;
-  const activated = schemaVersion === auditVersion || profiles;
-  const activatedSchema = (): SqliteSchemaCatalog =>
-    (
-      [
-        [criterionLevels, "criterion-levels"],
-        [modelResponses, "model-responses"],
-        [learningNotes, "learning-notes"],
-        [runClosure, "run-closure"],
-        [skillAssignments, "skill-assignments"],
-        [observability, "observability"],
-        [identities, "student-identities"],
-        [educational, "educational-insights"],
-        [profiles, "dashboard-profiles"],
-      ] as const
-    ).find(([active]) => active)?.[1] ?? "retention-audit";
+  const stored = schemaVersion === null ? undefined : schemaCatalogFor(schemaVersion);
+  const activated = stored !== undefined && stored !== "application";
+  let activeSchema: SqliteSchemaCatalog = activated ? stored : "retention-audit";
   const storageConfiguration = parseStorageConfiguration({
     installationRoot: capability.installationRoot,
     databasePath: config.databasePath,
@@ -149,7 +111,7 @@ export function createOperationsApplication(
     if (!activated) throw unavailable();
     storage ??= initializeSqliteStorage({
       databasePath: config.databasePath,
-      schema: activatedSchema(),
+      schema: activeSchema,
     });
     indexFile ??= openSqliteDatabaseFile({ databasePath: config.indexPath });
     return { storage, indexDatabase: indexFile.database };
@@ -304,7 +266,7 @@ export function createOperationsApplication(
       }
       const upgraded = initializeSqliteStorage({
         databasePath: config.databasePath,
-        schema: activatedSchema(),
+        schema: activeSchema,
       });
       try {
         return { schemaVersion: upgraded.schema.version };
@@ -324,8 +286,7 @@ export function createOperationsApplication(
         },
         installations.profileUpgradeDurable,
       );
-      // The newest schema selects its own catalog regardless of the older flags.
-      criterionLevels = true;
+      activeSchema = "criterion-levels";
       return result;
     },
     async preview(input: PreviewInput) {
@@ -371,12 +332,12 @@ export function createOperationsApplication(
     async createBackup(name: string) {
       // Before activation (the pre-upgrade backup) there is no deletion authority to record.
       if (!activated) {
-        if (schemaVersion !== legacyVersion) throw unavailable();
+        if (stored !== "application") throw unavailable();
         const legacy = initializeSqliteStorage({ databasePath: config.databasePath });
         try {
           const created = createRecoveryBundle(bundleInput(name).destinationPath, {
             ...bundleInput(name),
-            release: { id: config.releaseId, schemaVersion: legacyVersion },
+            release: { id: config.releaseId, schemaVersion: createMigrationCatalog().length },
             createBackup: legacy,
             createExclusive: (operation) => operation(),
           });
@@ -423,19 +384,7 @@ export function createOperationsApplication(
         throw new OperatorCliError("invalid-input");
       }
       const release = readVerifiedBundle(input.bundlePath, config.limits).manifest.release;
-      const catalog = new Map([
-        [legacyVersion, "application" as const],
-        [auditVersion, "retention-audit" as const],
-        [profileVersion, "dashboard-profiles" as const],
-        [createEducationalMigrationCatalog().length, "educational-insights" as const],
-        [createStudentIdentityMigrationCatalog().length, "student-identities" as const],
-        [createObservabilityMigrationCatalog().length, "observability" as const],
-        [createSkillAssignmentMigrationCatalog().length, "skill-assignments" as const],
-        [createRunClosureMigrationCatalog().length, "run-closure" as const],
-        [createLearningNotesMigrationCatalog().length, "learning-notes" as const],
-        [createModelResponseMigrationCatalog().length, "model-responses" as const],
-        [createCriterionLevelsMigrationCatalog().length, "criterion-levels" as const],
-      ]).get(release.schemaVersion);
+      const catalog = schemaCatalogFor(release.schemaVersion);
       if (catalog === undefined) throw unavailable();
       const blocked = (reasonCode: RestoreResult["reasonCode"], checked = 0, tombstoned = 0) => ({
         state: "blocked" as const,

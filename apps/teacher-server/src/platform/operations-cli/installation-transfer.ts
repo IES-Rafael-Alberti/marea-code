@@ -1,15 +1,3 @@
-import {
-  createProfileMigrationCatalog,
-  createEducationalMigrationCatalog,
-  createStudentIdentityMigrationCatalog,
-  createObservabilityMigrationCatalog,
-  createSkillAssignmentMigrationCatalog,
-  createRunClosureMigrationCatalog,
-  createLearningNotesMigrationCatalog,
-  createModelResponseMigrationCatalog,
-  createCriterionLevelsMigrationCatalog,
-  type SqliteSchemaCatalog,
-} from "@marea/sqlite-storage";
 import { createHash, randomUUID } from "node:crypto";
 import {
   chmodSync,
@@ -25,6 +13,7 @@ import { dirname, join } from "node:path";
 import {
   openSqliteDatabaseFile,
   type SqliteApplicationDatabase,
+  type SqliteSchemaCatalog,
   type SqliteStorage,
 } from "@marea/sqlite-storage";
 import { z } from "zod";
@@ -58,6 +47,7 @@ import {
   createRecoveryBundle,
   restoreRecoveryBundle,
 } from "../recovery/recovery-bundle-service.js";
+import { schemaCatalogFor } from "../operator-cli/schema-catalog.js";
 import type { OperationsConfig } from "./operations-config.js";
 import { transferContinuationSchema, type TransferContinuation } from "./transfer-schemas.js";
 
@@ -472,21 +462,8 @@ export function createInstallationTransfer(options: {
   });
 }
 
-/** Newest first; an unrecognized older version restores through the retention audit catalog. */
+/** A bundle without its own activated catalog restores through the retention audit catalog. */
 function restoreSchema(schemaVersion: number): SqliteSchemaCatalog {
-  return (
-    (
-      [
-        [createCriterionLevelsMigrationCatalog().length, "criterion-levels"],
-        [createModelResponseMigrationCatalog().length, "model-responses"],
-        [createLearningNotesMigrationCatalog().length, "learning-notes"],
-        [createRunClosureMigrationCatalog().length, "run-closure"],
-        [createSkillAssignmentMigrationCatalog().length, "skill-assignments"],
-        [createObservabilityMigrationCatalog().length, "observability"],
-        [createStudentIdentityMigrationCatalog().length, "student-identities"],
-        [createEducationalMigrationCatalog().length, "educational-insights"],
-        [createProfileMigrationCatalog().length, "dashboard-profiles"],
-      ] as const
-    ).find(([version]) => version === schemaVersion)?.[1] ?? "retention-audit"
-  );
+  const catalog = schemaCatalogFor(schemaVersion);
+  return catalog === undefined || catalog === "application" ? "retention-audit" : catalog;
 }

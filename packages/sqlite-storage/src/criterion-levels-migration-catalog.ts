@@ -11,11 +11,11 @@ const COPY = "criterion_levels_copy";
 export function createCriterionLevelsMigrationCatalog() {
   const base = createModelResponseMigrationCatalog();
   const previous = base.reduce((_, migration) => migration);
-  const schemaAfter = previous.schemaAfter.map((entry) =>
-    entry.name === TABLE
-      ? { ...entry, sql: entry.sql.replace("CHECK(level BETWEEN 0 AND 4)", "CHECK(level >= 0)") }
-      : entry,
-  );
+  // Only the progress table has this limit, so every other entry stays the same.
+  const schemaAfter = previous.schemaAfter.map((entry) => ({
+    ...entry,
+    sql: entry.sql.replace("CHECK(level BETWEEN 0 AND 4)", "CHECK(level >= 0)"),
+  }));
   const migration = {
     name: "free_criterion_levels",
     version: 18,

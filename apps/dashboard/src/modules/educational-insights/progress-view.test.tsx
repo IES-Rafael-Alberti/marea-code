@@ -90,9 +90,8 @@ it("offers the longest progression and blocks a level that a criterion does not 
   ];
   const view = () => elements(render(state, { ...student, entries }));
   const choose = (index: number, value: string) => {
-    view()
-      .filter((e) => e.props.onChange !== undefined)
-      [index]?.props.onChange?.({ currentTarget: { value, checked: false } });
+    const fields = view().filter((e) => e.props.onChange !== undefined);
+    fields[index]?.props.onChange?.({ currentTarget: { value, checked: false } });
   };
   const blocked = () =>
     view()
