@@ -16,7 +16,8 @@ The ZIP contains:
 
 - `conversations/session-N.md`: readable messages, tools and other recorded events.
 - `events.jsonl`: session headers followed by canonical events, with full stored content.
-- `usage.jsonl`: model attempts, states, timestamps, token counts and policy cost units.
+- `usage.jsonl`: model attempts, states, timestamps, token counts and policy cost units, plus
+  who answered: `servedBy`, `servedModel` and `finishReason`.
 - `sessions.csv`: duration, event and attempt counts, known token/cost totals, errors
   and whether model diagnostics were captured.
 - `README.txt`: format and interpretation notes.
@@ -37,6 +38,21 @@ Missing usage is blank/null, never invented as zero. Totals can be partial; cost
 are estimates in the session policy's units, not invoices. Capture truncation is
 preserved. Older clients may have recorded less diagnostic detail. No export can
 reconstruct content that was never captured.
+
+## Who answered each model call
+
+A router such as OpenRouter can send each call to a different provider, and a `latest` alias can
+resolve to a different model version. For every call the server stores the provider
+(`servedBy`), the exact model (`servedModel`) and why the answer ended (`finishReason`: `stop`,
+`tool-call`, or `length` when the output limit cut it short).
+
+Teachers see them in **Sessions**, under **Session diagnostics → Show model calls** (the 200
+newest calls of the session). Session exports and the configured exporter, for example Langfuse,
+carry the same three fields.
+
+Values are `null` (`unknown` in traces) when the provider does not name who answered, when the
+call failed before answering, and for calls made before database schema 17. This note is stored
+after the answer; failing to store it never affects the student's turn.
 
 ## Configure an external destination
 

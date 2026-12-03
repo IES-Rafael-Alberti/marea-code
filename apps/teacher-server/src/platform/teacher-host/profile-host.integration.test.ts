@@ -48,6 +48,7 @@ const RELEASE_SCHEMAS = [
   ["skill-assignments", 14],
   ["run-closure", 15],
   ["learning-notes", 16],
+  ["model-responses", 17],
 ] as const;
 
 it.each(RELEASE_SCHEMAS)(

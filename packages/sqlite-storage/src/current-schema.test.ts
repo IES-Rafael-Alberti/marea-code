@@ -5,6 +5,7 @@ vi.mock("bun:sqlite", () => ({ Database: vi.fn() }));
 import { createAuditMigrationCatalog } from "./audit-migration-catalog.js";
 import { createProfileMigrationCatalog } from "./profile-migration-catalog.js";
 import { createLearningNotesMigrationCatalog } from "./learning-notes-migration-catalog.js";
+import { createModelResponseMigrationCatalog } from "./model-response-migration-catalog.js";
 import { createRunClosureMigrationCatalog } from "./run-closure-migration-catalog.js";
 import { createSkillAssignmentMigrationCatalog } from "./skill-assignment-migration-catalog.js";
 import { currentSqliteSchema } from "./storage.js";
@@ -12,14 +13,15 @@ import { currentSqliteSchema } from "./storage.js";
 it("selects the longest release catalog as the current startup target", () => {
   const current = currentSqliteSchema();
   expect(current).toEqual({
-    catalog: "learning-notes",
-    version: createLearningNotesMigrationCatalog().length,
+    catalog: "model-responses",
+    version: createModelResponseMigrationCatalog().length,
   });
   for (const shorter of [
     createAuditMigrationCatalog(),
     createProfileMigrationCatalog(),
     createSkillAssignmentMigrationCatalog(),
     createRunClosureMigrationCatalog(),
+    createLearningNotesMigrationCatalog(),
   ])
     expect(shorter.length).toBeLessThan(current.version);
 });

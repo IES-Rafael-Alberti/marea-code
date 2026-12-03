@@ -15,6 +15,7 @@ import {
   createSkillAssignmentMigrationCatalog,
   createRunClosureMigrationCatalog,
   createLearningNotesMigrationCatalog,
+  createModelResponseMigrationCatalog,
   initializeSqliteStorage,
   inspectSqliteSchemaVersion,
   type SqliteStorage,
@@ -201,6 +202,7 @@ export function composeInstallation(capability: InstallationCapability): Compose
 }
 
 function operatorSchema(version: number) {
+  if (version === createModelResponseMigrationCatalog().length) return "model-responses";
   if (version === createLearningNotesMigrationCatalog().length) return "learning-notes";
   if (version === createRunClosureMigrationCatalog().length) return "run-closure";
   if (version === createSkillAssignmentMigrationCatalog().length) return "skill-assignments";

@@ -11,7 +11,7 @@ export function registerSessionExportRoutes(options: {
   authenticate(request: Request): AuthenticatedIdentity;
   service: SessionExportEndpoint | undefined;
 }) {
-  for (const action of ["download", "students"] as const) {
+  for (const action of ["download", "students", "model-calls"] as const) {
     options.app.post(
       `/api/v1/dashboard/session-export/${action}`,
       options.policy,
@@ -24,7 +24,10 @@ export function registerSessionExportRoutes(options: {
           if (!isJson(context.req.header("content-type"))) throw new SessionExportError(400);
           const input = await readRequest(context.req.raw, 4096);
           if (input instanceof Response) return input;
-          return new Response(options.service.download(identity, new TextEncoder().encode(input)), {
+          const body = new TextEncoder().encode(input);
+          if (action === "model-calls")
+            return jsonResponse({ calls: options.service.modelCalls(identity, body) });
+          return new Response(options.service.download(identity, body), {
             headers: {
               "Content-Type": "application/zip",
               "Content-Disposition": 'attachment; filename="marea-sessions.zip"',

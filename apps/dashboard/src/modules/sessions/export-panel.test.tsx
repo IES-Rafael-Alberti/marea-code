@@ -9,7 +9,7 @@ const { hooks, mockReact } = await vi.hoisted(async () =>
 );
 vi.mock("react", async (original) => mockReact(original));
 vi.mock("./export-client.boundary.js", () => ({ saveSessionDownload: vi.fn() }));
-const client = { students: vi.fn(), download: vi.fn() };
+const client = { students: vi.fn(), download: vi.fn(), modelCalls: vi.fn() };
 const render = (runId?: string, classId: string | null = null) => {
   hooks.index = 0;
   hooks.effects = [];

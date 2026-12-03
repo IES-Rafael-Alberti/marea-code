@@ -80,7 +80,15 @@ export interface InferenceToolDefinition {
   readonly name: string;
 }
 
+/** Who is answering a request, when the provider is a router or the model is an alias. */
+export interface InferenceOrigin {
+  readonly provider?: string | undefined;
+  readonly model?: string | undefined;
+}
+
 export interface InferenceProviderRequest {
+  /** Told once per response, as soon as the provider says who answers. Purely informative. */
+  readonly onOrigin?: ((origin: InferenceOrigin) => void) | undefined;
   /** Output room to ask for; with `preferModelMaxOutput` it is only the fallback. */
   readonly maxOutputTokens?: number;
   /**

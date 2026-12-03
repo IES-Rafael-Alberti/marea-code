@@ -137,18 +137,25 @@ it("assigns distinct pseudonyms across people and classes and separates multiple
       costUnit: "units",
       startedAt: NOW,
       endedAt: NOW,
+      servedBy: null,
+      servedModel: null,
+      finishReason: "length" as const,
     };
     const sessions = [
       { ...original, usage: [usage, { ...usage, attempt: 2 }] },
       { ...original, studentId: "other", classId: "other", usage: [] },
     ];
-    const service = new SessionExportService({ read: () => sessions, students: () => [] });
+    const service = new SessionExportService({
+      read: () => sessions,
+      students: () => [],
+      modelCalls: () => [],
+    });
     const bytes = service.download(teacher, encode({ identities: "pseudonyms" }));
     const text = new TextDecoder().decode(bytes);
     expect(text).toContain('"studentId":"student-2","studentName":"student-2"');
     expect(text).toContain('"classId":"class-2"');
     expect(text).toContain(
-      '"endedAt":"2026-09-07T12:00:00.000Z"}\n{"runId":"session-1","requestId":"r","attempt":2',
+      '"finishReason":"length"}\n{"runId":"session-1","requestId":"r","attempt":2',
     );
   } finally {
     database.close();

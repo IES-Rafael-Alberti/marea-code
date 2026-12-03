@@ -145,6 +145,9 @@ it("marks unknown usage and retains units instead of treating reservations as ac
     costUnit: "nano-USD",
     startedAt: NOW,
     endedAt: NOW,
+    servedBy: null,
+    servedModel: null,
+    finishReason: null,
   });
   expect(exportUsage({ ...row, state: "unknown", settled_at: null })).toMatchObject({
     inputTokens: null,
