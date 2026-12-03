@@ -1,3 +1,5 @@
+import type { ModelAnswer } from "@marea/protocol";
+
 import type { AdmissionDenial, TokenUsage, UsagePolicy, UsageTotals } from "./usage-policy.js";
 
 export interface UsageAccount {
@@ -22,6 +24,8 @@ export interface UsageLedger {
   configure(account: UsageAccount, policy: UsagePolicy, now: string): void;
   reserve(input: ReserveUsageInput): UsageReservation;
   settle(reservationId: string, usage: TokenUsage | null, now: string): UsageSettlement;
+  /** Keeps who answered a call; informative, so it changes neither its state nor its charge. */
+  recordAnswer(reservationId: string, answer: ModelAnswer): void;
   consumeToolCall(reservationId: string, callId: string): boolean;
   recoverUnfinished(now: string): void;
   totals(account: UsageAccount): UsageTotals;

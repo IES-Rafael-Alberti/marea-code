@@ -32,6 +32,9 @@ const usage: ExportUsage = {
   costUnit: "test-units",
   startedAt: start,
   endedAt: end,
+  servedBy: "Provider One",
+  servedModel: "vendor/model-1017",
+  finishReason: "stop",
 };
 it("links model attempts, tools, approvals and questions under a stable turn with truthful usage", () => {
   const events = [
@@ -120,6 +123,9 @@ it("links model attempts, tools, approvals and questions under a stable turn wit
           inputTokens: null,
           outputTokens: null,
           endedAt: null,
+          servedBy: null,
+          servedModel: null,
+          finishReason: null,
         },
       ],
     },

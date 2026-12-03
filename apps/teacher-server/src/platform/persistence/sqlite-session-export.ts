@@ -1,4 +1,11 @@
-import { CanonicalRunEventSchema, type SessionExportQuery } from "@marea/protocol";
+import {
+  CanonicalRunEventSchema,
+  MAX_MODEL_CALLS,
+  ModelAnswerSchema,
+  type ModelAnswer,
+  type ModelCall,
+  type SessionExportQuery,
+} from "@marea/protocol";
 import type { SqliteApplicationDatabase, SqliteRow } from "@marea/sqlite-storage";
 import type { AuthenticatedIdentity } from "../../identity/contracts.js";
 import {
@@ -18,6 +25,9 @@ const MAX_EVENTS = 20_000;
 // Keep row materialization bounded while allowing several lessons for a full class.
 const MAX_RUNS = 2_000;
 
+/** Calls made before schema 17, or by a provider that does not say who answered, know nothing. */
+const UNKNOWN_ANSWER: ModelAnswer = { servedBy: null, servedModel: null, finishReason: null };
+
 export function exportUsage(row: SqliteRow): ExportUsage {
   const settled = ["settled", "breached"].includes(rowText(row, "state"));
   return {
@@ -31,6 +41,9 @@ export function exportUsage(row: SqliteRow): ExportUsage {
     costUnit: rowText(row, "cost_unit"),
     startedAt: rowText(row, "created_at"),
     endedAt: rowNullableText(row, "settled_at"),
+    ...((row.response_json ?? null) === null
+      ? UNKNOWN_ANSWER
+      : rowJson(row, "response_json", ModelAnswerSchema)),
   };
 }
 
@@ -122,6 +135,34 @@ export class SqliteSessionExportRepository implements SessionExportRepository {
         throw new SessionExportError(413);
       return rows.map((row) => readExportSession(this.database, row));
     });
+  }
+  modelCalls(identity: AuthenticatedIdentity, runId: string): readonly ModelCall[] {
+    this.authorize(identity);
+    const run = this.database.readOne(
+      `SELECT runs.id FROM marea_runs runs WHERE ${ACCESS} AND runs.id = ?2`,
+      [identity.userId, runId],
+    );
+    if (run === undefined) throw new SessionExportError(404);
+    return this.database
+      .readAll(
+        `SELECT attempts.*, json_extract(accounts.policy_json,'$.costUnit') AS cost_unit
+        FROM marea_usage_attempts attempts JOIN marea_usage_accounts accounts USING(run_id,purpose)
+        WHERE run_id = ?1 ORDER BY attempts.created_at DESC, attempts.id DESC LIMIT ?2`,
+        [runId, MAX_MODEL_CALLS],
+      )
+      .map((row) => {
+        const usage = exportUsage(row);
+        return {
+          id: rowText(row, "id"),
+          startedAt: usage.startedAt,
+          purpose: usage.purpose === "evaluation" ? "evaluation" : "tutoring",
+          inputTokens: usage.inputTokens,
+          outputTokens: usage.outputTokens,
+          servedBy: usage.servedBy,
+          servedModel: usage.servedModel,
+          finishReason: usage.finishReason,
+        };
+      });
   }
   private authorize(identity: AuthenticatedIdentity) {
     if (identity.role !== "teacher") throw new SessionExportError(403);

@@ -40,6 +40,30 @@ it("validates export options and reads only typed ZIP responses through authenti
   fetch.mockResolvedValue(new Response("private", { status: 413 }));
   await expect(client.download(q, signal)).rejects.toMatchObject({ status: 413 });
 });
+it("reads the model calls of one session and refuses malformed answers", async () => {
+  const call = {
+    id: "attempt:1",
+    startedAt: "2026-12-03T08:00:00.000Z",
+    purpose: "tutoring",
+    servedBy: "Provider One",
+    servedModel: "vendor/model-1017",
+    finishReason: "length",
+    inputTokens: 5,
+    outputTokens: null,
+  };
+  const fetch = vi.fn().mockResolvedValueOnce(Response.json({ calls: [call] }));
+  const client = sessionExportClient(fetch),
+    signal = new AbortController().signal;
+  expect(await client.modelCalls("run:one", signal)).toEqual([call]);
+  expect(fetch).toHaveBeenLastCalledWith(
+    "/api/v1/dashboard/session-export/model-calls",
+    expect.objectContaining({ body: '{"runId":"run:one"}', signal }),
+  );
+  fetch.mockResolvedValueOnce(Response.json({ calls: [{ ...call, finishReason: "other" }] }));
+  await expect(client.modelCalls("run:one", signal)).rejects.toThrow();
+  fetch.mockResolvedValueOnce(new Response("private", { status: 404 }));
+  await expect(client.modelCalls("run:one", signal)).rejects.toMatchObject({ status: 404 });
+});
 it("revokes the browser download URL after activation", async () => {
   vi.useFakeTimers();
   const click = vi.fn(),

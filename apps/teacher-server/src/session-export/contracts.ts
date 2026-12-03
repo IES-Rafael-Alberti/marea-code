@@ -1,7 +1,12 @@
-import type { CanonicalRunEvent, SessionExportQuery } from "@marea/protocol";
+import type {
+  CanonicalRunEvent,
+  ModelAnswer,
+  ModelCall,
+  SessionExportQuery,
+} from "@marea/protocol";
 import type { AuthenticatedIdentity } from "../identity/contracts.js";
 
-export interface ExportUsage {
+export interface ExportUsage extends ModelAnswer {
   readonly requestId: string;
   readonly attempt: number;
   readonly purpose: string;
@@ -30,6 +35,8 @@ export interface SessionExportRepository {
   students(
     identity: AuthenticatedIdentity,
   ): readonly { id: string; name: string; classId: string }[];
+  /** Newest first. A session the teacher cannot see is not found. */
+  modelCalls(identity: AuthenticatedIdentity, runId: string): readonly ModelCall[];
 }
 export class SessionExportError extends Error {
   constructor(readonly status: 400 | 403 | 404 | 413 | 503) {
@@ -37,6 +44,7 @@ export class SessionExportError extends Error {
   }
 }
 export interface SessionExportEndpoint {
+  modelCalls(identity: AuthenticatedIdentity, input: Uint8Array): readonly ModelCall[];
   download(identity: AuthenticatedIdentity, input: Uint8Array): Uint8Array<ArrayBuffer>;
   students(
     identity: AuthenticatedIdentity,

@@ -37,7 +37,9 @@ describe("provider admission and durable accounting", () => {
         costUnits: 50,
         inFlight: 1,
       });
-      expect(test.provider.requests).toEqual([{ ...request, maxOutputTokens: 10 }]);
+      expect(test.provider.requests).toEqual([
+        { ...request, maxOutputTokens: 10, onOrigin: expect.any(Function) as () => void },
+      ]);
       expect(await iterator.next()).toEqual({ done: false, value: completed });
       expect(test.ledger.totals(account)).toEqual({
         requests: 1,

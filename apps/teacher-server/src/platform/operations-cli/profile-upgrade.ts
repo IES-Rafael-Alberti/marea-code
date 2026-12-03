@@ -2,6 +2,7 @@ import {
   createAuditMigrationCatalog,
   createObservabilityMigrationCatalog,
   createSkillAssignmentMigrationCatalog,
+  createLearningNotesMigrationCatalog,
   createRunClosureMigrationCatalog,
   createEducationalMigrationCatalog,
   createStudentIdentityMigrationCatalog,
@@ -29,6 +30,7 @@ export async function upgradeProfilesOffline(
       createObservabilityMigrationCatalog().length,
       createSkillAssignmentMigrationCatalog().length,
       createRunClosureMigrationCatalog().length,
+      createLearningNotesMigrationCatalog().length,
       createProfileMigrationCatalog().length,
       createEducationalMigrationCatalog().length,
       createStudentIdentityMigrationCatalog().length,
@@ -42,7 +44,7 @@ export async function upgradeProfilesOffline(
   capability.assertOwned();
   const upgraded = initializeSqliteStorage({
     databasePath: config.databasePath,
-    schema: "learning-notes",
+    schema: "model-responses",
   });
   try {
     durable?.("migrated");

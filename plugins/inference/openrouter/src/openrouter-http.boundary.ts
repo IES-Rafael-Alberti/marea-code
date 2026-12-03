@@ -23,8 +23,14 @@ const toolCallSchema = z
     name: call.function?.name,
   }));
 
+/** Informative metadata: an unexpected value is dropped, never a reason to reject the answer. */
+const metadataText = (length: number) =>
+  z.string().trim().min(1).max(length).optional().catch(undefined);
+
 const chunkSchema = z
   .object({
+    provider: metadataText(128),
+    model: metadataText(256),
     choices: z
       .array(
         z.object({
@@ -63,6 +69,9 @@ const chunkSchema = z
               toolCalls: delta.tool_calls,
             },
       finishReason: choice?.finish_reason,
+      ...(chunk.provider === undefined && chunk.model === undefined
+        ? {}
+        : { origin: { provider: chunk.provider, model: chunk.model } }),
       ...(chunk.error === undefined ? {} : { errorCode: safeCode(chunk.error.code) }),
       usage:
         chunk.usage == null

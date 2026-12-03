@@ -15,6 +15,7 @@ import {
   type InferenceDiagnostic,
   type ToolCallRepairDiagnostic,
 } from "./inference-failure.boundary.js";
+import { AnswerRecord } from "./answer-record.js";
 import type { ModelGatewayClock } from "./contracts.js";
 import { streamWithinDeadline } from "./inference-deadline.boundary.js";
 import type {
@@ -139,6 +140,7 @@ export class BudgetedInferenceProvider implements InferenceProvider {
       settlement.done = true;
     };
     let usage: TokenUsage | null = null;
+    const answer = new AnswerRecord();
     const repairs: ToolCallRepairDiagnostic[] = [];
     try {
       if (
@@ -150,9 +152,12 @@ export class BudgetedInferenceProvider implements InferenceProvider {
       }
       for await (const event of streamWithinDeadline(
         this.options.provider,
-        reservation.policy.unlimited === true
-          ? request
-          : limitedRequest(request, reservation.policy.maxOutputTokens),
+        {
+          ...(reservation.policy.unlimited === true
+            ? request
+            : limitedRequest(request, reservation.policy.maxOutputTokens)),
+          onOrigin: answer.from,
+        },
         cancellation,
         requestDuration(reservation.policy),
       )) {
@@ -161,6 +166,7 @@ export class BudgetedInferenceProvider implements InferenceProvider {
         }
         this.checkTool(event, reservation.reservationId, repairs);
         if (event.type === "completed") {
+          answer.finishReason = event.finishReason;
           settle(this.finalUsage(usage));
           yield event;
           return;
@@ -188,6 +194,7 @@ export class BudgetedInferenceProvider implements InferenceProvider {
         settle(null);
         code = "aborted";
       }
+      answer.save(this.options.ledger, reservation.reservationId);
       this.report(
         startedAt,
         requestDuration(reservation.policy),
