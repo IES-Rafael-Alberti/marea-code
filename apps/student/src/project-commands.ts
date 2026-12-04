@@ -14,7 +14,7 @@ function abortion(signal: AbortSignal) {
   const listener = () => {
     aborted.resolve(undefined);
   };
-  signal.addEventListener("abort", listener, { once: true });
+  signal.addEventListener("abort", listener);
   return {
     promise: aborted.promise,
     release: () => {
@@ -58,7 +58,7 @@ export class ProjectCommands {
   async read(id: string, waitMilliseconds: number): Promise<string | null> {
     const program = this.programs.get(id);
     if (program === undefined) return null;
-    if (program.running) await pause(waitMilliseconds, program.ended);
+    await pause(waitMilliseconds, program.ended);
     return this.report(program);
   }
 
