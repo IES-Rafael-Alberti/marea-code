@@ -125,6 +125,8 @@ const englishCatalog = {
   "student.tui.approval.edit-before": "- before",
   "student.tui.approval.edit-all": "every occurrence",
   "student.tui.approval.edit-one": "one occurrence",
+  "student.tui.approval.background-note":
+    "It will keep running in the background until it finishes, the tutor stops it or you leave Marea.",
   "student.tui.approval.execute-warning":
     "The command runs with your system permissions and may modify files outside the project.",
   "student.tui.approval.expand": "> show everything",
@@ -234,6 +236,7 @@ const englishCatalog = {
   "student.tui.question.sent": "Answers sent",
   "student.tui.question.title": "The agent needs you to decide",
   "student.tui.status.detail": "{{seconds}}s",
+  "student.tui.status.background": "{{count}} in the background",
   "student.tui.status.finishing": "finishing",
   "student.tui.status.preparing": "Preparing the session…",
   "student.tui.status.ready": "ready",

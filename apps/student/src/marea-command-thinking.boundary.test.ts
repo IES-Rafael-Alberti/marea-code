@@ -12,6 +12,15 @@ it("forwards generic thinking through the bound conversation port", () => {
   expect(session.thinking).toHaveBeenCalledExactlyOnceWith("message", "attempt");
 });
 
+it("forwards the programs left running through the bound conversation port", () => {
+  const port = createBindableConversationPort();
+  expect(() => port.reportPrograms(1)).toThrow("The conversation interface is not ready.");
+  const session = conversationSession();
+  port.bind(session);
+  expect(port.reportPrograms(2)).toBe(true);
+  expect(session.reportPrograms).toHaveBeenCalledExactlyOnceWith(2);
+});
+
 it("holds the usage a resumed session reports before the conversation exists", () => {
   const port = createBindableConversationPort();
   const usage = { inputTokens: 3, outputTokens: 1, lastInputTokens: 3 };

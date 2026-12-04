@@ -128,6 +128,12 @@ export function createPresentation(
       usageLine: usageVisible && usage !== undefined ? usageLine(usage) : null,
     };
   };
+  const showPrograms = (running = 0): void => {
+    state = {
+      ...state,
+      programsLine: running === 0 ? null : fill(copy.background, { count: running }),
+    };
+  };
   let retryNoticeId: string | null = null;
   let previous: Omit<ConversationSnapshot, "status"> & { status?: ConversationSnapshot["status"] } =
     { approval: null, messages: [] };
@@ -300,6 +306,7 @@ export function createPresentation(
     sync(snapshot: ConversationSnapshot): void {
       usage = snapshot.usage ?? usage;
       showUsage();
+      showPrograms(snapshot.programs);
       syncActivity(snapshot);
       syncRestart(snapshot);
       syncMessages(snapshot);

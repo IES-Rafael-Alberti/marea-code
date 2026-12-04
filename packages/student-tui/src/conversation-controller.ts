@@ -457,6 +457,7 @@ export function createConversationController(
     },
     resumeTurn,
     reportUsage: (usage: ConversationUsage): boolean => update({ ...current, usage }),
+    reportPrograms: (programs: number): boolean => update({ ...current, programs }),
     snapshot: () => current,
     thinking(
       messageId?: ConversationMessageId,

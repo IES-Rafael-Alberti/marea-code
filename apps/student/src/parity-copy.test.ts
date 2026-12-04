@@ -27,6 +27,7 @@ function expectedCopy(translator: Translator) {
       rejectedWithReason: text("student.tui.approval.rejected-with-reason"),
       title: text("student.tui.approval.title"),
     },
+    background: text("student.tui.status.background"),
     banner: {
       branch: text("student.tui.banner.branch"),
       directory: text("student.tui.banner.directory"),

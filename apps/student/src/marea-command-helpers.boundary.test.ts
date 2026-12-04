@@ -40,6 +40,7 @@ describe("conversation command helpers", () => {
       complete,
       requestApproval,
       reportUsage: vi.fn(() => true),
+      reportPrograms: vi.fn(() => true),
       thinking: vi.fn(() => true),
       toolFinished,
       toolStarted,

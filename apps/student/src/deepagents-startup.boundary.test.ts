@@ -1,3 +1,4 @@
+import type { AgentRuntimeOptions } from "@marea/deepagents-adapter";
 import { STARTUP_MESSAGE_ID } from "@marea/protocol";
 import { describe, expect, it, vi } from "vitest";
 
@@ -103,4 +104,45 @@ describe("student internal startup bridge", () => {
     );
     expect(readOnlyTools).toHaveBeenCalledExactlyOnceWith(runId, value);
   });
+});
+
+it("offers the tools that follow commands only where commands can run", async () => {
+  const instance = harness();
+  instance.deep.messages = [{ type: "turn-completed" }];
+  const reader = {
+    name: "marea_read_command" as const,
+    description: "Follow",
+    execute: () => Promise.resolve("text"),
+  };
+  const offered: AgentRuntimeOptions["readOnlyTools"][] = [];
+  const open = (operations: boolean) =>
+    createDeepAgentsStudentRuntime({
+      checkpoint,
+      model,
+      operations,
+      commandTools: [reader],
+      createRuntime: (options) => {
+        offered.push(options.readOnlyTools);
+        return instance.deep;
+      },
+    });
+  const signal = new AbortController().signal;
+  const denied = {
+    ...startupSnapshot(),
+    teacherToolPolicy: {
+      ...startupSnapshot().teacherToolPolicy,
+      restrictions: [{ tool: "execute", effect: "deny" as const }],
+    },
+  };
+  const turn = { messageId: "message:student", runId, text: "Hello" };
+  await collect(open(true).streamMessage({ ...turn, snapshot: startupSnapshot() }, signal));
+  await collect(open(true).streamMessage({ ...turn, snapshot: denied }, signal));
+  await collect(open(false).streamMessage({ ...turn, snapshot: startupSnapshot() }, signal));
+  await collect(
+    open(true).streamStartup(
+      { messageId: STARTUP_MESSAGE_ID, runId, snapshot: startupSnapshot() },
+      signal,
+    ),
+  );
+  expect(offered).toEqual([[reader], [], [], []]);
 });

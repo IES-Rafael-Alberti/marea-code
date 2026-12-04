@@ -62,4 +62,23 @@ describe("status bar", () => {
     expect(nodesOfType(bar({}), "text")).toHaveLength(1);
     expect(nodesOfType(bar({}), "text")[0]?.props.width).toBe(116);
   });
+
+  it("says which programs run in the background, before the usage line", () => {
+    const aside = (usage: string | null) =>
+      nodesOfType(
+        StatusBar({
+          columns: 60,
+          copy: PARITY_TEST_COPY,
+          programs: "1 en segundo plano",
+          status: INITIAL_STATUS,
+          usage,
+        }),
+        "text",
+      )[1]?.props;
+    expect(aside(null)).toMatchObject({
+      children: ["    ", "1 en segundo plano"],
+      width: "    1 en segundo plano".length,
+    });
+    expect(aside("↑2.4k ↓21")?.children).toEqual(["    ", "1 en segundo plano    ↑2.4k ↓21"]);
+  });
 });

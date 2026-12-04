@@ -128,6 +128,8 @@ const spanishCatalog = {
   "student.tui.approval.edit-before": "- antes",
   "student.tui.approval.edit-all": "todas las apariciones",
   "student.tui.approval.edit-one": "una aparición",
+  "student.tui.approval.background-note":
+    "Seguirá funcionando en segundo plano hasta que termine, el tutor lo pare o salgas de Marea.",
   "student.tui.approval.execute-warning":
     "El comando se ejecutará con tus permisos del sistema; puede modificar archivos fuera del proyecto.",
   "student.tui.approval.expand": "> mostrar todo",
@@ -236,6 +238,7 @@ const spanishCatalog = {
   "student.tui.question.sent": "Respuestas enviadas",
   "student.tui.question.title": "El agente necesita que decidas",
   "student.tui.status.detail": "{{seconds}}s",
+  "student.tui.status.background": "{{count}} en segundo plano",
   "student.tui.status.finishing": "finalizando",
   "student.tui.status.preparing": "Preparando la sesión…",
   "student.tui.status.ready": "listo",

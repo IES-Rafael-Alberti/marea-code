@@ -154,6 +154,7 @@ export function createConversationTuiSession(
     snapshot: (): ConversationSnapshot => controller.snapshot(),
     reportUsage: (usage: Parameters<ConversationController["reportUsage"]>[0]) =>
       active(() => controller.reportUsage(usage)),
+    reportPrograms: (running: number) => active(() => controller.reportPrograms(running)),
     thinking: (messageId?: string, attemptId?: string, activity?: "thinking" | "loadingSkills") =>
       active(() => controller.thinking(messageId, attemptId, activity)),
     toolFinished: (

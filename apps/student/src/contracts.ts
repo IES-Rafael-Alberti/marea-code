@@ -185,6 +185,8 @@ export interface StudentInterface {
   withAuthentication?<T>(operation: () => Promise<T>): Promise<T>;
   /** Shows the session's token usage; interfaces without a usage line ignore it. */
   showUsage?(usage: SessionUsage): void;
+  /** How many approved commands keep running in the background. */
+  showPrograms?(running: number): void;
   authenticate(
     reason: AuthenticationReason,
     options: AuthenticationOptions,

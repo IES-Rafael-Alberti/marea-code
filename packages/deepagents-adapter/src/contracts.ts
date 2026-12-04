@@ -51,7 +51,9 @@ export interface ReadOnlyTool {
     | "marea_list_project"
     | "marea_read_skill"
     | "marea_search_project"
-    | "marea_glob_project";
+    | "marea_glob_project"
+    | "marea_read_command"
+    | "marea_stop_command";
   readonly description: string;
   execute(arguments_: Readonly<Record<string, string>>): Promise<string>;
 }

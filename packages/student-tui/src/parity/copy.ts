@@ -158,6 +158,8 @@ interface TurnCopy {
 
 export interface ParityCopy {
   readonly approval: ApprovalCopy;
+  /** Takes `{{count}}`: the programs running in the background. */
+  readonly background: string;
   readonly banner: BannerCopy;
   readonly commands: CommandDescriptions;
   readonly composerPlaceholder: string;

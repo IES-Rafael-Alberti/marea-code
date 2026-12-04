@@ -3,7 +3,7 @@ import type { ApprovalTool, AgentRuntimeOptions } from "@marea/deepagents-adapte
 import { operationArgumentsProblem } from "./operation-arguments.js";
 import type { OperationName } from "./operation-contracts.js";
 import {
-  COMMAND_DEADLINE_MS,
+  COMMAND_HAND_BACK_MS,
   COMMAND_OUTPUT_HEAD_CHARACTERS,
   COMMAND_OUTPUT_TAIL_CHARACTERS,
 } from "./command-limits.js";
@@ -31,7 +31,7 @@ export class OperationMediator implements ApprovalTool {
     this.approvalSummary = APPROVAL_SUMMARIES[operation];
     this.description =
       operation === "execute"
-        ? `Run a shell command from the project directory after explicit student authorization. Arguments: command. Deadline ${String(COMMAND_DEADLINE_MS / 60_000)} minutes; the student can cancel earlier and the command is then stopped. Output is bounded: only the first ${String(COMMAND_OUTPUT_HEAD_CHARACTERS)} and the last ${String(COMMAND_OUTPUT_TAIL_CHARACTERS)} characters are kept, with the middle reported as omitted. Commands have the student's OS permissions. ${shellNote(platform)}`
+        ? `Run a shell command from the project directory after explicit student authorization. Arguments: command; optional background, "true" for programs that do not finish on their own, such as a web server, a watcher or a graphical program: you then receive their first messages and the turn goes on. Never detach programs yourself with &, nohup or start /b. Any command still running after ${String(COMMAND_HAND_BACK_MS / 1_000)} seconds also goes on in the background: the result then has running and program, for read_command_output and stop_command. The student can cancel a command while you wait for it. Output is bounded: only the first ${String(COMMAND_OUTPUT_HEAD_CHARACTERS)} and the last ${String(COMMAND_OUTPUT_TAIL_CHARACTERS)} characters are kept, with the middle reported as omitted. Commands have the student's OS permissions. ${shellNote(platform)}`
         : operation === "delete"
           ? "Delete one project text file after explicit student authorization. Arguments: file_path. The exact contents are rechecked before deletion; directories are not accepted."
           : "Replace an exact unique text fragment in a project file after student authorization. Arguments: file_path, old_string, new_string. The file is rechecked before applying.";

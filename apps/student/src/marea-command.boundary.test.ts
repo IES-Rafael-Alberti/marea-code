@@ -199,12 +199,17 @@ describe("marea command", () => {
       };
       await expect(studentInterface.confirmWrite(approvalPrompt)).resolves.toBe("approved");
       await expect(
-        studentInterface.confirmWrite({ ...approvalPrompt, toolName: "execute" }),
+        studentInterface.confirmWrite({
+          ...approvalPrompt,
+          arguments: { command: "npm run dev", background: "true" },
+          toolName: "execute",
+        }),
       ).resolves.toBe("approved");
       expect(session.requestApproval).toHaveBeenLastCalledWith(
         expect.objectContaining({
           warnings: [
             "The command runs with your system permissions and may modify files outside the project.",
+            "It will keep running in the background until it finishes, the tutor stops it or you leave Marea.",
           ],
         }),
         "message:retry",

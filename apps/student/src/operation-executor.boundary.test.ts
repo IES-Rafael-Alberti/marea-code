@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import { ApprovalIdSchema } from "@marea/protocol";
 import { openGuardedWorkspace } from "@marea/workspace-backend";
+import { ProjectCommands } from "./project-commands.js";
 import { FileOperationExecutor } from "./operation-executor.boundary.js";
 import { createCrashSafeWorkspaceWriter } from "./workspace-writer.js";
 import { createFileEffectLedger } from "./effect-ledger.boundary.js";
@@ -22,11 +23,13 @@ async function fixture() {
     workspace,
     ledger: createFileEffectLedger(directory),
   });
+  const commands = new ProjectCommands(root);
   return {
     root,
     directory,
+    commands,
     workspace,
-    operations: new FileOperationExecutor({ root, directory, workspace, writer }),
+    operations: new FileOperationExecutor({ commands, directory, workspace, writer }),
   };
 }
 const request: OperationRequest = {
@@ -185,10 +188,7 @@ it("normalizes argument order and validates shell arguments before persisting au
 });
 it("persists irreversible command/deletion intent before crossing the effect boundary", async () => {
   const f = await fixture();
-  const commands = await import("./command-runner.boundary.js");
-  const run = vi
-    .spyOn(commands, "runProjectCommand")
-    .mockRejectedValueOnce(new Error("command interruption"));
+  const run = vi.spyOn(f.commands, "run").mockRejectedValueOnce(new Error("command interruption"));
   const command = { ...request, tool: "execute" as const, arguments: { command: "synthetic" } };
   try {
     await f.operations.prepare(command);
@@ -238,4 +238,18 @@ it("does not interpret a different filesystem failure as a recovered deletion", 
   const { mkdir } = await import("node:fs/promises");
   await mkdir(join(f.root, "main.ts"));
   await expect(f.operations.execute(deletion, new AbortController().signal)).rejects.toThrow();
+});
+
+it.each([
+  [{ command: "synthetic" }, false],
+  [{ command: "synthetic", background: "false" }, false],
+  [{ command: "synthetic", background: "true" }, true],
+])("runs %j with background %s", async (arguments_, background) => {
+  const f = await fixture();
+  const run = vi.spyOn(f.commands, "run").mockResolvedValue("recorded");
+  const command = { ...request, tool: "execute" as const, arguments: arguments_ };
+  const { signal } = new AbortController();
+  await f.operations.prepare(command);
+  expect(await f.operations.execute(command, signal)).toBe("recorded");
+  expect(run).toHaveBeenCalledExactlyOnceWith({ command: "synthetic", background }, signal);
 });

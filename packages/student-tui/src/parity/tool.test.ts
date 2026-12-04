@@ -48,6 +48,13 @@ describe("tool labels", () => {
     expect(toolLabel("edit_file")).toBe("edit");
     expect(toolLabel("delete")).toBe("del");
     expect(toolLabel("execute")).toBe("shell");
+    expect(toolLabel("marea_read_command")).toBe("output");
+    expect(toolLabel("marea_stop_command")).toBe("stop");
+    const program = filterToolArguments({ program: "program-7", wait_seconds: "5" });
+    expect(program).toEqual({ program: "program-7" });
+    expect(summarizeTool({ arguments: program, callId: "call", name: "marea_stop_command" })).toBe(
+      "program-7",
+    );
     expect(toolLabel("ask_user")).toBe("pregunta");
     expect(toolLabel("marea_ask_user")).toBe("pregunta");
     expect(toolLabel("write_todos")).toBe("plan");

@@ -107,6 +107,8 @@ export interface ConversationSnapshot {
   /** Tool rows of the current turn, in execution order. */
   readonly tools?: readonly ConversationToolCall[];
   readonly usage?: ConversationUsage | undefined;
+  /** Approved commands that keep running in the background. */
+  readonly programs?: number | undefined;
 }
 
 export interface ConversationPendingTurn {
@@ -195,6 +197,8 @@ interface ConversationTurnSurface {
   resumeTurn(): boolean;
   /** Replaces the usage the `/usage` line shows; it belongs to the session, not to a turn. */
   reportUsage(usage: ConversationUsage): boolean;
+  /** Replaces how many programs the status bar says are running in the background. */
+  reportPrograms(running: number): boolean;
   snapshot(): ConversationSnapshot;
   toolFinished(
     finish: ConversationToolFinish,

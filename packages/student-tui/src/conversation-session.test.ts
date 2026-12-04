@@ -48,7 +48,10 @@ describe("conversation TUI session", () => {
     const usage = { inputTokens: 10, outputTokens: 2, lastInputTokens: 10 };
     expect(target.binding.session.reportUsage(usage)).toBe(true);
     expect(target.snapshots.at(-1)?.usage).toEqual(usage);
+    expect(target.binding.session.reportPrograms(2)).toBe(true);
+    expect(target.snapshots.at(-1)).toMatchObject({ programs: 2, usage });
     target.binding.session.close();
+    expect(target.binding.session.reportPrograms(3)).toBe(false);
     expect(target.binding.session.reportUsage({ ...usage, outputTokens: 3 })).toBe(false);
   });
 

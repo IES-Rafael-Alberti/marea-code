@@ -36,6 +36,8 @@ export interface SessionState {
   readonly status: StatusState;
   readonly transcript: Transcript;
   readonly turnActive: boolean;
+  /** How many programs run in the background, or null when there are none. */
+  readonly programsLine: string | null;
   /** The `/usage` line, or null while it is hidden or nothing has been used yet. */
   readonly usageLine: string | null;
 }
@@ -48,6 +50,7 @@ export function openSession(entries: readonly string[] = []): SessionState {
     nextId: 0,
     notification: null,
     pendingId: null,
+    programsLine: null,
     starting: true,
     status: INITIAL_STATUS,
     transcript: [],

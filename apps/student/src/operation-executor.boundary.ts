@@ -7,7 +7,7 @@ import { WorkspaceError, type WorkspaceBackend } from "@marea/workspace-backend"
 import type { GuardedWorkspaceWriter } from "./contracts.js";
 import type { OperationExecutor, OperationRequest } from "./operation-contracts.js";
 import { readPrivateTextFile, writePrivateFileAtomically } from "./filesystem.boundary.js";
-import { runProjectCommand } from "./command-runner.boundary.js";
+import type { ProjectCommands } from "./project-commands.js";
 import { CommandSchema, DeleteSchema, EditSchema } from "./operation-arguments.js";
 import { OperationRejectedError } from "./operation-feedback.boundary.js";
 
@@ -22,7 +22,7 @@ const RecordSchema = z
   .strict();
 type Record = z.infer<typeof RecordSchema>;
 interface Options {
-  readonly root: string;
+  readonly commands: Pick<ProjectCommands, "run">;
   readonly directory: string;
   readonly workspace: WorkspaceBackend;
   readonly writer: GuardedWorkspaceWriter;
@@ -93,9 +93,12 @@ export class FileOperationExecutor implements OperationExecutor {
         throw new Error(
           "Command outcome uncertain after interruption. Inspect the project; this command will not be repeated.",
         );
-      const { command } = CommandSchema.parse(request.arguments);
+      const { command, background } = CommandSchema.parse(request.arguments);
       await this.save(request, { ...record, phase: "started" });
-      result = await runProjectCommand(this.options.root, command, signal);
+      result = await this.options.commands.run(
+        { command, background: background === "true" },
+        signal,
+      );
     } else if (request.tool === "delete") {
       result = await this.deleteFile(request, record);
     } else {

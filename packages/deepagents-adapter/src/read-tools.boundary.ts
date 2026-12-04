@@ -13,6 +13,8 @@ const ToolNameSchema = z.enum([
   "marea_read_skill",
   "marea_search_project",
   "marea_glob_project",
+  "marea_read_command",
+  "marea_stop_command",
 ]);
 
 /** Built-in filesystem access stays denied; only host-supplied readers are admitted. */
