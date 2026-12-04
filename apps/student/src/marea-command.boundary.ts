@@ -193,6 +193,7 @@ export function createBindableConversationPort(): BindableConversationPort {
       }
       return target.reportUsage(usage);
     },
+    reportPrograms: (running: number) => requireTarget().reportPrograms(running),
     cancel: (messageId?: ConversationMessageId, attemptId?: ConversationAttemptId) =>
       requireTarget().cancel(messageId, attemptId),
     complete: (messageId?: ConversationMessageId, attemptId?: ConversationAttemptId) =>
@@ -295,6 +296,7 @@ async function runStudent(
       withAuthentication: (operation) => session?.withTerminalSuspended(operation) ?? operation(),
       conversation,
       getExecuteWarning: () => translator.t("student.tui.approval.execute-warning"),
+      getBackgroundNote: () => translator.t("student.tui.approval.background-note"),
       describeApproval: (prompt) => describeApproval(prompt, translator),
     }),
   });

@@ -125,6 +125,8 @@ const basqueCatalog = {
   "student.tui.approval.edit-before": "- aurretik",
   "student.tui.approval.edit-all": "agerraldi guztiak",
   "student.tui.approval.edit-one": "agerraldi bat",
+  "student.tui.approval.background-note":
+    "Atzeko planoan jarraituko du amaitu arte, tutoreak gelditu arte edo Mareatik irten arte.",
   "student.tui.approval.execute-warning":
     "Komandoa zure sistemako baimenekin exekutatuko da eta proiektutik kanpoko fitxategiak alda ditzake.",
   "student.tui.approval.expand": "> erakutsi dena",
@@ -234,6 +236,7 @@ const basqueCatalog = {
   "student.tui.question.sent": "Erantzunak bidalita",
   "student.tui.question.title": "Agenteak zuk erabakitzea behar du",
   "student.tui.status.detail": "{{seconds}} s",
+  "student.tui.status.background": "{{count}} atzeko planoan",
   "student.tui.status.finishing": "amaitzen",
   "student.tui.status.preparing": "Saioa prestatzen…",
   "student.tui.status.ready": "prest",

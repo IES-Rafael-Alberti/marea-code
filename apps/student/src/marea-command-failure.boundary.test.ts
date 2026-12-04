@@ -22,6 +22,7 @@ describe("marea command failure classification", () => {
       resumeTurn: () => true,
       snapshot: () => ({ approval: null, messages: [], status: "ready" as const }),
       reportUsage: () => true,
+      reportPrograms: () => true,
       thinking: () => true,
       toolFinished: () => true,
       toolStarted: () => true,

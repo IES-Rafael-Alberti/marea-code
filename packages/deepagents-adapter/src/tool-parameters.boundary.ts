@@ -30,6 +30,12 @@ const BASE_DIRECTORY: ToolParameter = {
   required: false,
 };
 
+const PROGRAM: ToolParameter = {
+  key: "program",
+  description: "Identifier of the running program, from the result of execute.",
+  required: true,
+};
+
 const PARAMETERS: ReadonlyMap<string, readonly ToolParameter[]> = new Map([
   ["marea_read_project", [PROJECT_FILE, OFFSET]],
   [
@@ -107,8 +113,26 @@ const PARAMETERS: ReadonlyMap<string, readonly ToolParameter[]> = new Map([
         description: "The command line to run in the project root.",
         required: true,
       },
+      {
+        key: "background",
+        description:
+          'Optional. "true" for a program that does not finish on its own, such as a web server.',
+        required: false,
+      },
     ],
   ],
+  [
+    "marea_read_command",
+    [
+      PROGRAM,
+      {
+        key: "wait_seconds",
+        description: 'Optional. Seconds to wait for the program to finish, as text such as "30".',
+        required: false,
+      },
+    ],
+  ],
+  ["marea_stop_command", [PROGRAM]],
 ]);
 
 /** The tool's argument schema; a tool Marea does not describe keeps a free text record. */

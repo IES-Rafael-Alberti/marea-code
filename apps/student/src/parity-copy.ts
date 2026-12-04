@@ -74,6 +74,7 @@ export function createParityCopy(translator: Translator): ParityCopy {
       retry: translator.t("student.tui.command.retry-description"),
       usage: translator.t("student.tui.command.usage-description"),
     },
+    background: translator.t("student.tui.status.background"),
     hints: {
       approval: translator.t("student.tui.hint.approval"),
       questions: translator.t("student.tui.hint.questions"),

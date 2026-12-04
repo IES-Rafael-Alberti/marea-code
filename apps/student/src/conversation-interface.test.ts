@@ -37,6 +37,7 @@ function conversation(): ConversationController {
       status: "ready",
     })),
     reportUsage: vi.fn(() => true),
+    reportPrograms: vi.fn(() => true),
     thinking: vi.fn(() => true),
     toolFinished: vi.fn(() => true),
     toolStarted: vi.fn(() => true),
@@ -148,6 +149,8 @@ describe("conversation student interface", () => {
     const usage = { inputTokens: 9, outputTokens: 4, lastInputTokens: 9 };
     studentInterface.showUsage?.(usage);
     expect(controller.reportUsage).toHaveBeenCalledWith(usage);
+    studentInterface.showPrograms?.(2);
+    expect(controller.reportPrograms).toHaveBeenCalledWith(2);
     const toolStartedEvent = {
       arguments: { path: "exercise.txt" },
       attemptId: "attempt:one",
@@ -220,6 +223,7 @@ describe("conversation student interface", () => {
       fail: vi.fn(() => true),
       requestApproval: vi.fn(async (): Promise<"rejected"> => "rejected"),
       reportUsage: vi.fn(() => true),
+      reportPrograms: vi.fn(() => true),
       thinking: vi.fn(() => true),
       toolFinished: vi.fn(() => true),
       toolStarted: vi.fn(() => true),
@@ -231,6 +235,9 @@ describe("conversation student interface", () => {
     const usage = { inputTokens: 1, outputTokens: 1, lastInputTokens: 1 };
     expect(conversation.reportUsage(usage)).toBe(true);
     expect(session.reportUsage).toHaveBeenCalledWith(usage);
+    expect(conversation.reportPrograms(1)).toBe(true);
+    expect(session.reportPrograms).toHaveBeenCalledWith(1);
+    expect(session.reportPrograms.mock.contexts[0]).toBe(session);
     expect(conversation.appendAssistantText("Partial")).toBe(true);
     expect(conversation.restartAssistantText(7)).toBe(true);
     expect(session.restartAssistantText).toHaveBeenCalledWith(7);
@@ -341,3 +348,37 @@ it("protects class selection with the same authentication ownership scope", asyn
   );
   expect(owned).toBe(false);
 });
+
+it.each([
+  [{ command: "serve", background: "true" }, ["warning", "stays in the background"]],
+  [{ command: "serve", background: "false" }, ["warning"]],
+  [{ command: "serve" }, ["warning"]],
+  [undefined, ["warning"]],
+  [{ command: "serve", background: "true" }, ["warning"], undefined],
+])(
+  "says before approving %j whether it will stay running",
+  async (arguments_, warnings, ...note) => {
+    const controller = conversation();
+    const studentInterface = createConversationStudentInterface({
+      authentication: { authenticate: vi.fn(), chooseClass: vi.fn() },
+      conversation: controller,
+      getExecuteWarning: () => "warning",
+      getBackgroundNote: note.length === 0 ? () => "stays in the background" : undefined,
+    });
+    await studentInterface.confirmWrite({
+      approvalId: ApprovalIdSchema.parse("approval:background"),
+      messageId: "message:one",
+      attemptId: "attempt:one",
+      toolName: "execute",
+      ...(arguments_ === undefined ? {} : { arguments: arguments_ }),
+      path: "",
+      content: "",
+      summary: "serve",
+    });
+    expect(controller.requestApproval).toHaveBeenCalledWith(
+      expect.objectContaining({ warnings }),
+      "message:one",
+      "attempt:one",
+    );
+  },
+);

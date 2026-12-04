@@ -17,6 +17,7 @@ export interface ToolArguments {
   readonly filePath?: string | undefined;
   readonly path?: string | undefined;
   readonly pattern?: string | undefined;
+  readonly program?: string | undefined;
   readonly query?: string | undefined;
 }
 
@@ -50,6 +51,8 @@ const LABELS = new Map<string, string>([
   ["marea_read_project", "read"],
   ["marea_read_skill", "skill"],
   ["marea_write_file", "write"],
+  ["marea_read_command", "output"],
+  ["marea_stop_command", "stop"],
   ["read_file", "read"],
   ["write_file", "write"],
   ["write_todos", "plan"],
@@ -63,7 +66,15 @@ const PAGED_READ_TOOLS: ReadonlySet<string> = new Set([
 ]);
 
 /** Only the display keys survive the trip from a tool call to its row. */
-const ARGUMENT_KEYS = ["command", "description", "filePath", "path", "pattern", "query"] as const;
+const ARGUMENT_KEYS = [
+  "command",
+  "description",
+  "filePath",
+  "path",
+  "pattern",
+  "program",
+  "query",
+] as const;
 
 export function filterToolArguments(args: Readonly<Record<string, string>>): ToolArguments {
   const kept: Record<string, string> = {};
@@ -93,7 +104,13 @@ export function summarizeTool(call: ToolCall): string {
   const value =
     name === "execute" || name === "marea_execute"
       ? (args.command ?? "")
-      : (args.filePath ?? args.path ?? args.pattern ?? args.query ?? args.description ?? "");
+      : (args.filePath ??
+        args.path ??
+        args.pattern ??
+        args.query ??
+        args.program ??
+        args.description ??
+        "");
   const characters = Array.from(value);
   if (characters.length <= GEOMETRY.toolSummaryLimit) return value;
   return `${characters.slice(0, GEOMETRY.toolSummaryLimit - 3).join("")}…`;

@@ -2,6 +2,7 @@ import type { ParityCopy } from "../src/parity/copy.js";
 
 /** The Spanish catalogue, as the application resolves it, for tests. */
 export const PARITY_TEST_COPY: ParityCopy = Object.freeze({
+  background: "{{count}} en segundo plano",
   approval: Object.freeze({
     approve: "Autorizar",
     approveAll: "Autorizar todas",

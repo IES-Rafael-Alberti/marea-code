@@ -11,6 +11,8 @@ const publicNames = {
   marea_list_project: "ls",
   marea_glob_project: "glob",
   marea_search_project: "grep",
+  marea_read_command: "read_command_output",
+  marea_stop_command: "stop_command",
 };
 
 describe("tool names", () => {

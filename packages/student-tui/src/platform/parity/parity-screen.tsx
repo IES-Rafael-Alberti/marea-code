@@ -85,7 +85,13 @@ export function ParityScreen({
         onSubmit={onSubmit}
         placeholder={copy.composerPlaceholder}
       />
-      <StatusBar columns={columns} copy={copy} status={session.status} usage={session.usageLine} />
+      <StatusBar
+        columns={columns}
+        copy={copy}
+        programs={session.programsLine}
+        status={session.status}
+        usage={session.usageLine}
+      />
       {overlay}
     </box>
   );

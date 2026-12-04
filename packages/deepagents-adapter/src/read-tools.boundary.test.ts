@@ -203,3 +203,37 @@ it("rejects a reader colliding with the approved capability before constructing 
     "Runtime tool names must be unique.",
   );
 });
+
+it("ends a cancelled turn at once while a reader is still waiting", async () => {
+  const controller = new AbortController();
+  const waiting = Promise.withResolvers<string>();
+  const model = new MareaFakeModel().respondWithTools([
+    { name: "marea_read_command", id: "read:program", args: { program: "program-1" } },
+  ]);
+  const runtime = createAgentRuntime({
+    model: bindTestModel(model),
+    checkpoint: createInMemoryCheckpointForTest(),
+    approvalTool: unusedTool,
+    systemPrompt: "Follow the program.",
+    readOnlyTools: [
+      {
+        name: "marea_read_command",
+        description: "Waits for a program.",
+        execute: () => {
+          setTimeout(() => {
+            controller.abort();
+          }, 0);
+          return waiting.promise;
+        },
+      },
+    ],
+  });
+  const events = await collect(
+    runtime.streamMessage(
+      { sessionId: "run:wait", messageId: "message:wait", text: "Wait." },
+      controller.signal,
+    ),
+  );
+  expect(events.at(-1)).toEqual({ type: "turn-cancelled" });
+  waiting.resolve("late");
+});

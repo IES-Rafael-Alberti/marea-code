@@ -11,7 +11,13 @@ export const EditSchema = z
   })
   .strict();
 export const DeleteSchema = z.object({ path: z.string().min(1).max(512) }).strict();
-export const CommandSchema = z.object({ command: z.string().min(1).max(4096) }).strict();
+export const CommandSchema = z
+  .object({
+    command: z.string().min(1).max(4096),
+    /** "true" for programs that do not finish on their own, such as a web server. */
+    background: z.enum(["true", "false"]).optional(),
+  })
+  .strict();
 
 function schemaFor(tool: OperationName) {
   if (tool === "execute") return CommandSchema;

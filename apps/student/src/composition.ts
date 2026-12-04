@@ -4,6 +4,9 @@ import { diagnosticGateway } from "./diagnostic-gateway.js";
 import { clientIdentity } from "./turn-diagnostic-report.js";
 import { meterUsage } from "./session-usage.js";
 import { legacyMessageLimit, reportingTo } from "./legacy-message-limit.js";
+import { createCommandTools } from "./command-tools.js";
+import { ProjectCommands } from "./project-commands.js";
+import { endWithTerminal } from "./terminal-hangup.boundary.js";
 import { FileOperationExecutor } from "./operation-executor.boundary.js";
 import { GitProjectEvidence } from "./git-evidence.boundary.js";
 import { ResilientProjectEvidence } from "./resilient-evidence.boundary.js";
@@ -160,6 +163,10 @@ export async function createProductionStudentApplication(
     projectDirectory: projectRoot,
     storageDirectory: join(stateDirectory, "agent"),
   });
+  const commands = new ProjectCommands(
+    projectRoot,
+    options.studentInterface.showPrograms?.bind(options.studentInterface),
+  );
   // Stryker disable next-line ObjectLiteral: deleting required constructor fields is a type error.
   const agent = createDeepAgentsStudentRuntime({
     loadSkills: (runId, snapshot, signal) =>
@@ -175,6 +182,7 @@ export async function createProductionStudentApplication(
         signal,
       ),
     operations: true,
+    commandTools: createCommandTools(commands),
     projectContext: (snapshot) =>
       snapshot.teacherToolPolicy.restrictions.some((rule) => rule.tool === "list_directory")
         ? ""
@@ -226,7 +234,7 @@ export async function createProductionStudentApplication(
       ids,
     ),
     operations: new FileOperationExecutor({
-      root: projectRoot,
+      commands,
       directory: stateDirectory,
       workspace,
       writer,
@@ -238,6 +246,9 @@ export async function createProductionStudentApplication(
   });
   let open = true;
   await localState.announce();
+  const stopWatchingTerminal = endWithTerminal(() => {
+    commands.kill();
+  });
   return Object.freeze({
     controller: tokenBinding.bind(controller),
     localStateRecovery: localState.report(),
@@ -245,6 +256,7 @@ export async function createProductionStudentApplication(
       if (!open) return;
       open = false;
       closeCheckpoint(checkpoint);
+      void commands.close().then(stopWatchingTerminal);
     },
   });
 }

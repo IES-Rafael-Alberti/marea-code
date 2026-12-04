@@ -14,6 +14,8 @@ import { ATTRIBUTES } from "./theme.js";
 export interface StatusBarProperties {
   readonly columns?: number;
   readonly copy: ParityCopy;
+  /** The programs left running in the background, always shown while there are any. */
+  readonly programs?: string | null;
   readonly status: StatusState;
   /** The `/usage` line, kept at the right end while it is shown. */
   readonly usage?: string | null;
@@ -21,10 +23,17 @@ export interface StatusBarProperties {
 
 const GAP = "    ";
 
-export function StatusBar({ copy, status, columns = 120, usage = null }: StatusBarProperties) {
+export function StatusBar({
+  copy,
+  status,
+  columns = 120,
+  programs = null,
+  usage = null,
+}: StatusBarProperties) {
   const line = statusLine(status, copy);
-  const usageWidth = usage === null ? 0 : usage.length + GAP.length;
-  const width = columns - 4 - usageWidth;
+  const aside = [programs, usage].filter((part) => part !== null).join(GAP);
+  const asideWidth = aside === "" ? 0 : aside.length + GAP.length;
+  const width = columns - 4 - asideWidth;
   const elapsedWidth = line.elapsed === "" ? 0 : line.elapsed.length + 1;
   const hint = fittingWords(line.hint, width - line.label.length - elapsedWidth - GAP.length);
   const context =
@@ -68,10 +77,10 @@ export function StatusBar({ copy, status, columns = 120, usage = null }: StatusB
           </span>
         )}
       </text>
-      {usage === null ? null : (
-        <text fg={PALETTE.dimOnSurface} width={usageWidth}>
+      {aside === "" ? null : (
+        <text fg={PALETTE.dimOnSurface} width={asideWidth}>
           {GAP}
-          {usage}
+          {aside}
         </text>
       )}
     </box>

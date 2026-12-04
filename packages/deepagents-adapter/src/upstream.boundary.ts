@@ -36,6 +36,7 @@ import {
 import { resolveCheckpoint } from "./checkpoint.boundary.js";
 import { MareaGatewayChatModel } from "./gateway-model.boundary.js";
 import { registerMareaProfile } from "./harness-profile.js";
+import { settleToolOutputs, type ToolCallOutputs } from "./tool-outputs.boundary.js";
 import { createReadOnlyStartupMiddleware, createReadOnlyTools } from "./read-tools.boundary.js";
 import { createTurnInput } from "./turn-input.boundary.js";
 import { createUnknownToolMiddleware } from "./unknown-tool.boundary.js";
@@ -67,6 +68,7 @@ export { diagnosticCauseFor, normalizeDiagnosticCause };
 interface UpstreamRun {
   readonly messages: AsyncIterable<{ readonly text: AsyncIterable<string> }>;
   readonly output: PromiseLike<unknown>;
+  readonly toolCalls?: ToolCallOutputs;
 }
 
 const modelRegistry = new WeakMap<AgentModel, BaseLanguageModel<BaseMessageChunk>>();
@@ -256,6 +258,7 @@ export async function* translateRun(
   };
   try {
     const run = await start();
+    void settleToolOutputs(run.toolCalls);
     if (submittedDecision !== undefined) {
       const event = { type: "tool-approval-submitted" as const, decision: submittedDecision };
       events.push(event);

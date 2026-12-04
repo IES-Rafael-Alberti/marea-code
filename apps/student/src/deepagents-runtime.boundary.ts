@@ -52,6 +52,8 @@ export interface DeepAgentsStudentRuntimeOptions {
   ) => Promise<string>;
   readonly checkpoint: DeepAgentRuntimeOptions["checkpoint"];
   readonly operations?: boolean;
+  /** Follow and end what `execute` left running; offered only with `execute`. */
+  readonly commandTools?: readonly ReadOnlyTool[];
   readonly projectContext?: (snapshot: StudentRunSnapshot) => string;
   readonly createRuntime?: DeepAgentRuntimeFactory;
   readonly model: DeepAgentRuntimeOptions["model"];
@@ -302,7 +304,12 @@ class DeepAgentsStudentRuntime implements AgentRuntime {
         checkpoint: this.options.checkpoint,
         model: this.options.model,
         systemPrompt: this.skills.prompt(runId, snapshot, this.options.projectContext?.(snapshot)),
-        readOnlyTools: this.options.readOnlyTools?.(runId, snapshot) ?? [],
+        readOnlyTools: [
+          ...(this.options.readOnlyTools?.(runId, snapshot) ?? []),
+          ...(operations.some((tool) => tool.operation === "execute")
+            ? (this.options.commandTools ?? [])
+            : []),
+        ],
         readOnly: startup,
         questions: !startup,
         compactionPercent: snapshot.compactionPercent,

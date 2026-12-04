@@ -41,6 +41,7 @@ export function conversationSession(
     resumeTurn: vi.fn(() => true),
     snapshot: vi.fn(() => ({ approval: null, messages: [], status: "ready" as const })),
     reportUsage: vi.fn(() => true),
+    reportPrograms: vi.fn(() => true),
     thinking: vi.fn(() => true),
     toolFinished: vi.fn(() => true),
     toolStarted: vi.fn(() => true),

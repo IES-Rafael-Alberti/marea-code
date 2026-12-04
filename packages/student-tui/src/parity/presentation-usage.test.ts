@@ -45,3 +45,14 @@ it("is hidden by default without a saved preference", () => {
   view.submit("/usage");
   expect(view.snapshot().usageLine).toBe("↑2.4k ↓21");
 });
+
+it("says how many programs run in the background only while there are any", () => {
+  const view = createPresentation(context, copy, vi.fn());
+  expect(view.snapshot().programsLine).toBeNull();
+  view.sync(ready);
+  expect(view.snapshot().programsLine).toBeNull();
+  view.sync({ ...ready, programs: 2 });
+  expect(view.snapshot().programsLine).toBe("2 en segundo plano");
+  view.sync({ ...ready, programs: 0 });
+  expect(view.snapshot().programsLine).toBeNull();
+});

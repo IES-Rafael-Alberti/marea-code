@@ -28,6 +28,7 @@ export type StudentConversationPort = Pick<
   | "complete"
   | "requestApproval"
   | "reportUsage"
+  | "reportPrograms"
   | "thinking"
   | "toolFinished"
   | "toolStarted"
@@ -39,6 +40,8 @@ export interface ConversationStudentInterfaceOptions {
   readonly conversation: StudentConversationPort;
   readonly executeWarning?: string | undefined;
   readonly getExecuteWarning?: (() => string) | undefined;
+  /** Said as well when the command will keep running in the background. */
+  readonly getBackgroundNote?: (() => string) | undefined;
   /** Words the pending action in the interface language; without it the summary is shown as is. */
   readonly describeApproval?: ((prompt: ApprovalPrompt) => string) | undefined;
 }
@@ -58,6 +61,7 @@ export function adaptConversationTuiSession(
     complete: session.complete.bind(session),
     requestApproval: session.requestApproval.bind(session),
     reportUsage: session.reportUsage.bind(session),
+    reportPrograms: session.reportPrograms.bind(session),
     ...(session.requestQuestions === undefined
       ? {}
       : { requestQuestions: session.requestQuestions.bind(session) }),
@@ -102,6 +106,10 @@ export function createConversationStudentInterface(
                   options.getExecuteWarning?.() ??
                     options.executeWarning ??
                     "El comando se ejecutará con tus permisos del sistema; puede modificar archivos fuera del proyecto.",
+                  ...(prompt.arguments?.background === "true" &&
+                  options.getBackgroundNote !== undefined
+                    ? [options.getBackgroundNote()]
+                    : []),
                 ]
               : [],
           content: prompt.content,
@@ -115,6 +123,9 @@ export function createConversationStudentInterface(
     },
     showUsage(usage: SessionUsage): void {
       options.conversation.reportUsage(usage);
+    },
+    showPrograms(running: number): void {
+      options.conversation.reportPrograms(running);
     },
     present(event: StudentViewEvent): void {
       if (event.type === "assistant-text") {
