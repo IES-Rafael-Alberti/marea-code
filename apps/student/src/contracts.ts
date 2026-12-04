@@ -180,7 +180,17 @@ export type StudentViewEvent =
   | (TurnAttemptIdentity & { readonly type: "turn-cancelled" })
   | (TurnAttemptIdentity & { readonly type: "turn-completed" });
 
+/** A session the student left without closing it. */
+export interface OpenSession {
+  readonly projectDisplayName: string;
+  readonly openedAt: string;
+}
+
+export type SessionChoice = "continue" | "new";
+
 export interface StudentInterface {
+  /** Asks what to do with a session left open; without it Marea goes on with that session. */
+  chooseSession?(session: OpenSession): Promise<SessionChoice>;
   /** Keeps terminal ownership for the entire sign-in, including browser and class selection. */
   withAuthentication?<T>(operation: () => Promise<T>): Promise<T>;
   /** Shows the session's token usage; interfaces without a usage line ignore it. */

@@ -101,6 +101,12 @@ const englishCatalog = {
     "If you continue with different versions, something may fail or behave differently. Do you accept that risk?",
   "student.version.continue": "Yes, I accept the risk and continue",
   "student.version.exit": "No, exit",
+  "student.resume.continue": "Continue",
+  "student.resume.earlier": "You have a session open from {{date}} at {{time}} in “{{project}}”.",
+  "student.resume.new": "Start a new one",
+  "student.resume.today": "You have a session open from today at {{time}} in “{{project}}”.",
+  "student.resume.yesterday":
+    "You have a session open from yesterday at {{time}} in “{{project}}”.",
   "student.version.declined": "You did not accept the risk, so Marea has not started.",
   "student.version.terminal-required":
     "To accept the risk, open marea directly in an interactive terminal.",

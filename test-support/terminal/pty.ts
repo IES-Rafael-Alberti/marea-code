@@ -225,3 +225,10 @@ export async function enrollCompiledStudent(
   pty.write(`${account.password}\r`);
   if (waitForReady) await pty.waitForText("Write to Marea", 15_000);
 }
+
+/** Marea asks about a session left open; Enter goes on with it. */
+export async function continueOpenSession(pty: PtyProcess, timeoutMs = 15_000): Promise<void> {
+  await pty.waitForText("You have a session open from", timeoutMs);
+  await pty.waitForQuiet();
+  pty.write("\r");
+}

@@ -104,6 +104,12 @@ const spanishCatalog = {
     "Si continúas con versiones distintas, algo podría fallar o comportarse de otra forma. ¿Aceptas ese riesgo?",
   "student.version.continue": "Sí, acepto el riesgo y continúo",
   "student.version.exit": "No, salir",
+  "student.resume.continue": "Continuar",
+  "student.resume.earlier":
+    "Tienes una sesión abierta del {{date}} a las {{time}} en «{{project}}».",
+  "student.resume.new": "Empezar una nueva",
+  "student.resume.today": "Tienes una sesión abierta de hoy a las {{time}} en «{{project}}».",
+  "student.resume.yesterday": "Tienes una sesión abierta de ayer a las {{time}} en «{{project}}».",
   "student.version.declined": "No has aceptado el riesgo, así que Marea no se ha iniciado.",
   "student.version.terminal-required":
     "Para aceptar el riesgo necesito que abras marea directamente en una terminal interactiva.",

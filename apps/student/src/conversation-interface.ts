@@ -5,7 +5,9 @@ import type {
   AuthenticationInput,
   AuthenticationOptions,
   AuthenticationReason,
+  OpenSession,
   SelectableClass,
+  SessionChoice,
   SessionUsage,
   StudentInterface,
   StudentViewEvent,
@@ -17,6 +19,7 @@ export interface AuthenticationPrompt {
     options: AuthenticationOptions,
   ): Promise<AuthenticationInput>;
   chooseClass(classes: readonly SelectableClass[]): Promise<string>;
+  chooseSession(session: OpenSession): Promise<SessionChoice>;
 }
 
 export type StudentConversationPort = Pick<
@@ -82,6 +85,8 @@ export function createConversationStudentInterface(
       options.authentication.authenticate(reason, authentication),
     chooseClass: (classes: readonly SelectableClass[]) =>
       withAuthentication(() => options.authentication.chooseClass(classes)),
+    // Only startup asks this, before the conversation owns the terminal.
+    chooseSession: (session: OpenSession) => options.authentication.chooseSession(session),
     askQuestions: async (
       request: import("@marea/deepagents-adapter").QuestionRequest &
         import("./contracts.js").TurnAttemptIdentity,

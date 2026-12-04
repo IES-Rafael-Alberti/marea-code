@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 interface PromptContext {
   readonly input: NodeJS.ReadableStream;
@@ -163,6 +163,74 @@ describe("student authentication prompt", () => {
         ],
       },
     ]);
+  });
+
+  describe("a session left open", () => {
+    // Local times, as the student reads them on their own clock.
+    const at = (day: number, hour: number) => new Date(2026, 11, day, hour, 15);
+    beforeEach(() => {
+      vi.useFakeTimers({ now: at(4, 18), toFake: ["Date"] });
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+    const ask = async (locale: "es" | "en" | "eu", opened: Date, answer = "continue") => {
+      const questions = new ScriptedQuestions();
+      questions.method = answer;
+      const prompt = createAuthenticationPrompt(questions, createTranslator(locale), () => true);
+      const choice = await prompt.chooseSession({
+        projectDisplayName: "practica-web",
+        openedAt: opened.toISOString(),
+      });
+      return { choice, questions };
+    };
+
+    it("offers to continue it first, which is what Enter takes, or to start a new one", async () => {
+      const continued = await ask("es", at(4, 10));
+      expect(continued.choice).toBe("continue");
+      expect(continued.questions.choices).toEqual([
+        {
+          message: "Tienes una sesión abierta de hoy a las 10:15 en «practica-web».",
+          values: [
+            { name: "Continuar", value: "continue" },
+            { name: "Empezar una nueva", value: "new" },
+          ],
+        },
+      ]);
+      expect((await ask("es", at(4, 10), "new")).choice).toBe("new");
+    });
+
+    it.each([
+      ["es", at(3, 23), "Tienes una sesión abierta de ayer a las 23:15 en «practica-web»."],
+      [
+        "es",
+        at(2, 23),
+        "Tienes una sesión abierta del 2 de diciembre a las 23:15 en «practica-web».",
+      ],
+      ["en", at(4, 0), "You have a session open from today at 12:15 AM in “practica-web”."],
+      ["en", at(3, 10), "You have a session open from yesterday at 10:15 AM in “practica-web”."],
+      ["en", at(1, 10), "You have a session open from December 1 at 10:15 AM in “practica-web”."],
+      ["eu", at(4, 10), "Gaur 10:15 orduko saio bat irekita duzu «practica-web» proiektuan."],
+      ["eu", at(3, 10), "Atzo 10:15 orduko saio bat irekita duzu «practica-web» proiektuan."],
+      [
+        "eu",
+        at(2, 10),
+        "Saio bat irekita duzu «practica-web» proiektuan (abenduaren 2(a), 10:15).",
+      ],
+    ] as const)("says in %s when it was opened (%s)", async (locale, opened, message) => {
+      const { questions } = await ask(locale, opened);
+      expect(questions.choices[0]?.message.replaceAll(/\s/gu, " ")).toBe(message);
+    });
+
+    it("continues it without asking where nobody can answer", async () => {
+      const questions = new ScriptedQuestions();
+      questions.method = "new";
+      const prompt = createAuthenticationPrompt(questions, createTranslator("es"), () => false);
+      await expect(
+        prompt.chooseSession({ projectDisplayName: "p", openedAt: at(4, 10).toISOString() }),
+      ).resolves.toBe("continue");
+      expect(questions.choices).toEqual([]);
+    });
   });
 
   it("rejects an invalid invitation at the input boundary", async () => {

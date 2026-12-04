@@ -55,6 +55,7 @@ describe("conversation student interface", () => {
             password: "long-password",
           }) as const,
       ),
+      chooseSession: vi.fn(async () => "new" as const),
       chooseClass: vi.fn(async () => "class:two"),
     };
     const controller = conversation();
@@ -75,6 +76,9 @@ describe("conversation student interface", () => {
     ];
     await expect(studentInterface.chooseClass(classes)).resolves.toBe("class:two");
     expect(authentication.chooseClass).toHaveBeenCalledWith(classes);
+    const open = { projectDisplayName: "Project One", openedAt: "2026-09-03T10:00:00.000Z" };
+    await expect(studentInterface.chooseSession?.(open)).resolves.toBe("new");
+    expect(authentication.chooseSession).toHaveBeenCalledWith(open);
     const approvalPrompt: ApprovalPrompt = {
       approvalId: ApprovalIdSchema.parse("approval:1"),
       content: "Exact proposed contents\nSecond line",
@@ -296,7 +300,7 @@ it.each(["execute", "edit_file"])(
   async (toolName) => {
     const controller = conversation();
     const studentInterface = createConversationStudentInterface({
-      authentication: { authenticate: vi.fn(), chooseClass: vi.fn() },
+      authentication: { authenticate: vi.fn(), chooseClass: vi.fn(), chooseSession: vi.fn() },
       conversation: controller,
     });
     const args = { command: "printf synthetic", path: "main.ts" };
@@ -326,6 +330,7 @@ it("protects class selection with the same authentication ownership scope", asyn
   let owned = false;
   const authentication: AuthenticationPrompt = {
     authenticate: vi.fn(),
+    chooseSession: vi.fn(async () => "new" as const),
     chooseClass: vi.fn(async () => {
       expect(owned).toBe(true);
       return "class:two";
@@ -360,7 +365,7 @@ it.each([
   async (arguments_, warnings, ...note) => {
     const controller = conversation();
     const studentInterface = createConversationStudentInterface({
-      authentication: { authenticate: vi.fn(), chooseClass: vi.fn() },
+      authentication: { authenticate: vi.fn(), chooseClass: vi.fn(), chooseSession: vi.fn() },
       conversation: controller,
       getExecuteWarning: () => "warning",
       getBackgroundNote: note.length === 0 ? () => "stays in the background" : undefined,

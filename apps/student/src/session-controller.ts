@@ -7,6 +7,7 @@ import {
   CURRENT_PROTOCOL_VERSION,
   MessageIdSchema,
   STARTUP_MESSAGE_ID,
+  type ClassBootstrapResponse,
   type CloseRunResponse,
   type AppendRunEventsResponse,
   type CanonicalRunEvent,
@@ -37,7 +38,14 @@ import { NoActiveRunError } from "./contracts.js";
 import { alreadyClosedResponse } from "./closed-run-response.js";
 import { ConnectionDiagnostics } from "./connection-diagnostics.boundary.js";
 import { StudentHttpError } from "./http-error.js";
-import { isRunUnavailable, openForClose } from "./run-refusal.js";
+import type { StudentHistoryServer } from "./http-history.boundary.js";
+import { leftOpenRun, prefersNewSession } from "./open-session-choice.js";
+import {
+  isPermanentRejection,
+  isRejectedPendingClose,
+  isRunUnavailable,
+  openForClose,
+} from "./run-refusal.js";
 import { LocalSession, type ReopenStoredRun } from "./local-session.js";
 import { SerialOperationQueue } from "./serial-operation-queue.js";
 import { SessionPresence } from "./session-presence.js";
@@ -55,15 +63,6 @@ const RENEWAL_LEAD_TIME_MS = 60 * 1_000;
 
 export type StudentStartupStage =
   "capabilities" | "authentication" | "bootstrap" | "run-open" | "outbox";
-
-/** The server will refuse this event every time; retrying it can only block the ones after it. */
-function isPermanentRejection(error: StudentHttpError): boolean {
-  return error.code === "request.invalid" && !error.retryable;
-}
-
-function isRejectedPendingClose(error: StudentHttpError): boolean {
-  return isRunUnavailable(error) || (error.status === 401 && error.code === "auth.invalid");
-}
 
 export interface SessionControllerOptions {
   readonly liveProgress?: boolean;
@@ -85,6 +84,8 @@ export interface SessionControllerOptions {
   readonly clock: Clock;
   readonly credentials: CredentialStore;
   readonly externalAuthorization?: ExternalAuthorization | undefined;
+  /** Says when a session left open began, so the student can decide about it. */
+  readonly history?: Pick<StudentHistoryServer, "readRun">;
   readonly ids: IdSource;
   readonly localSession: LocalSession;
   readonly server: StudentServer;
@@ -259,24 +260,12 @@ export class StudentSessionController {
       bootstrap = await this.bootstrap(authenticated.token);
       pending = (await this.options.localSession.load()).run;
     }
-    const matchingLocal =
-      pending !== null &&
-      pending.projectDisplayName === projectDisplayName &&
-      (pending.phase === "active" || pending.phase === "opening")
-        ? pending
-        : null;
-    const serverRunId =
-      bootstrap.activeRun?.projectDisplayName === projectDisplayName
-        ? bootstrap.activeRun.runId
-        : null;
-    const resumeRunId = matchingLocal?.runId ?? serverRunId;
-    if (
-      matchingLocal?.phase === "opening" &&
-      matchingLocal.openIntent.kind === "resume" &&
-      matchingLocal.runId === null
-    ) {
-      throw new Error("The pending run resume has no server identifier.");
-    }
+    const { resumeRunId, serverRunId } = await this.selectRun(
+      authenticated.token,
+      projectDisplayName,
+      pending,
+      bootstrap.activeRun,
+    );
     const local = await this.options.localSession.ensureOpening(
       projectDisplayName,
       resumeRunId === null ? { kind: "new" } : { kind: "resume" },
@@ -300,6 +289,49 @@ export class StudentSessionController {
     };
   }
 
+  /** A resumed session shows the usage it had before the restart. */
+  private async showStoredUsage(): Promise<void> {
+    // Stryker disable next-line OptionalChaining: the run has just been activated.
+    const usage = (await this.options.localSession.load()).run?.usage;
+    if (usage !== undefined) this.options.studentInterface.showUsage?.(usage);
+  }
+
+  /** The session to go on with, if one was left open here or on the server and the student wants it. */
+  private async selectRun(
+    token: SessionToken,
+    projectDisplayName: string,
+    pending: StoredRun | null,
+    activeRun: ClassBootstrapResponse["activeRun"],
+  ): Promise<{ readonly resumeRunId: RunId | null; readonly serverRunId: RunId | null }> {
+    const { local, runId, serverRunId } = leftOpenRun(projectDisplayName, pending, activeRun);
+    if (
+      runId === null ||
+      !(await prefersNewSession(this.options, token, { projectDisplayName, runId }))
+    )
+      return { resumeRunId: runId, serverRunId };
+    await this.closeLeftOpen(token, runId, local);
+    return { resumeRunId: null, serverRunId: null };
+  }
+
+  /** The session the student does not continue is closed as if they had left it with /exit. */
+  private async closeLeftOpen(
+    token: SessionToken,
+    runId: RunId,
+    local: StoredRun | null,
+  ): Promise<void> {
+    if (local?.runId === runId) {
+      await this.settlePendingClose(await this.options.localSession.beginClose("student-exit"));
+      return;
+    }
+    // It was opened on another computer, so there is nothing of it here to deliver first.
+    await this.options.server.closeRunAuthenticated(token, {
+      protocolVersion: CURRENT_PROTOCOL_VERSION,
+      requestId: this.options.ids.request(),
+      reason: "student-exit",
+      runId,
+    });
+  }
+
   /**
    * Local state is keyed by server and folder, not by student, and the server may close runs
    * (for example, the teacher). When the server refuses the run being resumed (another account,
@@ -309,13 +341,6 @@ export class StudentSessionController {
    * undeliverable events stay set aside locally and are never sent. A class configuration
    * refusal keeps the stored run, because the run itself is still valid.
    */
-  /** A resumed session shows the usage it had before the restart. */
-  private async showStoredUsage(): Promise<void> {
-    // Stryker disable next-line OptionalChaining: the run has just been activated.
-    const usage = (await this.options.localSession.load()).run?.usage;
-    if (usage !== undefined) this.options.studentInterface.showUsage?.(usage);
-  }
-
   private async openOrSetAside(
     token: SessionToken,
     local: StoredRun,

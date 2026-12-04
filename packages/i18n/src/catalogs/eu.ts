@@ -101,6 +101,12 @@ const basqueCatalog = {
     "Bertsio desberdinekin jarraitzen baduzu, zerbaitek huts egin dezake edo bestela jokatu dezake. Onartzen duzu arrisku hori?",
   "student.version.continue": "Bai, arriskua onartzen dut eta jarraitzen dut",
   "student.version.exit": "Ez, irten",
+  "student.resume.continue": "Jarraitu",
+  "student.resume.earlier": "Saio bat irekita duzu «{{project}}» proiektuan ({{date}}, {{time}}).",
+  "student.resume.new": "Hasi berri bat",
+  "student.resume.today": "Gaur {{time}} orduko saio bat irekita duzu «{{project}}» proiektuan.",
+  "student.resume.yesterday":
+    "Atzo {{time}} orduko saio bat irekita duzu «{{project}}» proiektuan.",
   "student.version.declined": "Ez duzu arriskua onartu, beraz Marea ez da abiarazi.",
   "student.version.terminal-required":
     "Arriskua onartzeko, ireki marea zuzenean terminal interaktibo batean.",

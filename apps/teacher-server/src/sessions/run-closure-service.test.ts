@@ -44,14 +44,14 @@ const group = ClassRunsCloseRequestSchema.parse({
 });
 
 describe("run closure service", () => {
-  it("treats an hour without a connection and the eight-hour sign-in cap as abandonment", () => {
-    expect(ABANDONED_RUN_IDLE_MS).toBe(3_600_000);
+  it("treats four hours without a connection and the eight-hour sign-in cap as abandonment", () => {
+    expect(ABANDONED_RUN_IDLE_MS).toBe(14_400_000);
     const { repository, service } = setup();
     expect(service.closeAbandoned()).toBe(3);
     const input = repository.closeAbandoned.mock.calls[0]?.[0];
     if (input === undefined) throw new Error("Expected the abandoned-run scan");
     expect(input).toMatchObject({
-      idleBefore: "2026-09-12T11:00:00.000Z",
+      idleBefore: "2026-09-12T08:00:00.000Z",
       now: NOW,
       sessionOpenedBefore: "2026-09-12T04:00:00.000Z",
     });

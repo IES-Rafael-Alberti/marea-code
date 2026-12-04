@@ -128,7 +128,7 @@ describe("composed run closure", () => {
   it("closes an abandoned run once at exclusive startup, as session-expired", async () => {
     const { host, lease, state } = await openedRun();
     host.database.execute("UPDATE marea_active_runs SET last_activity_at = ?1", [
-      "2026-09-14T08:59:00.000Z",
+      "2026-09-14T05:59:00.000Z",
     ]);
     host.database.execute("UPDATE marea_run_leases SET expires_at = ?1", [NOW]);
     expect(state()).toMatchObject({ state: "active" });
