@@ -19,7 +19,6 @@ export class LiveAttentionMap {
   readonly presence = new Map<string, number>();
   readonly diagnoses = new Map<string, Diagnosis>();
   private lastStarted = 0;
-  private lastRun = "";
   private active: { controller: AbortController; classId: string } | null = null;
   constructor(
     readonly progress: LearningProgress,
@@ -104,16 +103,18 @@ export class LiveAttentionMap {
     this.prune();
     const now = Date.parse(this.clock.now());
     if (this.active !== null || this.route === undefined || now - this.lastStarted < 30000) return;
-    const candidates = [...new Set([...this.viewers.values()].map((v) => v.classId))]
+    // Runs without a diagnosis go first, then the oldest diagnosis. A cancelled analysis stores
+    // nothing, so its run keeps the turn; a failed one stores its time and goes to the back.
+    const [selected] = [...new Set([...this.viewers.values()].map((v) => v.classId))]
       .flatMap((classId) => this.runs(classId).map((run) => ({ classId, run })))
       .filter(({ run }) => this.presence.has(String(run.run_id)))
-      .sort((a, b) => String(a.run.run_id).localeCompare(String(b.run.run_id)));
-    const selected =
-      candidates.find(({ run }) => String(run.run_id) > this.lastRun) ?? candidates[0];
+      .map((candidate) => {
+        const runId = String(candidate.run.run_id);
+        return { ...candidate, runId, analyzedAt: this.diagnoses.get(runId)?.at ?? "" };
+      })
+      .sort((a, b) => a.analyzedAt.localeCompare(b.analyzedAt) || a.runId.localeCompare(b.runId));
     if (selected === undefined) return;
-    const { classId, run } = selected;
-    const runId = String(run.run_id);
-    this.lastRun = runId;
+    const { classId, run, runId } = selected;
     this.lastStarted = now;
     const controller = new AbortController();
     this.active = { controller, classId };
