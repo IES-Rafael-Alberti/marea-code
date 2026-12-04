@@ -7,7 +7,6 @@ import { parseCookie, dashboardCookie, validateCookieName } from "./dashboard-co
 import type { MiddlewareHandler } from "hono";
 import { Hono } from "hono";
 import {
-  SOCRATIC_GATE_HEADER,
   ActiveRunDashboardQuerySchema,
   EvaluationQuerySchema,
   GenerateEvaluationRequestSchema,
@@ -21,21 +20,17 @@ import {
   MAX_RUN_EVENTS_REQUEST_BYTES,
   CapabilitiesRequestSchema,
   CapabilitiesResponseSchema,
-  CloseRunRequestSchema,
   CredentialLoginRequestSchema,
   CURRENT_PROTOCOL_VERSION,
   EnrollStudentRequestSchema,
   MAX_JSON_REQUEST_BYTES,
   ModelGatewayRequestSchema,
-  OpenRunRequestSchema,
-  RenewRunLeaseRequestSchema,
   RunSkillRequestSchema,
   RunHistoryQuerySchema,
   ClassSessionsQuerySchema,
   SessionHistoryQuerySchema,
   SoftwareVersionSchema,
   TURN_DIAGNOSTICS_CAPABILITY,
-  CONTEXT_BUDGET_HEADER,
   CONTEXT_WINDOW_CAPABILITY,
   LARGE_MESSAGES_CAPABILITY,
   MAX_MODEL_GATEWAY_REQUEST_BYTES,
@@ -55,6 +50,7 @@ import { registerGovernanceRoutes } from "./governance-http.boundary.js";
 import { registerDashboardSessionRoutes } from "./dashboard-session-http.boundary.js";
 import { registerExternalIdentityRoutes } from "./external-identity-http.boundary.js";
 import { registerClassroomRoutes } from "./classroom-http.boundary.js";
+import { registerRunLifecycleRoutes } from "./run-lifecycle-http.boundary.js";
 import { unhandledErrorLog, writeUnhandledError } from "./unhandled-error-log.boundary.js";
 const MODEL_REQUEST_LIMIT = MAX_MODEL_GATEWAY_REQUEST_BYTES;
 const DEFAULT_COOKIE_NAME = "marea_teacher_session";
@@ -382,22 +378,13 @@ export function createTeacherProductHttp(
     services: options.services,
   });
 
-  app.post("/v1/runs/open", productPolicy, async (context) => {
-    const parsed = await parseJsonRequest(context.req.raw, OpenRunRequestSchema);
-    if (!parsed.ok) return parsed.response;
-    return safeOperation(parsed.value.requestId, async () => {
-      const session = options.services.identity.authenticate(bearer(context.req.raw));
-      await options.services.runs.prepare?.(session.identity, parsed.value);
-      return jsonResponse(
-        options.services.runs.open(
-          session.identity,
-          parsed.value,
-          context.req.header(SOCRATIC_GATE_HEADER) === "1",
-          context.req.header(CONTEXT_BUDGET_HEADER) === "1",
-        ),
-        201,
-      );
-    });
+  registerRunLifecycleRoutes({
+    app,
+    policy: productPolicy,
+    parseJson: parseJsonRequest,
+    safeOperation,
+    bearer,
+    services: options.services,
   });
 
   app.post("/v1/runs/events", productPolicy, async (context) => {
@@ -410,36 +397,6 @@ export function createTeacherProductHttp(
     return safeOperation(parsed.value.requestId, () =>
       jsonResponse(options.services.runs.append(bearer(context.req.raw), parsed.value)),
     );
-  });
-
-  app.post("/v1/runs/lease-renew", productPolicy, async (context) => {
-    const parsed = await parseJsonRequest(context.req.raw, RenewRunLeaseRequestSchema);
-    if (!parsed.ok) return parsed.response;
-    return safeOperation(parsed.value.requestId, () => {
-      const token = bearer(context.req.raw);
-      const session = options.services.identity.authenticate(token);
-      const renewed = options.services.runs.renew(session.identity, parsed.value);
-      // Only after the renewal succeeded: a refused run never keeps the student signed in.
-      options.services.identity.extendForRunActivity(token, parsed.value.runId);
-      return jsonResponse(renewed);
-    });
-  });
-
-  app.post("/v1/runs/close", productPolicy, async (context) => {
-    const parsed = await parseJsonRequest(context.req.raw, CloseRunRequestSchema);
-    if (!parsed.ok) return parsed.response;
-    return safeOperation(parsed.value.requestId, () => {
-      const token = bearer(context.req.raw);
-      if (parsed.value.runId !== undefined) {
-        const session = options.services.identity.authenticate(token);
-        return jsonResponse(
-          options.services.runs.closeAuthenticated(session.identity, parsed.value),
-        );
-      }
-      return jsonResponse(
-        options.services.runs.close(token, parsed.value.requestId, parsed.value.reason),
-      );
-    });
   });
 
   app.post("/v1/runs/skills/read", productPolicy, async (context) => {

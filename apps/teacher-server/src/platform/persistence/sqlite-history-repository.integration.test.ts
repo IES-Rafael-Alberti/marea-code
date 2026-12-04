@@ -212,3 +212,52 @@ it("keeps tool details teacher-only across independent history pages without seq
     database.close();
   }
 });
+
+it("gives a student their own tool activity, except what came from a teaching skill", () => {
+  const { database, service } = setup();
+  try {
+    const call = (sequence: number, callId: string, name?: string) => {
+      const event = {
+        eventId: `event:call:${String(sequence)}`,
+        sequence,
+        occurredAt: NOW,
+        messageId: "message:1",
+        callId,
+        ...(name === undefined
+          ? {
+              eventType: "tool-finished",
+              failed: false,
+              result: `Result ${callId}`,
+              truncated: false,
+            }
+          : { eventType: "tool-started", name, target: "", arguments: "{}", truncated: false }),
+      };
+      database.execute(
+        "INSERT INTO marea_run_events (event_id, run_id, sequence, occurred_at, event_type, payload_json) VALUES (?1, 'run:b', ?2, ?3, ?4, ?5)",
+        [event.eventId, sequence, NOW, event.eventType, JSON.stringify(event)],
+      );
+      return event;
+    };
+    const events = [
+      call(3, "read", "marea_read_project"),
+      call(4, "skill", "marea_read_skill"),
+      call(5, "skill"),
+      call(6, "read"),
+      call(7, "unknown"),
+    ];
+    const seen = events.map(
+      (event) => service.readRun(student, query("run:b", event.sequence - 1)).events[0],
+    );
+    expect(seen.map((event) => event?.eventType)).toEqual([
+      "tool-started",
+      "internal-activity",
+      "internal-activity",
+      "tool-finished",
+      "internal-activity",
+    ]);
+    expect(seen[0]).toEqual(events[0]);
+    expect(seen[3]).toEqual(events[3]);
+  } finally {
+    database.close();
+  }
+});

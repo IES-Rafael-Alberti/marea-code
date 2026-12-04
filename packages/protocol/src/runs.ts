@@ -214,6 +214,18 @@ export const RunClosedReasonSchema = z.enum([
  */
 export const RUN_CLOSED_REASON_HEADER = "x-marea-run-closed-reason";
 
+/**
+ * The last computer that opens a run owns it. A student client names its computer with a random
+ * identifier, and says when the student chose to take the run over from another one. Both headers
+ * are optional: without them a server behaves as it always did.
+ */
+export const RUN_DEVICE_HEADER = "x-marea-run-device";
+export const RUN_TAKE_OVER_HEADER = "x-marea-run-take-over";
+export const RunDeviceIdSchema = z.string().regex(/^[A-Za-z0-9-]{16,64}$/u);
+
+/** Optional HTTP hint on a `run.unavailable` refusal: the run goes on at another computer. */
+export const RUN_CONTINUED_ELSEWHERE_HEADER = "x-marea-run-continued-elsewhere";
+
 export const CloseRunRequestSchema = z
   .object({
     protocolVersion: CurrentProtocolVersionSchema,

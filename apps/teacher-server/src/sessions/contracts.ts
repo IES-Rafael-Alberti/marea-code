@@ -34,8 +34,16 @@ export interface RunSnapshotSource {
   prepare?(identity: AuthenticatedIdentity): Promise<void>;
 }
 
+/** The computer a student client works at; older clients do not say. */
+export interface RunDevice {
+  readonly id: string;
+  /** The student chose to take the run over from the computer that had it. */
+  readonly takesOver: boolean;
+}
+
 export interface OpenStoredRunInput {
   readonly activatedEventId: string;
+  readonly device?: RunDevice | undefined;
   /** Software version of the student's client; kept per run for the teacher dashboard only. */
   readonly clientVersion?: string | undefined;
   readonly clientSessionId: string;
@@ -83,6 +91,7 @@ export interface CloseAuthenticatedRunInput {
   readonly classId: string;
   readonly closedAt: string;
   readonly closingEventId: string;
+  readonly device?: RunDevice | undefined;
   readonly reason: CloseRunRequest["reason"];
   readonly runId: string;
   readonly studentId: string;
@@ -91,6 +100,7 @@ export interface CloseAuthenticatedRunInput {
 export interface RenewStoredLeaseInput {
   /** The class of the authenticated student session; a run of another class is unavailable. */
   readonly classId: string;
+  readonly device?: RunDevice | undefined;
   readonly expiresAt: string;
   readonly issuedAt: string;
   readonly leaseId: string;

@@ -63,6 +63,19 @@ describe("retention reference graph", () => {
       `"sha256:81e6a87280e73b746ef3fb3c0becd27294cac36b27b001495fe7a29b435ca83f"`,
     );
   });
+  it("includes the computer that owned a run in retention counts", () => {
+    const h = retentionHarness();
+    const run = h.observe("run", "run:closed");
+    const before = graphOf(h, [run]);
+    h.database.execute("INSERT INTO marea_metadata (key, value) VALUES (?1, ?2)", [
+      "run-device:run:closed",
+      "12345678",
+    ]);
+    const recorded = graphOf(h, [run]);
+    expect(recorded.counts.rows).toBe(before.counts.rows + 1);
+    expect(recorded.bytes.database).toBe(before.bytes.database + 8);
+    expect(recorded.graph.digest).not.toBe(before.graph.digest);
+  });
   it("measures the complete closure of a closed run with an exclusive snapshot", () => {
     const h = retentionHarness();
     const result = graphOf(h, [h.observe("run", "run:closed")]);

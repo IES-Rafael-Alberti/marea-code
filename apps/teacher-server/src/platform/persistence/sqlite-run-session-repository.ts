@@ -2,7 +2,7 @@ import { CanonicalRunEventSchema, StudentRunSnapshotSchema } from "@marea/protoc
 import type { CanonicalRunEvent, StudentRunSnapshot } from "@marea/protocol";
 import type { SqliteApplicationDatabase, SqliteRow } from "@marea/sqlite-storage";
 
-import { TeacherDomainError } from "../../identity/errors.js";
+import { RunContinuedElsewhereError, TeacherDomainError } from "../../identity/errors.js";
 import { TeachingSnapshotContentSchema } from "../../teaching/configuration/configuration-schema.js";
 import type {
   AppendEventsInput,
@@ -20,6 +20,7 @@ import type {
 import { rowInteger, rowJson, rowText } from "./row-parser.boundary.js";
 import { activeGovernanceMembership, activeStudentClass } from "./governance-access-sql.js";
 import { closeActiveRun, insertRunEvent, refusalForRun } from "./sqlite-run-closing.js";
+import { continuedElsewhere, rememberRunDevice, requireRunDevice } from "./sqlite-run-device.js";
 import { loadRunStartup } from "./sqlite-run-startup.js";
 import { PrivateProviderRouteSchema as StoredProviderRouteSchema } from "../../model-gateway/route-policy.js";
 
@@ -93,6 +94,8 @@ export class SqliteRunSessionRepository implements RunSessionRepository {
         "highest_durable_sequence",
       );
       input.acceptSnapshot?.(stored.snapshot);
+      requireRunDevice(this.#database, stored.runId, input.device);
+      rememberRunDevice(this.#database, stored.runId, input.device, input.issuedAt);
       this.rotateLease(stored.runId, input);
       if (input.clientVersion !== undefined)
         this.rememberClientVersion(stored.runId, input.clientVersion);
@@ -147,6 +150,8 @@ export class SqliteRunSessionRepository implements RunSessionRepository {
       [input.leaseTokenHash, input.now],
     );
     if (lease === undefined) {
+      if (continuedElsewhere(this.#database, input.leaseTokenHash))
+        throw new RunContinuedElsewhereError();
       throw refusalForRun(this.#database, {
         sql: `SELECT runs.close_reason FROM marea_run_leases leases
           JOIN marea_runs runs ON runs.id = leases.run_id
@@ -196,6 +201,7 @@ export class SqliteRunSessionRepository implements RunSessionRepository {
       if (run === undefined) unavailable();
       const runId = rowText(run, "run_id");
       if (rowText(run, "state") === "closed") return { alreadyClosed: true, runId };
+      requireRunDevice(this.#database, runId, input.device);
       return this.closeActiveRun(runId, input);
     });
   }
@@ -215,6 +221,7 @@ export class SqliteRunSessionRepository implements RunSessionRepository {
           parameters: [input.runId, input.studentId],
         });
       }
+      requireRunDevice(this.#database, input.runId, input.device);
       this.#database.execute(
         "UPDATE marea_run_leases SET revoked_at = ?2 WHERE run_id = ?1 AND revoked_at IS NULL",
         [input.runId, input.issuedAt],

@@ -30,7 +30,7 @@ import type {
 import type { DashboardQueryContext } from "../dashboard-api/contracts.js";
 import type { ModelGatewayClock, ModelGatewayRetryScheduler } from "../model-gateway/contracts.js";
 import type { AuthenticatedIdentity, AuthenticatedSession } from "../identity/contracts.js";
-import type { AuthorizedRunLease } from "../sessions/contracts.js";
+import type { AuthorizedRunLease, RunDevice } from "../sessions/contracts.js";
 import type { HistoryService } from "../sessions/history-service.js";
 import type { NoticeService } from "../sessions/notice-service.js";
 import type { EvaluationService } from "../evaluation/evaluation-service.js";
@@ -71,11 +71,20 @@ export interface ProductRunService {
     request: OpenRunRequest,
     socraticSupport?: boolean,
     contextBudgetSupport?: boolean,
+    device?: RunDevice,
   ): OpenRunResponse;
   /** Slow work a new run may need before `open`, such as summarizing long learning notes. */
   prepare?(identity: AuthenticatedIdentity, request: OpenRunRequest): Promise<void>;
-  renew(identity: AuthenticatedIdentity, request: RenewRunLeaseRequest): RenewRunLeaseResponse;
-  closeAuthenticated(identity: AuthenticatedIdentity, request: CloseRunRequest): CloseRunResponse;
+  renew(
+    identity: AuthenticatedIdentity,
+    request: RenewRunLeaseRequest,
+    device?: RunDevice,
+  ): RenewRunLeaseResponse;
+  closeAuthenticated(
+    identity: AuthenticatedIdentity,
+    request: CloseRunRequest,
+    device?: RunDevice,
+  ): CloseRunResponse;
 }
 
 export interface ProductDashboardService {

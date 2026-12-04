@@ -1,11 +1,13 @@
 import {
   CLASS_CONFIGURATION_REQUIRED_HEADER,
   RUN_CLOSED_REASON_HEADER,
+  RUN_CONTINUED_ELSEWHERE_HEADER,
   type RequestId,
 } from "@marea/protocol";
 import {
   ClassConfigurationRequiredError,
   RunClosedError,
+  RunContinuedElsewhereError,
   TeacherDomainError,
 } from "../identity/errors.js";
 import { protocolError } from "./response.js";
@@ -42,6 +44,8 @@ function domainError(error: unknown, requestId: RequestId): Response {
       response.headers.set(CLASS_CONFIGURATION_REQUIRED_HEADER, "true");
     if (error instanceof RunClosedError)
       response.headers.set(RUN_CLOSED_REASON_HEADER, error.reason);
+    if (error instanceof RunContinuedElsewhereError)
+      response.headers.set(RUN_CONTINUED_ELSEWHERE_HEADER, "true");
     return response;
   }
   return protocolError(

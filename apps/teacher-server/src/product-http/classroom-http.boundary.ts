@@ -10,8 +10,7 @@ import type { TeacherProductServices } from "./contracts.js";
 import type { ParseResult } from "./request-json.boundary.js";
 import { jsonResponse } from "./response.js";
 
-/** A student session bootstraps its class, or first chooses one of its classes. */
-export function registerClassroomRoutes(options: {
+export interface StudentRouteDependencies<Services extends keyof TeacherProductServices> {
   readonly app: Hono;
   readonly policy: MiddlewareHandler;
   readonly parseJson: <T>(request: Request, schema: z.ZodType<T>) => Promise<ParseResult<T>>;
@@ -20,8 +19,13 @@ export function registerClassroomRoutes(options: {
     operation: () => Response | Promise<Response>,
   ) => Promise<Response>;
   readonly bearer: (request: Request) => string;
-  readonly services: Pick<TeacherProductServices, "classroom" | "identity">;
-}): void {
+  readonly services: Pick<TeacherProductServices, Services>;
+}
+
+/** A student session bootstraps its class, or first chooses one of its classes. */
+export function registerClassroomRoutes(
+  options: StudentRouteDependencies<"classroom" | "identity">,
+): void {
   const { app, services } = options;
   app.post("/v1/classes/bootstrap", options.policy, async (context) => {
     const parsed = await options.parseJson(context.req.raw, ClassBootstrapRequestSchema);

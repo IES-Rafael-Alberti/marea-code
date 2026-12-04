@@ -316,6 +316,7 @@ describe("teacher product HTTP hardening", () => {
     expect(renew).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ userId: "user:student" }),
       renewalRequest,
+      undefined,
     );
     expect(closed.response.status).toBe(200);
     expect(JSON.parse(closed.text)).toEqual({
@@ -330,6 +331,7 @@ describe("teacher product HTTP hardening", () => {
     expect(closeAuthenticated).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ userId: "user:student" }),
       authenticatedCloseRequest,
+      undefined,
     );
   });
 

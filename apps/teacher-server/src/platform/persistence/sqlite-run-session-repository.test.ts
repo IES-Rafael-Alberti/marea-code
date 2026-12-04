@@ -123,6 +123,7 @@ describe("SQLite run session repository opening", () => {
       ["user:alice", "class:physics"],
       ["user:alice", "open:alice"],
       ["run:1"],
+      ["run-device:run:1"],
     ]);
     expect(database.reads[0]?.sql).toContain("marea_governance_memberships");
     expect(database.reads[1]?.sql).toContain("marea_run_open_requests");

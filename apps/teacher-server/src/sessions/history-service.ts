@@ -24,18 +24,26 @@ export interface SessionHistoryPage {
 
 export interface HistoryRepository {
   readRun(identity: AuthenticatedIdentity, query: RunHistoryQuery): RunHistoryPage;
+  /** The tool calls of a run that did not read a teaching skill. */
+  callsWithoutSkills(runId: string): ReadonlySet<string>;
   listSessions(identity: AuthenticatedIdentity, query: SessionHistoryQuery): SessionHistoryPage;
   listClassSessions(identity: AuthenticatedIdentity, query: ClassSessionsQuery): ClassSessionsPage;
 }
 
-function studentHistoryEvent(event: CanonicalRunEvent): CanonicalRunEvent {
-  if (
-    event.eventType !== "tool-started" &&
-    event.eventType !== "tool-finished" &&
-    event.eventType !== "model-diagnostic" &&
-    event.eventType !== "turn-diagnostic"
-  )
-    return event;
+/**
+ * A student gets their own session back, so that they can go on with it at another computer. What
+ * the tutor read from a teaching skill and the technical diagnostics stay with the teacher.
+ */
+function studentHistoryEvent(
+  event: CanonicalRunEvent,
+  ownCalls: ReadonlySet<string>,
+): CanonicalRunEvent {
+  const isPrivate =
+    event.eventType === "model-diagnostic" ||
+    event.eventType === "turn-diagnostic" ||
+    ((event.eventType === "tool-started" || event.eventType === "tool-finished") &&
+      !ownCalls.has(event.callId));
+  if (!isPrivate) return event;
   return {
     eventId: event.eventId,
     sequence: event.sequence,
@@ -55,11 +63,16 @@ export class HistoryService {
     const page = this.#repository.readRun(identity, query);
     return RunHistoryResponseSchema.parse({
       ...page,
-      events: identity.role === "student" ? page.events.map(studentHistoryEvent) : page.events,
+      events: identity.role === "student" ? this.studentEvents(page) : page.events,
       kind: "run-history-response",
       protocolVersion: CURRENT_PROTOCOL_VERSION,
       requestId: query.requestId,
     });
+  }
+
+  private studentEvents(page: RunHistoryPage): readonly CanonicalRunEvent[] {
+    const ownCalls = this.#repository.callsWithoutSkills(page.runId);
+    return page.events.map((event) => studentHistoryEvent(event, ownCalls));
   }
 
   public listSessions(
