@@ -8,6 +8,7 @@ import type { SqliteApplicationDatabase, SqliteRow } from "@marea/sqlite-storage
 
 import type {
   CancelEvaluationInput,
+  EvaluatedProgress,
   EvaluationClaim,
   EvaluationRepository,
   QueueEvaluationInput,
@@ -37,12 +38,7 @@ const AUTOMATIC_ELIGIBILITY = `runs.state = 'closed'
 export class SqliteEvaluationRepository implements EvaluationRepository {
   public constructor(
     private readonly database: SqliteApplicationDatabase,
-    private readonly applyProgress?: (
-      input: EvaluationInput,
-      draft: EvaluationDraft,
-      actor: string,
-      now: string,
-    ) => void,
+    private readonly progress?: EvaluatedProgress,
   ) {}
 
   public automaticCandidates(): readonly string[] {
@@ -84,7 +80,11 @@ export class SqliteEvaluationRepository implements EvaluationRepository {
     return this.database.transaction(() => {
       this.requireAccess(identity, runId);
       const row = this.latestRow(runId);
-      return row === undefined ? null : evaluationRecord(row);
+      if (row === undefined) return null;
+      const record = evaluationRecord(row);
+      if (record.state !== "draft" || this.progress === undefined) return record;
+      const manualLevels = this.progress.manualLevels(storedEvaluationInput(row));
+      return manualLevels.length === 0 ? record : { ...record, manualLevels };
     });
   }
 
@@ -274,7 +274,7 @@ export class SqliteEvaluationRepository implements EvaluationRepository {
           fingerprint,
         ],
       );
-      this.applyProgress?.(captured, draft, identity.userId, now);
+      this.progress?.apply(captured, draft, identity.userId, now);
       return evaluationRecord(this.requiredRow(request.evaluationId));
     });
   }

@@ -33,6 +33,7 @@
   "learningNoteHelp": "On approval it is added to the learning notes history with the session date. Nothing is added when the criterion has no evidence or the note is empty.",
   "level": "Level",
   "load": "Load sessions",
+  "manualLevel": [Function],
   "method": "Evaluation method",
   "more": "Older sessions",
   "moreEvidence": "Next evidence page",

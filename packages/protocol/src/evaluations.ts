@@ -1,5 +1,6 @@
 import * as z from "zod";
 
+import { LearningTargetSchema } from "./educational-insights.js";
 import { EvaluationDraftSchema } from "./evaluation-draft.js";
 import {
   EvaluationIdSchema,
@@ -38,6 +39,11 @@ export const EvaluationFailureSchema = z.enum([
   "unconfigured",
 ]);
 
+const ManualLevelSchema = LearningTargetSchema.pick({ skillId: true, code: true, statement: true })
+  .extend({ level: LearningTargetSchema.shape.achieved })
+  .strict()
+  .readonly();
+
 /** Accessible only to currently authorized teachers, never the student history endpoint. */
 export const TeacherEvaluationSchema = z.discriminatedUnion("state", [
   z
@@ -53,7 +59,13 @@ export const TeacherEvaluationSchema = z.discriminatedUnion("state", [
     .strict()
     .readonly(),
   z
-    .object({ ...record, state: z.literal("draft"), draft: EvaluationDraftSchema })
+    .object({
+      ...record,
+      state: z.literal("draft"),
+      draft: EvaluationDraftSchema,
+      /** Criteria whose level the teacher set by hand after the session opened; that level stays. */
+      manualLevels: z.array(ManualLevelSchema).min(1).max(4096).readonly().optional(),
+    })
     .strict()
     .readonly(),
   z
@@ -121,6 +133,7 @@ export const EvaluationResponseSchema = z
   .readonly();
 
 export type TeacherEvaluation = z.infer<typeof TeacherEvaluationSchema>;
+export type ManualLevel = z.infer<typeof ManualLevelSchema>;
 export type EvaluationFailure = z.infer<typeof EvaluationFailureSchema>;
 export type EvaluationQuery = z.infer<typeof EvaluationQuerySchema>;
 export type GenerateEvaluationRequest = z.infer<typeof GenerateEvaluationRequestSchema>;

@@ -114,6 +114,15 @@ export function EvaluationReview({ locale, state, controller }: EvaluationModule
               }}
             />
           )}
+          {record?.state === "draft" &&
+            record.manualLevels?.map(({ skillId, code, statement, level }) => (
+              <p className="evaluation-manual-level" key={`${skillId}:${code}`}>
+                <strong>
+                  {code} · {statement}:
+                </strong>{" "}
+                {m.manualLevel(level)}
+              </p>
+            ))}
           <EvaluationActions locale={locale} state={state} controller={controller} />
           <EvaluationEvidence locale={locale} state={state} controller={controller} />
         </>

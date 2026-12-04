@@ -33,6 +33,8 @@ export function evaluationMessages(locale: Locale) {
         private: "Private teacher note",
         difficulties: "Private difficulties (one per line)",
         criteria: "Private criterion assessments",
+        manualLevel: (level: number) =>
+          `you already set it to level ${String(level)} by hand. Your level stays and the note is saved.`,
         level: "Level",
         evidence: "Canonical evidence",
         moreEvidence: "Next evidence page",
@@ -90,6 +92,8 @@ export function evaluationMessages(locale: Locale) {
           private: "Irakaslearen ohar pribatua",
           difficulties: "Zailtasun pribatuak (bat lerroko)",
           criteria: "Irizpideen balorazio pribatua",
+          manualLevel: (level: number) =>
+            `eskuz ${String(level)}. mailan jarri zenuen. Zure maila mantentzen da eta oharra gordetzen da.`,
           level: "Maila",
           evidence: "Ebidentzia kanonikoa",
           moreEvidence: "Ebidentzien hurrengo orria",
@@ -146,6 +150,8 @@ export function evaluationMessages(locale: Locale) {
           private: "Nota privada del docente",
           difficulties: "Dificultades privadas (una por línea)",
           criteria: "Valoración privada de criterios",
+          manualLevel: (level: number) =>
+            `ya lo pusiste a mano en nivel ${String(level)}. Se mantiene tu nivel y se guarda la nota.`,
           level: "Nivel",
           evidence: "Evidencias canónicas",
           moreEvidence: "Siguiente página de evidencias",

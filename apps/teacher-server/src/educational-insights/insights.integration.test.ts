@@ -72,7 +72,7 @@ describe("educational persistence and authorization", () => {
     expect(targetOf(next).achieved).toBe(0);
     expect(f.database.readAll("SELECT * FROM marea_learning_progress")).toHaveLength(2);
   });
-  it("manual adjustments invalidate old snapshots and retain the audit reason", () => {
+  it("keeps a manual level over the session it interrupted, with both reasons in the history", () => {
     const f = fixture();
     enabled(f);
     const old = capture(f);
@@ -89,9 +89,14 @@ describe("educational persistence and authorization", () => {
     );
     approve(f, old);
     expect(targetOf(capture(f))).toMatchObject({ achieved: 2, target: 3, epoch: 1 });
-    expect(f.database.readOne("SELECT reason FROM marea_learning_history")?.reason).toBe(
-      "Reviewed practical work",
-    );
+    expect(
+      f.database.readAll(
+        "SELECT previous_level, level, reason FROM marea_learning_history ORDER BY id",
+      ),
+    ).toEqual([
+      { previous_level: 0n, level: 2n, reason: "Reviewed practical work" },
+      { previous_level: 2n, level: 2n, reason: "Observed boundary test" },
+    ]);
     expect(() => {
       f.progress.adjust(
         "class:one",
@@ -253,9 +258,12 @@ it("commits reviewed progress atomically with approval and never advances on a d
   ]);
   f.queue();
   let fail = true;
-  const repository = new SqliteEvaluationRepository(f.database, (input, draft, actor, now) => {
-    f.progress.apply(input, draft, actor, now);
-    if (fail) throw new Error("atomic failure");
+  const repository = new SqliteEvaluationRepository(f.database, {
+    manualLevels: (input) => f.progress.manualLevels(input),
+    apply: (input, draft, actor, now) => {
+      f.progress.apply(input, draft, actor, now);
+      if (fail) throw new Error("atomic failure");
+    },
   });
   const claim = repository.claim("worker:adaptive", NOW);
   if (claim === null) throw new Error("claim");
@@ -282,6 +290,7 @@ it("commits reviewed progress atomically with approval and never advances on a d
   }).toThrow();
   repository.finish(claim, draft, NOW);
   expect(targetOf(capture(f)).achieved).toBe(0);
+  expect(repository.latest(teacher, "run:b")).not.toHaveProperty("manualLevels");
   const request = {
     identity: teacher,
     request: { ...reviewRequest(), draft },
@@ -297,6 +306,44 @@ it("commits reviewed progress atomically with approval and never advances on a d
   repository.approve(request);
   expect(targetOf(capture(f)).achieved).toBe(1);
   expect(f.database.readAll("SELECT * FROM marea_teacher_notices")).toHaveLength(1);
+});
+it("tells the teacher which manual levels a draft will keep, and nothing once it is approved", () => {
+  const f = fixture();
+  enabled(f);
+  const captured = capture(f);
+  const target = targetOf(captured);
+  f.database.execute("UPDATE marea_run_teaching_snapshots SET teaching_json = ?1", [
+    JSON.stringify(captured.teaching),
+  ]);
+  f.queue();
+  const repository = new SqliteEvaluationRepository(f.database, f.progress);
+  const { revision } = f.progress.read("class:one", "s1");
+  f.progress.adjust("class:one", "s1", [target.key], 2, "Seen", revision, teacher.userId, NOW);
+  const manualLevels = [
+    { skillId: target.skillId, code: target.code, statement: target.statement, level: 2 },
+  ];
+  expect(repository.latest(teacher, "run:b")).not.toHaveProperty("manualLevels");
+  const claim = repository.claim("worker:manual", NOW);
+  if (claim === null) throw new Error("claim");
+  const draft = EvaluationDraftSchema.parse({
+    ...EVALUATION_DRAFT,
+    criteria: [passedAssessment(target)],
+  });
+  repository.finish(claim, draft, NOW);
+  expect(repository.latest(teacher, "run:b")).toMatchObject({ state: "draft", manualLevels });
+  // Without adaptive learning the server has no levels to compare.
+  expect(new SqliteEvaluationRepository(f.database).latest(teacher, "run:b")).not.toHaveProperty(
+    "manualLevels",
+  );
+  repository.approve({
+    identity: teacher,
+    request: { ...reviewRequest(), draft },
+    noticeId: "notice:manual",
+    now: NOW,
+  });
+  expect(repository.latest(teacher, "run:b")).not.toHaveProperty("manualLevels");
+  // A new draft of the same session records nothing again, so there is nothing to tell.
+  expect(f.progress.manualLevels(adaptiveInput(f, captured))).toEqual([]);
 });
 it("dispatches audited adjustments and returns their typed history", () => {
   const f = fixture();

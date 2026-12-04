@@ -4,6 +4,7 @@ import type {
   EvaluationDraft,
   EvaluationFailure,
   GenerateEvaluationRequest,
+  ManualLevel,
   TeacherEvaluation,
 } from "@marea/protocol";
 
@@ -36,6 +37,13 @@ export interface CancelEvaluationInput {
   readonly identity: AuthenticatedIdentity;
   readonly request: CancelEvaluationRequest;
   readonly now: string;
+}
+
+/** The student's learning progress, as far as reviewing an evaluation concerns it. */
+export interface EvaluatedProgress {
+  apply(input: EvaluationInput, draft: EvaluationDraft, actor: string, now: string): void;
+  /** Levels the teacher set by hand since the session opened, which approving it will keep. */
+  manualLevels(input: EvaluationInput): readonly ManualLevel[];
 }
 
 export interface EvaluationRepository {

@@ -45,6 +45,30 @@ describe("evaluation review surface", () => {
     },
   );
 
+  it.each([
+    ["es", "ya lo pusiste a mano en nivel 2. Se mantiene tu nivel y se guarda la nota."],
+    ["en", "you already set it to level 2 by hand. Your level stays and the note is saved."],
+    ["eu", "eskuz 2. mailan jarri zenuen. Zure maila mantentzen da eta oharra gordetzen da."],
+  ] as const)("tells in %s which manual levels the approval keeps", (locale, text) => {
+    const evaluation = TeacherEvaluationSchema.parse({
+      ...RECORD,
+      manualLevels: [{ skillId: "marea/testing", code: "C1", statement: "Loops", level: 2 }],
+    });
+    const { controller, state } = setup({ evaluation });
+    const html = renderToStaticMarkup(
+      <EvaluationModule locale={locale} state={state} controller={controller} />,
+    );
+    expect(html).toContain(
+      `<p class="evaluation-manual-level"><strong>C1 · Loops:</strong> ${text}</p>`,
+    );
+    expect(html.match(/evaluation-manual-level/gu)).toHaveLength(1);
+    expect(
+      reviewElements(<EvaluationModule locale={locale} state={state} controller={controller} />)
+        .filter((element) => element.props.className === "evaluation-manual-level")
+        .map((element) => element.key),
+    ).toEqual([expect.stringContaining("marea/testing=2C1")]);
+  });
+
   it("renders empty, loading, failed and unselected states without inventing an evaluation", () => {
     const { controller } = setup();
     const initial = renderToStaticMarkup(
