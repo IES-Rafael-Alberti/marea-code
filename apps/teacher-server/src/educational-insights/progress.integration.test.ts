@@ -75,7 +75,7 @@ it("adapts the prompt to every unconsolidated criterion's next level and reviewe
   );
 });
 
-it("matches assessments by skill and code, and ignores free sessions and earlier epochs", () => {
+it("matches assessments by skill and code, and ignores free sessions", () => {
   const f = fixture();
   enabled(f);
   const captured = capture(f);
@@ -94,11 +94,22 @@ it("matches assessments by skill and code, and ignores free sessions and earlier
   expect(history(f)).toEqual([]);
   f.progress.apply(adaptive, draft, teacher.userId, NOW);
   expect(history(f)).toEqual([{ level: 1n, reason: "Observed" }]);
-  // A snapshot taken before a manual adjustment no longer advances or rewrites notes.
-  f.database.execute("DELETE FROM marea_learning_history");
-  f.database.execute("UPDATE marea_learning_progress SET level = 0, epoch = 1");
+});
+
+it("keeps a level set by hand even if the session passed the next one, and saves its note", () => {
+  const f = fixture();
+  enabled(f);
+  const captured = capture(f);
+  f.database.execute("UPDATE marea_learning_progress SET epoch = 1");
   approve(f, captured);
-  expect(history(f)).toEqual([]);
+  expect(history(f)).toEqual([{ level: 0n, reason: "Observed boundary test" }]);
+  expect(
+    f.database.readOne("SELECT level, memory, memory_run_id FROM marea_learning_progress"),
+  ).toEqual({
+    level: 0n,
+    memory: expect.stringContaining("Practice an empty collection next.") as string,
+    memory_run_id: "run:b",
+  });
 });
 
 it("never lowers a level that is already above the attempted one", () => {

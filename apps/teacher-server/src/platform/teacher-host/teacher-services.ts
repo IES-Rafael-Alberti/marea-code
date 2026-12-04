@@ -244,14 +244,7 @@ export async function composeTeacherServices(
   });
   const evaluations = createEvaluationModule({
     closeAbandonedRuns: () => closures.closeAbandoned(),
-    repository: new SqliteEvaluationRepository(
-      database,
-      insights === undefined
-        ? undefined
-        : (input, draft, actor, now) => {
-            insights.progress.apply(input, draft, actor, now);
-          },
-    ),
+    repository: new SqliteEvaluationRepository(database, insights?.progress),
     ids,
     clock,
     ledger,

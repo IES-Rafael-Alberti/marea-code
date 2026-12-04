@@ -71,8 +71,14 @@ describe("teacher evaluation wire contracts", () => {
       for (const extra of [{ providerRoute: {} }, { input: {} }, { studentId: "student:other" }])
         expect(TeacherEvaluationSchema.safeParse({ ...parsed, ...extra }).success).toBe(false);
     }
+    const manual = { skillId: "marea/review", code: "C1", statement: "Loops", level: 2 };
+    const noticed = { ...record, state: "draft", draft, manualLevels: [manual] };
+    expect(TeacherEvaluationSchema.parse(noticed)).toEqual(noticed);
+    for (const manualLevels of [[], [{ ...manual, level: -1 }], [{ ...manual, epoch: 1 }]])
+      expect(TeacherEvaluationSchema.safeParse({ ...noticed, manualLevels }).success).toBe(false);
     for (const invalid of [
       { state: "queued", draft },
+      { state: "queued", manualLevels: [manual] },
       { state: "running", failure: "interrupted" },
       { state: "failed" },
       { state: "draft" },

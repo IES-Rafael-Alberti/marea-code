@@ -6,6 +6,7 @@ import {
   type EvaluationDraft,
   LearningTargetSchema,
   type LearningTarget,
+  type ManualLevel,
 } from "@marea/protocol";
 import type { SqliteApplicationDatabase } from "@marea/sqlite-storage";
 import type { AuthenticatedIdentity, Clock } from "../identity/contracts.js";
@@ -139,9 +140,10 @@ export class LearningProgress extends LearningSettings {
       teaching: { ...teaching, adaptive: { targets } },
     };
   }
-  apply(input: EvaluationInput, draft: EvaluationDraft, actor: string, now: string): void {
+  /** The criteria of an adaptive session that approving its evaluation would record. */
+  private reviewable(input: EvaluationInput) {
     const targets = input.content?.teaching.adaptive?.targets;
-    if (input.mode !== "tutoring" || targets === undefined) return;
+    if (input.mode !== "tutoring" || targets === undefined) return [];
     const run = this.database.readOne(
       "SELECT class_id, student_id, opened_at FROM marea_runs WHERE id = ?1",
       [input.runId],
@@ -149,27 +151,44 @@ export class LearningProgress extends LearningSettings {
     if (run === undefined) throw new TeacherDomainError("run.unavailable");
     const classId = rowText(run, "class_id");
     const studentId = rowText(run, "student_id");
-    for (const target of targets) {
+    return targets.flatMap((target) => {
+      // The skill's levels may have changed since the session opened.
+      const row = storedProgress(this.database, classId, studentId, target);
+      if (row === undefined) return [];
+      const key = rowText(row, "criterion_key");
+      const recorded = this.database.readOne(
+        "SELECT id FROM marea_learning_history WHERE run_id = ?1 AND criterion_key = ?2",
+        [input.runId, key],
+      );
+      if (recorded !== undefined) return [];
+      // Only a teacher's adjustment moves the epoch.
+      const manual = Number(row.epoch) !== target.epoch;
+      const date = noteDate(rowText(run, "opened_at"));
+      return [{ classId, studentId, key, target, row, manual, date, level: Number(row.level) }];
+    });
+  }
+  /** The levels the teacher set by hand since the session opened, which its approval will keep. */
+  manualLevels(input: EvaluationInput): ManualLevel[] {
+    return this.reviewable(input)
+      .filter((criterion) => criterion.manual)
+      .map(({ target: { skillId, code, statement }, level }) => ({
+        skillId,
+        code,
+        statement,
+        level,
+      }));
+  }
+  apply(input: EvaluationInput, draft: EvaluationDraft, actor: string, now: string): void {
+    for (const criterion of this.reviewable(input)) {
+      const { classId, studentId, key, target, row, manual, date, level: previous } = criterion;
       const assessment = draft.criteria.find(
         (item) => item.skillId === target.skillId && item.code === target.code,
       );
       if (assessment?.levelAttempted !== target.target)
         throw new TeacherDomainError("request.conflict");
-      // The skill's levels may have changed since the session opened.
-      const row = storedProgress(this.database, classId, studentId, target);
-      if (row === undefined) continue;
-      const key = rowText(row, "criterion_key");
-      if (
-        Number(row.epoch) !== target.epoch ||
-        this.database.readOne(
-          "SELECT id FROM marea_learning_history WHERE run_id = ?1 AND criterion_key = ?2",
-          [input.runId, key],
-        ) !== undefined
-      )
-        continue;
-      const previous = Number(row.level);
+      // A level the teacher set by hand meanwhile stays; the session still leaves its note.
       const next =
-        assessment.result === "passed" && target.target === previous + 1
+        !manual && assessment.result === "passed" && target.target === previous + 1
           ? Math.min(target.target, Number(row.maximum))
           : previous;
       this.database.execute(
@@ -187,9 +206,7 @@ export class LearningProgress extends LearningSettings {
           key,
           next,
           randomUUID(),
-          adds
-            ? appendNote(String(row.memory), `${noteDate(rowText(run, "opened_at"))}: ${note}`)
-            : String(row.memory),
+          adds ? appendNote(String(row.memory), `${date}: ${note}`) : String(row.memory),
           adds ? input.runId : rowNullableText(row, "memory_run_id"),
         ],
       );

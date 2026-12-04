@@ -167,6 +167,9 @@ h1 {
   width: 100%;
   resize: vertical;
 }
+.evaluation-manual-level {
+  overflow-wrap: anywhere;
+}
 .evaluation-actions {
   display: flex;
   flex-wrap: wrap;
