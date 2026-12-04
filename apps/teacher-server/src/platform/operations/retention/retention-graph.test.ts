@@ -74,7 +74,9 @@ describe("retention reference graph", () => {
     const recorded = graphOf(h, [run]);
     expect(recorded.counts.rows).toBe(before.counts.rows + 1);
     expect(recorded.bytes.database).toBe(before.bytes.database + 8);
-    expect(recorded.graph.digest).not.toBe(before.graph.digest);
+    expect(recorded.graph.digest).toMatchInlineSnapshot(
+      `"sha256:a7a32484bd7e358313be3ff05633f624fb94463e03b1a0bec309ac327309a578"`,
+    );
   });
   it("measures the complete closure of a closed run with an exclusive snapshot", () => {
     const h = retentionHarness();

@@ -1,6 +1,7 @@
 import {
   CLASS_CONFIGURATION_REQUIRED_HEADER,
   RUN_CLOSED_REASON_HEADER,
+  RUN_CONTINUED_ELSEWHERE_HEADER,
   ServerCloseReasonSchema,
   type ServerCloseReason,
 } from "@marea/protocol";
@@ -16,6 +17,8 @@ export class StudentHttpError extends Error {
     readonly classConfigurationRequired = false,
     /** Why the server closed the run, when it said so; older servers never do. */
     readonly runClosedReason?: ServerCloseReason | undefined,
+    /** The student went on with the run at another computer, which owns it now. */
+    readonly continuedElsewhere = false,
   ) {
     super("The Marea teacher server rejected the request.");
     this.name = "StudentHttpError";
@@ -40,5 +43,6 @@ export function httpErrorFromResponse(
     unavailable
       ? ServerCloseReasonSchema.safeParse(headers.get(RUN_CLOSED_REASON_HEADER)).data
       : undefined,
+    unavailable && headers.get(RUN_CONTINUED_ELSEWHERE_HEADER) === "true",
   );
 }

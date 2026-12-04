@@ -120,6 +120,29 @@ describe("conversation TUI runtime", () => {
     await session.outcome;
   });
 
+  it("shows the conversation so far before the pending turn", async () => {
+    const target = view();
+    const initialMessages = [
+      { author: "student", text: "Earlier question" },
+      { author: "marea", text: "Earlier answer" },
+    ] as const;
+    const session = await startConversationTuiWithPorts(
+      {
+        copy,
+        initialMessages,
+        initialTurn: { assistantText: "", messageId: "message:old", text: "Continue" },
+        onMessage: () => Promise.resolve(),
+      },
+      environment(true),
+      () => Promise.resolve(target),
+    );
+    const messages = [...initialMessages, { author: "student", text: "Continue" }];
+    expect(session.snapshot().messages).toEqual(messages);
+    expect(target.render).toHaveBeenCalledWith(expect.objectContaining({ messages }));
+    session.close();
+    await session.outcome;
+  });
+
   it("maps renderer and session setup failures to a safe startup error", async () => {
     await expect(
       startConversationTuiWithPorts(

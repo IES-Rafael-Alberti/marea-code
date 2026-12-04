@@ -109,6 +109,7 @@ describe("production composition local state recovery", () => {
       expect(await readFile(join(stateDirectory, "agent", "checkpoints.bin"), "utf8")).toBe("");
       expect((await readdir(stateDirectory)).toSorted()).toEqual([
         "agent",
+        "device.json",
         "quarantine",
         "settings-keep.tmp",
       ]);

@@ -145,6 +145,7 @@ const StoredFailureSchema = z
       "session-unavailable",
       "session-ended-by-teacher",
       "session-expired",
+      "session-continued-elsewhere",
       "unexpected",
       "deadline-exceeded",
       "budget-exhausted",

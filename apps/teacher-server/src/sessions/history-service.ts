@@ -39,6 +39,8 @@ function studentHistoryEvent(
   ownCalls: ReadonlySet<string>,
 ): CanonicalRunEvent {
   const isPrivate =
+    // The final answer holds the same text, and there are many of these.
+    event.eventType === "assistant-progress" ||
     event.eventType === "model-diagnostic" ||
     event.eventType === "turn-diagnostic" ||
     ((event.eventType === "tool-started" || event.eventType === "tool-finished") &&

@@ -14,6 +14,7 @@ export type TurnFailureKind =
   | "session-unavailable"
   | "session-ended-by-teacher"
   | "session-expired"
+  | "session-continued-elsewhere"
   | "unexpected"
   | "deadline-exceeded"
   | "budget-exhausted"
@@ -230,6 +231,8 @@ export interface ConversationControllerOptions {
     attemptId: ConversationAttemptId,
   ) => Promise<void>;
   readonly onExit: () => void;
+  /** The conversation so far, when the student goes on with a session. */
+  readonly initialMessages?: readonly ConversationMessage[] | undefined;
   readonly initialTurn?: ConversationPendingTurn | undefined;
   readonly nextMessageId?: (() => ConversationMessageId) | undefined;
   readonly nextAttemptId?: (() => ConversationAttemptId) | undefined;
@@ -246,6 +249,8 @@ export interface ConversationTuiOptions {
     messageId: ConversationMessageId,
     attemptId: ConversationAttemptId,
   ) => Promise<void>;
+  /** The conversation so far, when the student goes on with a session. */
+  readonly initialMessages?: readonly ConversationMessage[] | undefined;
   readonly initialTurn?: ConversationPendingTurn | undefined;
   readonly nextMessageId?: (() => ConversationMessageId) | undefined;
   readonly nextAttemptId?: (() => ConversationAttemptId) | undefined;

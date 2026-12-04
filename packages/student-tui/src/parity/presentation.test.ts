@@ -333,7 +333,13 @@ it.each([
       retryable: false,
     },
   },
-  ...(["session-ended-by-teacher", "session-expired"] as const).map((kind) => ({
+  ...(
+    [
+      ["session-ended-by-teacher", copy.failure.sessionEndedByTeacher],
+      ["session-expired", copy.failure.sessionExpired],
+      ["session-continued-elsewhere", copy.failure.sessionContinuedElsewhere],
+    ] as const
+  ).map(([kind, message]) => ({
     failure: {
       detail: "",
       hasPrefix: false,
@@ -344,10 +350,7 @@ it.each([
     expected: {
       detail: "",
       fatal: true,
-      message:
-        kind === "session-expired"
-          ? copy.failure.sessionExpired
-          : copy.failure.sessionEndedByTeacher,
+      message,
       retryable: false,
     },
   })),

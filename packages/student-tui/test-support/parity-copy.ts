@@ -74,6 +74,7 @@ export const PARITY_TEST_COPY: ParityCopy = Object.freeze({
     sessionUnavailable: "La sesión ya no está disponible.",
     sessionEndedByTeacher: "Tu docente ha finalizado esta sesión.",
     sessionExpired: "Esta sesión ha caducado.",
+    sessionContinuedElsewhere: "Has continuado esta sesión en otro equipo.",
   }),
   help: "## Comandos\n",
   hints: Object.freeze({

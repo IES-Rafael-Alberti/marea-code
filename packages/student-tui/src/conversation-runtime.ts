@@ -27,6 +27,7 @@ export async function startConversationTuiWithPorts(
       options.onLanguageCommand,
     );
     binding = createConversationTuiSession({
+      initialMessages: options.initialMessages,
       initialTurn: options.initialTurn,
       onMessage: options.onMessage,
       nextAttemptId: options.nextAttemptId,

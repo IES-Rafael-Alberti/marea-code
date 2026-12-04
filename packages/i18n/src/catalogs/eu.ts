@@ -61,7 +61,7 @@ const basqueCatalog = {
   "student.cli.local-state-newer":
     "Proiektu honen gordetako datuak Mareren bertsio berriago batek sortu ditu. Eguneratu Marea jarraitzeko; ez da ezer ezabatu.",
   "student.cli.local-state-recovered":
-    "Mareak ezin izan ditu ordenagailu honetako datu gordetu batzuk irakurri; beraz, alde batera utzi ditu eta saio berri bat hasi du. Ez da ezer ezabatu, eta agian saioa berriro hasi beharko duzu.",
+    "Mareak ezin izan ditu ordenagailu honetako datu gordetu batzuk irakurri; beraz, alde batera utzi ditu, ezer ezabatu gabe. Saio bat irekita bazenuen, zerbitzaritik berreskuratuko da. Agian berriro identifikatu beharko duzu.",
   "student.cli.failure-code": "Diagnostiko-kodea: {{code}}. Sartu arazoaren berri ematean.",
   "student.cli.unexpected-error": "Marea ezin izan da hasi. Saiatu berriro.",
   "student.feedback.ack-hint":
@@ -187,6 +187,8 @@ const basqueCatalog = {
   "student.tui.failure.materials-exceed-context":
     "Tutoreak ezin du erantzun: ikasgelako materialak ez dira sartzen aukeratutako ereduaren testuinguruan. Esan irakasleari, materialak murriztu edo testuinguru handiagoko eredu bat aukera dezan.",
   "student.tui.failure.log-location": "Ordenagailu honetako hutsegiteen erregistroa: {{path}}",
+  "student.tui.failure.session-continued-elsewhere":
+    "Saio honekin beste ordenagailu batean jarraitu duzu. Hemen jarraitzeko, exekutatu marea berriro eta aukeratu saioarekin jarraitzea.",
   "student.tui.failure.session-ended-by-teacher":
     "Zure irakasleak saio hau amaitu du. Exekutatu marea berriro saio berri bat hasteko.",
   "student.tui.failure.session-expired":

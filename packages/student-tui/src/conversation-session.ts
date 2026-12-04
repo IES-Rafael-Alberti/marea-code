@@ -4,6 +4,7 @@ import type {
   ConversationAction,
   ConversationAttemptId,
   ConversationController,
+  ConversationMessage,
   ConversationPendingTurn,
   ConversationSnapshot,
   ConversationTuiSession,
@@ -18,6 +19,7 @@ interface ConversationSessionOptions {
     messageId: string,
     attemptId: ConversationAttemptId,
   ) => Promise<void>;
+  readonly initialMessages?: readonly ConversationMessage[] | undefined;
   readonly initialTurn?: ConversationPendingTurn | undefined;
   readonly nextMessageId?: (() => string) | undefined;
   readonly nextAttemptId?: (() => ConversationAttemptId) | undefined;
@@ -47,6 +49,7 @@ function initializeController(
   try {
     return createConversationController({
       automaticRetries: options.automaticRetries,
+      initialMessages: options.initialMessages,
       initialTurn: options.initialTurn,
       onExit,
       onMessage: options.onMessage,

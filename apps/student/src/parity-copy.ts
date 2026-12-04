@@ -27,6 +27,7 @@ export function createParityCopy(translator: Translator): ParityCopy {
       sessionUnavailable: translator.t("errors.run.unavailable"),
       sessionEndedByTeacher: translator.t("student.tui.failure.session-ended-by-teacher"),
       sessionExpired: translator.t("student.tui.failure.session-expired"),
+      sessionContinuedElsewhere: translator.t("student.tui.failure.session-continued-elsewhere"),
       startupFailed: translator.t("student.tui.failure.startup-failed"),
       startupNext: translator.t("student.tui.failure.startup-next"),
       startupReadOnly: translator.t("student.tui.failure.startup-read-only"),

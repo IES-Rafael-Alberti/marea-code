@@ -466,7 +466,7 @@ every checksum. It does not replace the native tests required for publication.
 
 ## Ending student sessions
 
-The server closes sessions nobody is connected to (no activity for 60 minutes, or past the
+The server closes sessions nobody is connected to (no activity for 4 hours, or past the
 8-hour sign-in cap with no live sign-in) so automatic evaluation can start, and teachers can
 end one session or all listed sessions of a class from the dashboard (**Sessions** and the
 attention map). Students see why their session ended and start a new one by running `marea`

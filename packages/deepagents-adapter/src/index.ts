@@ -3,6 +3,7 @@ export { normalizeDiagnosticCause } from "./upstream.boundary.js";
 export {
   closeAgentCheckpoint,
   createLocalCheckpoint,
+  discardSession,
   forgetClosedSession,
 } from "./checkpoint.boundary.js";
 export { AgentAdapterError, ModelStreamError, ReadOnlyToolInputError } from "./contracts.js";
@@ -21,6 +22,8 @@ export type {
   MessageTurn,
   ModelStreamFailure,
   ReadOnlyTool,
+  RestoredStep,
+  RestoredTurn,
   ToolFinishedEvent,
   ToolStartedEvent,
   LocalCheckpointOptions,

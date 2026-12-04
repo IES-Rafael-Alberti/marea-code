@@ -61,6 +61,7 @@ export interface RuntimeCheckpointSaver extends BaseCheckpointSaver {
   compactSession(sessionId: string, head: RunnableConfig | null): Promise<void>;
   /** Forgets a session its owner knows is closed, unless one of its turns awaits an approval. */
   forgetClosedSession(sessionId: string): Promise<void>;
+  deleteThread(threadId: string): Promise<void>;
 }
 
 export interface CheckpointFileOperations {

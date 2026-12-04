@@ -273,6 +273,46 @@ describe("compiled marea OpenTUI acceptance", { concurrent: false }, () => {
     ]);
   }, 90_000);
 
+  it("recovers the whole session on another computer, which then owns it", async () => {
+    const { executablePath, first, location, value } = await prepareCompiledJourney();
+    first.write("Please prepare the tide notes.\r");
+    await first.waitForText("Authorize", 15_000);
+    first.write("y");
+    await first.waitForText("saved.", 15_000);
+    await waitForStoredEvent(value, "assistant-message");
+    await first.waitForQuiet(500);
+
+    const other = launchCompiledStudent(
+      executablePath,
+      location.projectRoot,
+      value.http.baseUrl,
+      join(location.root, "other-computer"),
+    );
+    processes.push(other);
+    await other.waitForText("How would you like to continue?");
+    other.write("\r");
+    await other.waitForText("Username");
+    other.write(`${ACCEPTANCE_SESSION.ada.login}\r`);
+    await other.waitForText("Password");
+    other.write(`${ACCEPTANCE_SESSION.ada.password}\r`);
+    await continueOpenSession(other);
+    await other.waitForText("Write to Marea", 15_000);
+    await other.waitForText("Please prepare the tide notes.");
+    await other.waitForText("The notes are saved.");
+    const runs = value.database.readAll("SELECT id, state FROM marea_runs");
+    expect(runs).toHaveLength(1);
+
+    first.write("Still here?\r");
+    await first.waitForText("another computer", 15_000);
+    await first.waitForQuiet(500);
+    await closeWithQuit(first);
+    expect(value.database.readAll("SELECT id, state FROM marea_runs")).toEqual(runs);
+
+    await other.waitForQuiet(500);
+    await closeWithQuit(other);
+    expect(storedEvents(value).at(-1)?.event_type).toBe("run-closed");
+  }, 90_000);
+
   it("finishes an already-applied write by retrying automatically, without replay", async () => {
     const { executablePath, first, location, value } = await prepareCompiledJourney();
     value.http.loseNextResponse({

@@ -6,6 +6,10 @@ import {
   CloseRunRequestSchema,
   CloseRunResponseSchema,
   RUN_CLOSED_REASON_HEADER,
+  RUN_CONTINUED_ELSEWHERE_HEADER,
+  RUN_DEVICE_HEADER,
+  RUN_TAKE_OVER_HEADER,
+  RunDeviceIdSchema,
   RunClosedReasonSchema,
   ServerCloseReasonSchema,
   OpenRunRequestSchema,
@@ -427,6 +431,16 @@ describe("run protocol", () => {
 
   it("keeps the optional run-closed diagnostic header stable across client versions", () => {
     expect(RUN_CLOSED_REASON_HEADER).toBe("x-marea-run-closed-reason");
+  });
+
+  it("keeps the optional headers about the computer of a run stable across versions", () => {
+    expect(RUN_DEVICE_HEADER).toBe("x-marea-run-device");
+    expect(RUN_TAKE_OVER_HEADER).toBe("x-marea-run-take-over");
+    expect(RUN_CONTINUED_ELSEWHERE_HEADER).toBe("x-marea-run-continued-elsewhere");
+    expect(RunDeviceIdSchema.safeParse("a".repeat(16)).success).toBe(true);
+    expect(RunDeviceIdSchema.safeParse("a".repeat(64)).success).toBe(true);
+    for (const id of ["a".repeat(15), "a".repeat(65), `${"a".repeat(16)} `, `ñ${"a".repeat(16)}`])
+      expect(RunDeviceIdSchema.safeParse(id).success).toBe(false);
   });
 });
 

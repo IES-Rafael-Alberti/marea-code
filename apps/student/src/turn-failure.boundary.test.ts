@@ -150,6 +150,15 @@ describe("classifyTurnFailure", () => {
     },
   );
 
+  it("says when the student went on with the session at another computer", () => {
+    for (const reason of [undefined, "teacher-ended"] as const)
+      expect(
+        classifyTurnFailure(
+          new StudentHttpError(409, "run.unavailable", false, false, reason, true),
+        ),
+      ).toMatchObject({ kind: "session-continued-elsewhere", recoverable: false });
+  });
+
   it("keeps a class setup refusal recoverable even when a close reason is present", () => {
     expect(
       classifyTurnFailure(

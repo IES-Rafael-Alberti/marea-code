@@ -149,6 +149,12 @@ it("keeps tool details teacher-only across independent history pages without seq
   try {
     const payloads = [
       {
+        eventType: "assistant-progress",
+        messageId: "message:1",
+        content: "PRIVATE_SKILL_CONTENT",
+        truncated: false,
+      },
+      {
         eventType: "model-diagnostic",
         requestId: "request:private",
         phase: "request",
@@ -188,7 +194,9 @@ it("keeps tool details teacher-only across independent history pages without seq
         eventId: `event:private:${String(sequence)}`,
         sequence,
         occurredAt: NOW,
-        ...(payload.eventType === "model-diagnostic" || payload.eventType === "turn-diagnostic"
+        ...(payload.eventType === "model-diagnostic" ||
+        payload.eventType === "turn-diagnostic" ||
+        payload.eventType === "assistant-progress"
           ? {}
           : { callId: "read:private", messageId: "message:1" }),
       };

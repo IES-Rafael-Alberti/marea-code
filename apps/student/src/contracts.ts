@@ -1,7 +1,14 @@
+import type {
+  AuthenticationInput,
+  AuthenticationOptions,
+  AuthenticationReason,
+  SelectableClass,
+} from "./authentication-contracts.js";
 import type { OperationRequest, OperationTurn } from "./operation-contracts.js";
 import type { TurnFailureInfo, TurnFailureKind } from "@marea/student-tui";
 import type {
   QuestionRequest,
+  RestoredTurn,
   ToolFinishedEvent,
   ToolStartedEvent,
 } from "@marea/deepagents-adapter";
@@ -21,10 +28,8 @@ import type {
   ExternalAuthBeginResponse,
   ExternalAuthCompleteRequest,
   ExternalAuthCompleteResponse,
-  ExternalAuthProvider,
   ExternalAuthProvidersRequest,
   ExternalAuthProvidersResponse,
-  IdentityProviderId,
   CloseRunRequest,
   CloseRunResponse,
   CredentialLoginRequest,
@@ -33,7 +38,6 @@ import type {
   EnrollStudentResponse,
   EventId,
   IdempotencyKey,
-  InvitationCode,
   OpenRunRequest,
   OpenRunResponse,
   RequestId,
@@ -48,6 +52,15 @@ import type {
   SnapshotId,
   StudentRunSnapshot,
 } from "@marea/protocol";
+
+export type {
+  AuthenticationInput,
+  AuthenticationOptions,
+  AuthenticationReason,
+  ExternalAuthorization,
+  ExternalAuthorizationCallback,
+  SelectableClass,
+} from "./authentication-contracts.js";
 
 export interface CredentialStore {
   clear(): Promise<void>;
@@ -66,54 +79,6 @@ export interface IdSource {
 
 export interface Clock {
   now(): string;
-}
-
-export type AuthenticationInput =
-  | {
-      readonly kind: "enroll";
-      readonly invitationCode: InvitationCode;
-      readonly displayName: string;
-      readonly login: string;
-      readonly password: string;
-    }
-  | {
-      readonly kind: "login";
-      readonly login: string;
-      readonly password: string;
-    }
-  | {
-      readonly kind: "external";
-      readonly providerId: IdentityProviderId;
-    };
-
-export type AuthenticationReason = "missing" | "rejected";
-
-/** Sign-in methods the teacher server offers besides its own accounts. */
-export interface AuthenticationOptions {
-  readonly providers: readonly ExternalAuthProvider[];
-}
-
-export interface SelectableClass {
-  readonly classId: string;
-  readonly displayName: string;
-}
-
-/** The authorization response a provider sends back to the student's own machine. */
-export interface ExternalAuthorizationCallback {
-  readonly code: string;
-  readonly state: string;
-}
-
-/**
- * Receives a provider's authorization response on a loopback address of this machine.
- * `start` receives the loopback redirect and returns the provider page the student opens.
- */
-export interface ExternalAuthorization {
-  authorize(
-    start: (
-      redirectUri: string,
-    ) => Promise<string | { readonly authorizationUrl: string; readonly expiresAt: string }>,
-  ): Promise<ExternalAuthorizationCallback>;
 }
 
 /** Remembers which class this project folder last chose, so a new session need not ask. */
@@ -256,10 +221,20 @@ export interface StudentServer {
   completeExternal?(request: ExternalAuthCompleteRequest): Promise<ExternalAuthCompleteResponse>;
   capabilities(request: CapabilitiesRequest): Promise<CapabilitiesResponse>;
   closeRun(token: RunToken, request: CloseRunRequest): Promise<CloseRunResponse>;
-  closeRunAuthenticated(token: SessionToken, request: CloseRunRequest): Promise<CloseRunResponse>;
+  /** With `takeOver`, also when the run goes on at another computer. */
+  closeRunAuthenticated(
+    token: SessionToken,
+    request: CloseRunRequest,
+    takeOver?: boolean,
+  ): Promise<CloseRunResponse>;
   enroll(request: EnrollStudentRequest): Promise<EnrollStudentResponse>;
   login(request: CredentialLoginRequest): Promise<CredentialLoginResponse>;
-  openRun(token: SessionToken, request: OpenRunRequest): Promise<OpenRunResponse>;
+  /** With `takeOver`, this computer takes the run from the one that had it. */
+  openRun(
+    token: SessionToken,
+    request: OpenRunRequest,
+    takeOver?: boolean,
+  ): Promise<OpenRunResponse>;
   renewLease(token: SessionToken, request: RenewRunLeaseRequest): Promise<RenewRunLeaseResponse>;
 }
 
@@ -372,6 +347,10 @@ export interface AgentRuntime {
   ): AsyncIterable<AgentEvent>;
   resumeApproval(turn: AgentApprovalTurn, signal: AbortSignal): AsyncIterable<AgentEvent>;
   streamMessage(turn: AgentMessageTurn, signal: AbortSignal): AsyncIterable<AgentEvent>;
+  /** Forgets the tutor's memory of an open run, to rebuild it from the server's record. */
+  discardRun?(runId: RunId): Promise<void>;
+  /** The conversation the tutor goes on with while it remembers no completed turn of the run. */
+  restoreRun?(runId: RunId, turns: readonly RestoredTurn[]): void;
   /** Forgets the tutor's memory of a run that is closed; it will never be resumed. */
   forgetRun?(runId: RunId): Promise<void>;
 }

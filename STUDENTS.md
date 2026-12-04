@@ -62,6 +62,26 @@ For each action you can:
 Read the list under **Después:** before you choose **Autorizar todas**. Commands run with your
 own permissions on your computer.
 
+## Commands that keep running
+
+Some commands never finish on their own, such as a web server. The tutor can leave them running
+in the background and keep talking to you. If it does not, Marea gives you back the conversation
+after 30 seconds without stopping the command. Press **Esc** at any time to stop waiting: it
+stops only the command the tutor was waiting for. A small note shows how many commands are still
+running, and all of them are closed when you leave Marea.
+
+## Continuing a session
+
+If you close Marea without `/exit`, your session stays open for 4 hours. The next time you start
+Marea in the same project, it asks whether to continue that session or start a new one. Press
+Enter to continue. Starting a new one closes the earlier session, which your teacher keeps.
+
+You can also continue on another computer. Open the same project there, sign in and start Marea:
+it recovers the whole conversation from your teacher's server. Your project files are not
+copied, so bring them yourself. A session belongs to the last computer where you opened it, and
+the other one tells you so if you keep writing there. If an answer was interrupted, Marea asks
+the tutor for it again.
+
 ## The token line (`/usage`)
 
 Type `/usage` (or `/uso`) to show or hide a line at the bottom right, under the message box:

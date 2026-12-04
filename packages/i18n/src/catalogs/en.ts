@@ -63,7 +63,7 @@ const englishCatalog = {
   "student.cli.local-state-newer":
     "This project’s saved data was created by a newer version of Marea. Update Marea to continue; nothing has been deleted.",
   "student.cli.local-state-recovered":
-    "Marea could not read some saved data on this computer, so it set that data aside and started a new session. Nothing was deleted, and you may need to sign in again.",
+    "Marea could not read some saved data on this computer, so it set that data aside without deleting anything. If you had a session open, it will be recovered from the server. You may need to sign in again.",
   "student.cli.failure-code": "Diagnostic code: {{code}}. Include it when reporting the problem.",
   "student.cli.unexpected-error": "Marea could not start. Try again.",
   "student.feedback.ack-hint": "After reading it, mark it as read with: {{command}}",
@@ -187,6 +187,8 @@ const englishCatalog = {
   "student.tui.failure.materials-exceed-context":
     "The tutor cannot answer: the class materials do not fit in the chosen model's context. Tell your teacher so they can reduce them or choose a model with a larger context.",
   "student.tui.failure.log-location": "Failure log on this computer: {{path}}",
+  "student.tui.failure.session-continued-elsewhere":
+    "You have continued this session on another computer. To go on here, run marea again and choose to continue.",
   "student.tui.failure.session-ended-by-teacher":
     "Your teacher has ended this session. Run marea again to start a new one.",
   "student.tui.failure.session-expired":

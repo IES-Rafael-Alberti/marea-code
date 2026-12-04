@@ -144,6 +144,7 @@ interface FailureCopy {
   readonly sessionUnavailable: string;
   readonly sessionEndedByTeacher: string;
   readonly sessionExpired: string;
+  readonly sessionContinuedElsewhere: string;
   readonly startupFailed: string;
   readonly startupNext: string;
   readonly startupReadOnly: string;

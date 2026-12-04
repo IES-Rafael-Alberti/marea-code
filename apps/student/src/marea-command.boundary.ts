@@ -25,6 +25,7 @@ import {
   TurnFailureSignal,
   type ConversationAttemptId,
   type ConversationCopy,
+  type ConversationMessage,
   type ConversationMessageId,
   type ConversationTuiOptions,
   type ConversationTuiSession,
@@ -106,6 +107,7 @@ export interface MareaCommandController extends MareaSessionLifecycle {
     attemptId?: ConversationAttemptId,
   ): Promise<void>;
   pendingTurn(): Promise<PendingStudentTurn | null>;
+  conversation?(pendingMessageId?: string): readonly ConversationMessage[];
 }
 
 export interface MareaCommandApplication {
@@ -366,6 +368,7 @@ async function runStudent(
             notice: `${nextTranslator.t("student.tui.notice.language-changed", { language: LOCALE_NAMES[nextLocale] })}${saveFailed ? `\n${nextTranslator.t("student.tui.notice.language-save-failed")}` : ""}`,
           };
         },
+        initialMessages: application.controller.conversation?.(pendingTurn?.messageId),
         ...(pendingTurn === null ? {} : { initialTurn: pendingTurn }),
         nextAttemptId: runtime.nextAttemptId,
         nextMessageId: runtime.nextMessageId,
