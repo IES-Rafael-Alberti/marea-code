@@ -113,7 +113,9 @@ afterEach(async () => {
   } finally {
     await harness?.close();
     harness = undefined;
-    if (scratch) await rm(scratch, { recursive: true, force: true });
+    // Windows can keep the executable locked for a moment after it exits, so retry the removal.
+    if (scratch)
+      await rm(scratch, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
     scratch = undefined;
   }
 });
