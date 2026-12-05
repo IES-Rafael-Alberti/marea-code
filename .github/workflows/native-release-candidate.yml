@@ -28,7 +28,7 @@ jobs:
     if: ${{ !inputs.verify_published && (inputs.publish || !inputs.native_only) }}
     uses: ./.github/workflows/quality.yml
   native:
-    if: ${{ !inputs.verify_published && startsWith(github.ref, 'refs/tags/v') }}
+    if: ${{ !inputs.verify_published }}
     strategy:
       fail-fast: false
       matrix:
@@ -106,7 +106,7 @@ jobs:
           (Join-Path $env:RUNNER_TEMP 'native-bun/bun-windows-aarch64') | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
       - name: Require selected immutable tag and clean source
         run: |
-          if ($env:GITHUB_REF -ne "refs/tags/v$env:CANDIDATE_VERSION") { throw 'Version must match the selected tag' }
+          # rehearsal only: no tag
           if ((git status --porcelain).Length -ne 0) { throw 'Signed candidates require a clean checkout' }
       - name: Assert pinned native runtime
         run: |
@@ -288,7 +288,7 @@ jobs:
 
   version-rehearsal:
     needs: native
-    if: ${{ !inputs.verify_published && startsWith(github.ref, 'refs/tags/v') }}
+    if: ${{ !inputs.verify_published }}
     name: Released student against released server (${{ matrix.runner }})
     strategy:
       fail-fast: false

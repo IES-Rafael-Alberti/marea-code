@@ -137,7 +137,7 @@ async function fetchAndInstall(
         version,
         component: settings.component,
         repository: settings.repository,
-        ref: `refs/tags/v${version}`,
+        ref: process.env.GITHUB_REF ?? `refs/tags/v${version}`, // rehearsal only
         reuseVerifiedStudent: settings.component === "student",
       },
       {

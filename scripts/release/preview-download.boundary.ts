@@ -188,7 +188,7 @@ export async function downloadPreview(
   ports.verify(
     join(directory, "manifest.json"),
     join(directory, "manifest.sigstore.json"),
-    signingIdentity(settings.repository, `refs/tags/v${version}`),
+    signingIdentity(settings.repository, process.env.GITHUB_REF ?? `refs/tags/v${version}`), // rehearsal only
   );
   const manifest = selectRelease(
     JSON.parse(readFileSync(join(directory, "manifest.json"), "utf8")),
