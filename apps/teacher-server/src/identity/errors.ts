@@ -34,3 +34,10 @@ export class RunClosedError extends TeacherDomainError {
     this.reason = reason;
   }
 }
+
+/** The student went on with the run at another computer, which owns it now. */
+export class RunContinuedElsewhereError extends TeacherDomainError {
+  constructor() {
+    super("run.unavailable");
+  }
+}

@@ -109,7 +109,10 @@ describe("a session left open", () => {
     expect(order).toEqual(["event:last"]);
     expect(closed.mock.calls.map(([, request]) => request)).toMatchObject([
       { reason: "student-exit", runId: "run:1" },
+      { reason: "student-exit", runId: "run:1" },
     ]);
+    // The second one is for a session that the student went on with at another computer.
+    expect(closed).toHaveBeenLastCalledWith(SESSION_TOKEN, expect.anything(), true);
     expect(f.server.openRequests.at(-1)).toMatchObject({ intent: { kind: "new" } });
     expect(f.server.openRequests.at(-1)).not.toHaveProperty("runId");
     expect(f.studentInterface.sessionQuestions).toHaveLength(1);
@@ -129,6 +132,7 @@ describe("a session left open", () => {
           reason: "student-exit",
           runId: "run:1",
         },
+        true,
       ],
     ]);
     expect(f.server.openRequests.at(-1)).toMatchObject({ intent: { kind: "new" } });

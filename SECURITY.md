@@ -98,10 +98,19 @@ account deactivation, closed runs, and expired sessions are never extended or re
 A student's tutor conversation is a run, and the server closes a run that nobody is
 connected to so its automatic evaluation can start. A background step, run once at
 startup and every evaluation tick, closes an active run with reason `session-expired`
-when it has had no presence, lease renewal or event for 60 minutes and holds no
+when it has had no presence, lease renewal or event for 4 hours and holds no
 unexpired lease, or when it is older than the 8-hour sign-in cap and its student has no
 live sign-in session or lease. Conditions are rechecked inside the closing transaction,
 so a student who reconnects is never closed.
+
+A run belongs to the last computer its student opened it with. The client names its computer
+with a random identifier kept in the project's local state (`device.json`), which holds no
+personal data, and the server stores the identifier with the run until retention removes it.
+A computer takes a run over only when the student starts Marea there. From then on the server
+refuses the other computer's deliveries, renewals and closures with `run.unavailable` and the
+optional header `x-marea-run-continued-elsewhere`, and the run stays open. Clients that do not
+send the identifier keep the earlier behaviour. To rebuild the session, a student can read the
+recorded activity of their own runs, except teaching skill contents and technical diagnostics.
 
 Teachers of a class can end one session (`teacher-ended`) or the listed sessions of a
 class (`class-ended`) from the dashboard. Both endpoints use the teacher cookie, require

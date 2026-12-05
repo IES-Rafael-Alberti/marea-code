@@ -441,6 +441,7 @@ export function createFixtureController(
     readonly versionGate?: SessionControllerOptions["versionGate"];
     readonly clientVersion?: string;
     readonly history?: SessionControllerOptions["history"];
+    readonly tutorMemoryLost?: boolean;
   } = {},
 ) {
   const ids = new FixtureIds();
@@ -463,6 +464,9 @@ export function createFixtureController(
         : { onServerCapabilities: options.onServerCapabilities }),
       ...(options.onStartupStage === undefined ? {} : { onStartupStage: options.onStartupStage }),
       ...(options.history === undefined ? {} : { history: options.history }),
+      ...(options.tutorMemoryLost === undefined
+        ? {}
+        : { tutorMemoryLost: options.tutorMemoryLost }),
       ...(options.versionGate === undefined ? {} : { versionGate: options.versionGate }),
       ...(options.classPreference === undefined
         ? {}

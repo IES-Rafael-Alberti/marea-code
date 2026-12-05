@@ -33,6 +33,7 @@ import type {
 import { createFileStudentStores } from "./filesystem.boundary.js";
 import { auditStudentStatePermissions } from "./student-state-permissions.boundary.js";
 import { createFileClassPreferenceStore } from "./class-preference.boundary.js";
+import { loadRunDevice } from "./run-device.boundary.js";
 import { createFileEffectLedger } from "./effect-ledger.boundary.js";
 import { createDeepAgentsStudentRuntime } from "./deepagents-runtime.boundary.js";
 import { createHttpModelGateway, createHttpStudentServer } from "./http-client.boundary.js";
@@ -146,7 +147,10 @@ export async function createProductionStudentApplication(
   const workspace = await openGuardedWorkspace({ rootPath: projectRoot });
   const clock = createSystemClock();
   const ids = createSystemIdSource();
-  const httpOptions = { baseUrl: options.serverUrl };
+  const httpOptions = {
+    baseUrl: options.serverUrl,
+    device: await loadRunDevice(stateDirectory),
+  };
   const server = createHttpStudentServer(httpOptions);
   const tokenBinding = new StudentRunTokenBinding();
   const localSession = new LocalSession(stores.state, ids, clock);
@@ -230,6 +234,7 @@ export async function createProductionStudentApplication(
     ids,
     localSession,
     history: createHttpStudentHistory(httpOptions),
+    tutorMemoryLost: localState.report().files.some((file) => file.reason === "checkpoint"),
     evidence: new ResilientProjectEvidence(
       new GitProjectEvidence({ root: projectRoot, directory: stateDirectory, localSession, ids }),
       localSession,

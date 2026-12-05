@@ -64,7 +64,7 @@ const spanishCatalog = {
   "student.cli.local-state-newer":
     "Los datos guardados de este proyecto los creó una versión más reciente de Marea. Actualiza Marea para continuar; no se ha borrado nada.",
   "student.cli.local-state-recovered":
-    "Marea no ha podido leer algunos datos guardados en este equipo, así que los ha apartado y ha iniciado una sesión nueva. No se ha borrado nada y puede que tengas que iniciar sesión de nuevo.",
+    "Marea no ha podido leer algunos datos guardados en este equipo, así que los ha apartado sin borrar nada. Si tenías una sesión abierta, se recuperará del servidor. Puede que tengas que volver a identificarte.",
   "student.cli.failure-code":
     "Código de diagnóstico: {{code}}. Inclúyelo al comunicar el problema.",
   "student.cli.unexpected-error": "Marea no ha podido iniciarse. Inténtalo de nuevo.",
@@ -189,6 +189,8 @@ const spanishCatalog = {
   "student.tui.failure.materials-exceed-context":
     "El tutor no puede responder: los materiales de la clase no caben en el contexto del modelo elegido. Avisa a tu profesor para que los reduzca o elija un modelo con más contexto.",
   "student.tui.failure.log-location": "Registro de fallos en este equipo: {{path}}",
+  "student.tui.failure.session-continued-elsewhere":
+    "Has continuado esta sesión en otro equipo. Para seguir aquí, ejecuta marea de nuevo y elige continuar.",
   "student.tui.failure.session-ended-by-teacher":
     "Tu docente ha finalizado esta sesión. Ejecuta marea de nuevo para empezar una nueva.",
   "student.tui.failure.session-expired":

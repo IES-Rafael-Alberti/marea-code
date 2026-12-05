@@ -59,6 +59,10 @@ function runRows(): readonly DerivedQuery[] {
       "clientVersion",
       "SELECT 1 AS rows, LENGTH(value) AS bytes FROM marea_metadata WHERE key = 'run-client-version:' || ?1",
     ],
+    [
+      "device",
+      "SELECT 1 AS rows, LENGTH(value) AS bytes FROM marea_metadata WHERE key = 'run-device:' || ?1",
+    ],
   ];
 }
 

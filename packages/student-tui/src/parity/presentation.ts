@@ -47,6 +47,7 @@ const FAILURE_MESSAGES: Record<TurnFailureKind, (copy: ParityCopy) => string> = 
   "session-unavailable": (copy) => copy.failure.sessionUnavailable,
   "session-ended-by-teacher": (copy) => copy.failure.sessionEndedByTeacher,
   "session-expired": (copy) => copy.failure.sessionExpired,
+  "session-continued-elsewhere": (copy) => copy.failure.sessionContinuedElsewhere,
   "deadline-exceeded": (copy) => copy.failure.deadlineExceeded,
   "budget-exhausted": (copy) => copy.failure.budgetExhausted,
   "concurrency-limited": (copy) => copy.failure.concurrencyLimited,

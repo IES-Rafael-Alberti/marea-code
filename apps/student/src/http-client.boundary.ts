@@ -1,6 +1,6 @@
 import { StudentHttpError, httpErrorFromResponse } from "./http-error.js";
 import { transportFailure } from "./http-transport-diagnostics.boundary.js";
-import { CONTEXT_BUDGET_HEADER, SOCRATIC_GATE_HEADER } from "@marea/protocol";
+import { createRequest, deviceHeaders, parseBaseUrl } from "./http-request.js";
 export { StudentHttpError } from "./http-error.js";
 import { boundedEventDelivery } from "./event-delivery.js";
 import {
@@ -95,6 +95,8 @@ export interface StudentHttpOptions {
   readonly fetch?: StudentFetch;
   readonly paths?: StudentHttpPaths;
   readonly timeoutMs?: number;
+  /** Names this computer, so that the last one to open a run owns it. */
+  readonly device?: string | undefined;
 }
 
 export interface ModelGatewayHttpOptions extends StudentHttpOptions {
@@ -114,82 +116,12 @@ function parseJson(text: string): unknown {
   return JSON.parse(text);
 }
 
-function parseBaseUrl(value: string): URL {
-  const url = new URL(value);
-  if (url.protocol !== "http:" && url.protocol !== "https:") {
-    throw new Error(
-      "The teacher server URL must be HTTP or HTTPS without credentials, query, or fragment.",
-    );
-  }
-  if (
-    url.username.length > 0 ||
-    url.password.length > 0 ||
-    url.search.length > 0 ||
-    url.hash.length > 0
-  ) {
-    throw new Error(
-      "The teacher server URL must be HTTP or HTTPS without credentials, query, or fragment.",
-    );
-  }
-  return new URL(url.origin);
-}
-
 function parseTimeout(value: number | undefined): number {
   const timeout = value ?? DEFAULT_TIMEOUT_MS;
   if (!Number.isSafeInteger(timeout) || timeout < 100 || timeout > 300_000) {
     throw new Error("The teacher server timeout is invalid.");
   }
   return timeout;
-}
-
-function serializeRequest(body: object, maxBytes: number): string {
-  const serialized = JSON.stringify(body);
-  if (encoder.encode(serialized).byteLength > maxBytes) {
-    throw new Error("The teacher server request exceeds its size limit.");
-  }
-  return serialized;
-}
-
-function endpointUrl(baseUrl: URL, path: string): string {
-  if (!path.startsWith("/") || path.startsWith("//") || path.length > 256) {
-    throw new Error("A teacher server endpoint path is invalid.");
-  }
-  const endpoint = new URL(path, baseUrl);
-  if (
-    endpoint.origin !== baseUrl.origin ||
-    endpoint.search.length > 0 ||
-    endpoint.hash.length > 0
-  ) {
-    throw new Error("A teacher server endpoint path is invalid.");
-  }
-  return endpoint.toString();
-}
-
-function createRequest(
-  baseUrl: URL,
-  path: string,
-  body: object,
-  signal: AbortSignal,
-  credential?: string,
-  maxBytes = MAX_JSON_REQUEST_BYTES,
-): Request {
-  // A fresh connection per request: Bun re-sends a POST whose reused connection closes
-  // mid-response and splices both bodies, which would replay turns and model streams.
-  const headers = new Headers({
-    accept: "application/json",
-    [SOCRATIC_GATE_HEADER]: "1",
-    [CONTEXT_BUDGET_HEADER]: "1",
-    connection: "close",
-    "content-type": "application/json",
-  });
-  if (credential !== undefined) headers.set("authorization", `Bearer ${credential}`);
-  return new Request(endpointUrl(baseUrl, path), {
-    body: serializeRequest(body, maxBytes),
-    headers,
-    method: "POST",
-    redirect: "error",
-    signal,
-  });
 }
 
 function assertContentType(response: Response, expected: string): void {
@@ -276,8 +208,9 @@ async function* transportBody(
   }
 }
 
-export function createHttpClient(options: StudentHttpOptions): HttpClient {
+export function createHttpClient(options: StudentHttpOptions, takeOver = false): HttpClient {
   const baseUrl = parseBaseUrl(options.baseUrl);
+  const device = deviceHeaders(options.device, takeOver);
   const fetchRequest = options.fetch ?? fetch;
   const timeout = parseTimeout(options.timeoutMs);
   return Object.freeze({
@@ -293,6 +226,7 @@ export function createHttpClient(options: StudentHttpOptions): HttpClient {
     ): Promise<T> {
       const request = createRequest(
         baseUrl,
+        device,
         path,
         body,
         AbortSignal.timeout(Math.max(timeout, minimumTimeoutMs)),
@@ -318,7 +252,7 @@ export function createHttpClient(options: StudentHttpOptions): HttpClient {
     stream(path: string, body: ModelGatewayRequest, signal: AbortSignal, credential?: string) {
       return streamResponse(
         fetchRequest,
-        createRequest(baseUrl, path, body, signal, credential, MAX_MODEL_REQUEST_BYTES),
+        createRequest(baseUrl, device, path, body, signal, credential, MAX_MODEL_REQUEST_BYTES),
         body,
       );
     },
@@ -382,6 +316,7 @@ function parseStreamLine(
 
 export function createHttpStudentServer(options: StudentHttpOptions): StudentServer {
   const client = createHttpClient(options);
+  const takingOver = createHttpClient(options, true);
   const paths = options.paths ?? STUDENT_HTTP_PATHS;
   return Object.freeze({
     async heartbeat(token: RunToken): Promise<void> {
@@ -441,14 +376,31 @@ export function createHttpStudentServer(options: StudentHttpOptions): StudentSer
     closeRunAuthenticated: (
       token: SessionToken,
       request: CloseRunRequest,
+      takeOver = false,
     ): Promise<CloseRunResponse> =>
-      client.json(paths.closeRun, request.requestId, request, CloseRunResponseSchema, token),
+      (takeOver ? takingOver : client).json(
+        paths.closeRun,
+        request.requestId,
+        request,
+        CloseRunResponseSchema,
+        token,
+      ),
     enroll: (request: EnrollStudentRequest): Promise<EnrollStudentResponse> =>
       client.json(paths.enroll, request.requestId, request, EnrollStudentResponseSchema),
     login: (request: CredentialLoginRequest): Promise<CredentialLoginResponse> =>
       client.json(paths.login, request.requestId, request, CredentialLoginResponseSchema),
-    openRun: (token: SessionToken, request: OpenRunRequest): Promise<OpenRunResponse> =>
-      client.json(paths.openRun, request.requestId, request, OpenRunResponseSchema, token),
+    openRun: (
+      token: SessionToken,
+      request: OpenRunRequest,
+      takeOver = false,
+    ): Promise<OpenRunResponse> =>
+      (takeOver ? takingOver : client).json(
+        paths.openRun,
+        request.requestId,
+        request,
+        OpenRunResponseSchema,
+        token,
+      ),
     renewLease: (
       token: SessionToken,
       request: RenewRunLeaseRequest,

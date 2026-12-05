@@ -26,7 +26,12 @@ import type {
   SecretIssuer,
 } from "../identity/contracts.js";
 import { TeacherDomainError } from "../identity/errors.js";
-import type { AuthorizedRunLease, RunSessionRepository, RunSnapshotSource } from "./contracts.js";
+import type {
+  AuthorizedRunLease,
+  RunDevice,
+  RunSessionRepository,
+  RunSnapshotSource,
+} from "./contracts.js";
 
 const LEASE_DURATION_MS = 10 * 60 * 1_000;
 
@@ -117,6 +122,7 @@ export class RunSessionService {
     request: OpenRunRequest,
     socraticSupport = false,
     contextBudgetSupport = false,
+    device?: RunDevice,
   ): OpenRunResponse {
     requireStudent(identity);
     const issuedAt = this.#dependencies.clock.now();
@@ -126,6 +132,7 @@ export class RunSessionService {
       activatedEventId: this.#dependencies.ids.createId("event"),
       clientSessionId: request.clientSessionId,
       clientVersion: request.clientVersion,
+      device,
       expiresAt: leaseExpiry(issuedAt),
       fingerprint: fingerprint(request),
       idempotencyKey: request.idempotencyKey,
@@ -249,6 +256,7 @@ export class RunSessionService {
   public renew(
     identity: AuthenticatedIdentity,
     request: RenewRunLeaseRequest,
+    device?: RunDevice,
   ): RenewRunLeaseResponse {
     RenewRunLeaseRequestSchema.parse(request);
     const classId = requireStudent(identity);
@@ -256,6 +264,7 @@ export class RunSessionService {
     const token = this.#dependencies.secrets.issue();
     const stored = this.#dependencies.repository.renewLease({
       classId,
+      device,
       expiresAt: leaseExpiry(issuedAt),
       issuedAt,
       leaseId: this.#dependencies.ids.createId("lease"),
@@ -280,6 +289,7 @@ export class RunSessionService {
   public closeAuthenticated(
     identity: AuthenticatedIdentity,
     request: CloseRunRequest,
+    device?: RunDevice,
   ): CloseRunResponse {
     CloseRunRequestSchema.parse(request);
     const classId = requireStudent(identity);
@@ -288,6 +298,7 @@ export class RunSessionService {
       classId,
       closedAt: this.#dependencies.clock.now(),
       closingEventId: this.#dependencies.ids.createId("event"),
+      device,
       reason: request.reason,
       runId: request.runId,
       studentId: identity.userId,

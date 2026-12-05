@@ -26,6 +26,37 @@ import {
   type PersistedApprovalTurn,
 } from "./deepagents-runtime.fixture.js";
 
+/** A runtime whose memory is a real checkpoint, which `forgetRun` and `discardRun` need. */
+function localRuntime(root: string) {
+  mkdirSync(join(root, "project"));
+  const local = createLocalCheckpoint({
+    projectDirectory: join(root, "project"),
+    storageDirectory: join(root, "state"),
+  });
+  const deep = harness();
+  const runtime = createDeepAgentsStudentRuntime({
+    checkpoint: local,
+    createRuntime: (value) => {
+      deep.options.push(value);
+      return deep.deep;
+    },
+    model,
+  });
+  const ask = () => collect(runtime.streamMessage(message(), new AbortController().signal));
+  return { ask, deep, local, runtime };
+}
+
+async function withLocalRuntime(
+  use: (value: ReturnType<typeof localRuntime>) => Promise<void>,
+): Promise<void> {
+  const root = mkdtempSync(join(tmpdir(), "marea-local-runtime-"));
+  try {
+    await use(localRuntime(root));
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
 describe("DeepAgents student runtime bridge", () => {
   it("rejects incomplete persisted approval context before creating a runtime", () => {
     for (const field of ["content", "path", "snapshot", "summary"]) {
@@ -70,32 +101,28 @@ describe("DeepAgents student runtime bridge", () => {
   });
 
   it("forgets a closed run's memory and its cached runtime", async () => {
-    const root = mkdtempSync(join(tmpdir(), "marea-forget-"));
-    try {
-      const projectDirectory = join(root, "project");
-      mkdirSync(projectDirectory);
-      const local = createLocalCheckpoint({
-        projectDirectory,
-        storageDirectory: join(root, "state"),
-      });
-      const deep = harness();
-      const runtime = createDeepAgentsStudentRuntime({
-        checkpoint: local,
-        createRuntime: (value) => {
-          deep.options.push(value);
-          return deep.deep;
-        },
-        model,
-      });
-      await collect(runtime.streamMessage(message(), new AbortController().signal));
+    await withLocalRuntime(async ({ ask, deep, local, runtime }) => {
+      await ask();
       await runtime.forgetRun?.(runId);
-      await collect(runtime.streamMessage(message(), new AbortController().signal));
+      await ask();
       expect(deep.options).toHaveLength(2);
       closeAgentCheckpoint(local);
       await expect(runtime.forgetRun?.(runId)).rejects.toThrow("checkpoint handle");
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
+    });
+  });
+
+  it("starts again from a recovered conversation, with nothing of the one before", async () => {
+    await withLocalRuntime(async ({ ask, deep, local, runtime }) => {
+      const turns = [{ messageId: "message:0", text: "Earlier", reply: [] }];
+      await ask();
+      runtime.restoreRun?.(runId, turns);
+      await ask();
+      await runtime.discardRun?.(runId);
+      await ask();
+      expect(deep.options.map((value) => value.restoredTurns)).toEqual([undefined, turns, turns]);
+      closeAgentCheckpoint(local);
+      await expect(runtime.discardRun?.(runId)).rejects.toThrow("checkpoint handle");
+    });
   });
 
   it("rejects a changed snapshot when resuming an existing runtime", async () => {

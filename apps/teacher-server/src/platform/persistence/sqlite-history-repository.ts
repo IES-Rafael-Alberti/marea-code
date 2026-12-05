@@ -68,6 +68,16 @@ export class SqliteHistoryRepository implements HistoryRepository {
     });
   }
 
+  public callsWithoutSkills(runId: string): ReadonlySet<string> {
+    const calls = this.#database.readAll(
+      `SELECT json_extract(payload_json, '$.callId') AS call_id FROM marea_run_events
+        WHERE run_id = ?1 AND event_type = 'tool-started'
+          AND json_extract(payload_json, '$.name') <> 'marea_read_skill'`,
+      [runId],
+    );
+    return new Set(calls.map((call) => rowText(call, "call_id")));
+  }
+
   public listSessions(
     identity: AuthenticatedIdentity,
     query: SessionHistoryQuery,

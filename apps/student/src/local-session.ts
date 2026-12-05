@@ -25,10 +25,15 @@ import type {
 import { withClosedRun, withoutClosedRun } from "./closed-runs.js";
 import { pendingStoredTurn } from "./pending-turn.js";
 import { narrowStoredDelivery, setAsideFirstPending } from "./local-session-outbox.js";
-import { assertActivationCompatible } from "./local-session-recovery.js";
+import {
+  activatedRun,
+  recordedRun,
+  withoutUnfinishedAnswers,
+  type RecordedRun,
+} from "./local-session-recovery.js";
 import { closeFailedTurnsExcept, closeSupersededTurns } from "./local-session-closure.js";
 import { acknowledgeStored, pruneEventKeys } from "./local-session-keys.js";
-import { prepareStoredStartup, recordStartupProgress } from "./local-startup.js";
+import { recordStartupProgress } from "./local-startup.js";
 import { SerialOperationQueue } from "./serial-operation-queue.js";
 import { addUsage, type CallUsage } from "./session-usage.js";
 import {
@@ -184,24 +189,20 @@ export class LocalSession {
     });
   }
 
-  activate(response: OpenRunResponse): Promise<StoredRun> {
+  /** With `recorded`, the server's record replaces the local copy of the run. */
+  activate(response: OpenRunResponse, recorded?: RecordedRun): Promise<StoredRun> {
     return this.mutateRun((run) => {
-      assertActivationCompatible(run, response);
-      return prepareStoredStartup(
-        {
-          ...run,
-          nextSequence: Math.max(run.nextSequence, response.highestDurableSequence + 1),
-          phase: "active",
-          leaseExpiresAt: response.lease.expiresAt,
-          leaseIssuedAt: response.lease.issuedAt,
-          runId: response.lease.runId,
-          runToken: response.lease.token,
-          snapshot: response.snapshot,
-          snapshotId: response.snapshot.id,
-        },
-        response,
-      );
+      if (recorded === undefined) return activatedRun(run, response);
+      const abandoned = retainedAbandonedRuns(run, true);
+      return {
+        ...recordedRun(run, response, recorded),
+        ...(abandoned.length === 0 ? {} : { abandoned }),
+      };
     });
+  }
+
+  forgetUnfinishedAnswers(): Promise<StoredRun> {
+    return this.mutateRun(withoutUnfinishedAnswers);
   }
 
   renewLease(response: RenewRunLeaseResponse): Promise<StoredRun> {

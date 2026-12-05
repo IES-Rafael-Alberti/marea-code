@@ -1,6 +1,7 @@
 /* eslint-disable max-lines -- Lease, close, and reopen recovery are one serial lifecycle state machine. */
 import type { OperationExecutor } from "./operation-contracts.js";
 import { TURN_DIAGNOSTICS_CAPABILITY } from "@marea/protocol";
+import type { ConversationMessage } from "@marea/student-tui";
 import type { TurnDiagnosticsOptions } from "./turn-diagnostic-report.js";
 import type { ProjectEvidence } from "./project-evidence.js";
 import {
@@ -47,6 +48,8 @@ import {
   openForClose,
 } from "./run-refusal.js";
 import { LocalSession, type ReopenStoredRun } from "./local-session.js";
+import { resumeRecordedRun } from "./session-record.js";
+import { shownMessages, type TranscriptTurn } from "./session-transcript.js";
 import { SerialOperationQueue } from "./serial-operation-queue.js";
 import { SessionPresence } from "./session-presence.js";
 import { closedByServer, forgetClosedRuns, rememberIfClosed } from "./closed-runs.js";
@@ -84,8 +87,10 @@ export interface SessionControllerOptions {
   readonly clock: Clock;
   readonly credentials: CredentialStore;
   readonly externalAuthorization?: ExternalAuthorization | undefined;
-  /** Says when a session left open began, so the student can decide about it. */
+  /** What the server recorded of a session left open, to ask about it and to go on with it. */
   readonly history?: Pick<StudentHistoryServer, "readRun">;
+  /** The tutor's local memory was damaged and set aside, so it is rebuilt from the server. */
+  readonly tutorMemoryLost?: boolean;
   readonly ids: IdSource;
   readonly localSession: LocalSession;
   readonly server: StudentServer;
@@ -111,6 +116,7 @@ export class StudentSessionController {
     this.ensureLeaseInternal(interactive),
   );
   private startupComplete = false;
+  private transcript: readonly TranscriptTurn[] = [];
   private sessionToken: SessionToken | null = null;
   /** Set from the negotiated capabilities before any interactive sign-in. */
   private externalSignIn!: boolean;
@@ -231,6 +237,11 @@ export class StudentSessionController {
     return this.options.localSession.pendingTurn();
   }
 
+  /** The conversation so far, without the turn that `pendingTurn` said continues. */
+  conversation(pendingMessageId?: string): readonly ConversationMessage[] {
+    return shownMessages(this.transcript, pendingMessageId);
+  }
+
   /** Stage labels describe startup only; later re-authentication keeps the reported stage. */
   private reportStartupStage(stage: StudentStartupStage): void {
     if (!this.startupComplete) this.options.onStartupStage?.(stage);
@@ -272,13 +283,13 @@ export class StudentSessionController {
       resumeRunId,
     );
     this.reportStartupStage("run-open");
-    const opened = await this.openOrSetAside(authenticated.token, local, {
+    const { opened, run } = await this.openOrSetAside(authenticated.token, local, {
       projectDisplayName,
       // An open stored by an earlier launch may have reached the server even if its answer did not.
       repeatsEarlierOpen: pending?.idempotencyKey === local.idempotencyKey,
       serverRunId,
     });
-    await this.options.localSession.activate(opened);
+    this.transcript = await resumeRecordedRun(this.options, authenticated.token, run, opened);
     await this.showStoredUsage();
     await this.flushOutbox();
     return {
@@ -319,17 +330,19 @@ export class StudentSessionController {
     runId: RunId,
     local: StoredRun | null,
   ): Promise<void> {
-    if (local?.runId === runId) {
+    if (local?.runId === runId)
       await this.settlePendingClose(await this.options.localSession.beginClose("student-exit"));
-      return;
-    }
-    // It was opened on another computer, so there is nothing of it here to deliver first.
-    await this.options.server.closeRunAuthenticated(token, {
-      protocolVersion: CURRENT_PROTOCOL_VERSION,
-      requestId: this.options.ids.request(),
-      reason: "student-exit",
-      runId,
-    });
+    // The student may have gone on with it at another computer, which would keep it open.
+    await this.options.server.closeRunAuthenticated(
+      token,
+      {
+        protocolVersion: CURRENT_PROTOCOL_VERSION,
+        requestId: this.options.ids.request(),
+        reason: "student-exit",
+        runId,
+      },
+      true,
+    );
   }
 
   /**
@@ -349,9 +362,13 @@ export class StudentSessionController {
       readonly repeatsEarlierOpen: boolean;
       readonly serverRunId: RunId | null;
     },
-  ): Promise<OpenRunResponse> {
+  ): Promise<{ readonly opened: OpenRunResponse; readonly run: StoredRun }> {
+    const open = async (run: StoredRun) => ({
+      opened: await this.options.server.openRun(token, this.openRequest(run), true),
+      run,
+    });
     try {
-      return await this.options.server.openRun(token, this.openRequest(local));
+      return await open(local);
     } catch (error) {
       if (
         (local.openIntent.kind !== "resume" && !context.repeatsEarlierOpen) ||
@@ -368,7 +385,7 @@ export class StudentSessionController {
         fallbackRunId,
         true,
       );
-      return this.options.server.openRun(token, this.openRequest(fresh));
+      return open(fresh);
     }
   }
 
@@ -696,13 +713,11 @@ export class StudentSessionController {
               })()
             : await this.options.server.closeRun(run.runToken, request);
     } catch (error) {
-      if (
-        !rejectWithoutFailing ||
-        !(error instanceof StudentHttpError) ||
-        !isRejectedPendingClose(error)
-      ) {
-        throw error;
-      }
+      // Leaving a session that went on at another computer is complete: it stays open there.
+      const refused =
+        error instanceof StudentHttpError &&
+        (error.continuedElsewhere || (rejectWithoutFailing && isRejectedPendingClose(error)));
+      if (!refused) throw error;
       // An expired sign-in or another account does not prove the run was closed on the server.
       await this.finishClose(closed, closedByServer(error));
       return;

@@ -59,6 +59,19 @@ export async function forgetClosedSession(
   await registered.saver.forgetClosedSession(sessionId);
 }
 
+/**
+ * Forgets a session whatever its state, because the teacher server's record replaces what this
+ * computer remembers of it.
+ */
+export async function discardSession(
+  checkpoint: AgentCheckpoint,
+  sessionId: string,
+): Promise<void> {
+  const registered = checkpointRegistry.get(checkpoint);
+  if (registered === undefined) throw invalidCheckpoint();
+  await registered.saver.deleteThread(sessionId);
+}
+
 export function createInMemoryCheckpointForTest(): AgentCheckpoint {
   return registerCheckpoint(new MemoryTurnSaver());
 }

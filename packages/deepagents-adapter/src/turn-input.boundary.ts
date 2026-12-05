@@ -1,9 +1,9 @@
 import { HumanMessage, SystemMessage } from "@langchain/core/messages";
 import { STARTUP_MESSAGE_ID } from "@marea/protocol";
 
-import { AgentAdapterError, type MessageTurn } from "./contracts.js";
+import { AgentAdapterError, type MessageTurn, type RestoredTurn } from "./contracts.js";
 
-export function createTurnInput(turn: MessageTurn): HumanMessage | SystemMessage {
+export function createTurnInput(turn: MessageTurn | RestoredTurn): HumanMessage | SystemMessage {
   if ((turn.kind === "startup") !== (turn.messageId === STARTUP_MESSAGE_ID)) {
     throw new AgentAdapterError(
       "invalid-message-id",

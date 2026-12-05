@@ -142,6 +142,7 @@ export const MESSAGE_KEYS = Object.freeze([
   "student.tui.failure.context-exceeded",
   "student.tui.failure.materials-exceed-context",
   "student.tui.failure.log-location",
+  "student.tui.failure.session-continued-elsewhere",
   "student.tui.failure.session-ended-by-teacher",
   "student.tui.failure.session-expired",
   "student.tui.help",

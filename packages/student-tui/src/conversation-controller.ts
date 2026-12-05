@@ -75,8 +75,11 @@ function initialFailure(initialTurn: ConversationPendingTurn | undefined) {
   return initialTurn.kind === "startup" ? startupFailure(initialTurn.failure) : initialTurn.failure;
 }
 
-function initialSnapshot(initialTurn: ConversationPendingTurn | undefined): ConversationSnapshot {
-  const messages: ConversationMessage[] = [];
+function initialSnapshot({
+  initialMessages = [],
+  initialTurn,
+}: ConversationControllerOptions): ConversationSnapshot {
+  const messages: ConversationMessage[] = [...initialMessages];
   if (initialTurn !== undefined) {
     if (initialTurn.kind !== "startup")
       messages.push({ author: "student", text: initialTurn.text });
@@ -119,7 +122,7 @@ export function createConversationController(
   const automaticRetries = new AutomaticRetries(options.automaticRetries);
   const startupMessageId =
     options.initialTurn?.kind === "startup" ? options.initialTurn.messageId : null;
-  let current = initialSnapshot(options.initialTurn);
+  let current = initialSnapshot(options);
   const questions = createQuestionChannel();
 
   const nextMessageId = (): ConversationMessageId => {

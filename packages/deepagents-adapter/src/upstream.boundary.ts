@@ -26,6 +26,7 @@ import {
   type MessageIdentity,
   type MessageTurn,
   type MareaGatewayModelOptions,
+  type RestoredTurn,
 } from "./contracts.js";
 import {
   assertPendingReview,
@@ -38,6 +39,7 @@ import { MareaGatewayChatModel } from "./gateway-model.boundary.js";
 import { registerMareaProfile } from "./harness-profile.js";
 import { settleToolOutputs, type ToolCallOutputs } from "./tool-outputs.boundary.js";
 import { createReadOnlyStartupMiddleware, createReadOnlyTools } from "./read-tools.boundary.js";
+import { restoredMessages } from "./restored-conversation.boundary.js";
 import { createTurnInput } from "./turn-input.boundary.js";
 import { createUnknownToolMiddleware } from "./unknown-tool.boundary.js";
 import { createBatchRejections } from "./batch-rejections.boundary.js";
@@ -177,16 +179,17 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
         turn,
         config,
         (checkpointConfig) => agent.graph.getState(checkpointConfig),
-        (runConfig, unanswered) =>
+        (runConfig, earlier) =>
           agent.streamEvents(
             {
-              messages: [...unanswered, input],
+              messages: [...earlier, input],
             },
             runConfig,
           ) as unknown as UpstreamRun,
         (runConfig) => agent.streamEvents(null as never, runConfig) as unknown as UpstreamRun,
         signal,
         checkpointer,
+        options.restoredTurns ?? [],
         drainToolEvents,
       );
     },
@@ -328,11 +331,12 @@ async function* streamMessageWithRecovery(
   getState: (config: RunnableConfig) => Promise<unknown>,
   start: (
     config: RunnableConfig,
-    unanswered: readonly BaseMessage[],
+    earlier: readonly BaseMessage[],
   ) => UpstreamRun | PromiseLike<UpstreamRun>,
   continueRun: (config: RunnableConfig) => UpstreamRun | PromiseLike<UpstreamRun>,
   signal: AbortSignal,
   checkpointer: ReturnType<typeof resolveCheckpoint> & {},
+  restoredTurns: readonly RestoredTurn[],
   drainToolEvents?: () => readonly ToolLifecycleEvent[],
 ): AsyncGenerator<AgentEvent> {
   const recovered = await recoverGraphTurn(getState, checkpointer, turn);
@@ -355,9 +359,12 @@ async function* streamMessageWithRecovery(
         : continuationConfig(config, sessionHead);
     // A question whose turn failed stays in the conversation, without its partial answer.
     const unanswered = await withUnansweredInputs(checkpointer, getState, turn, sessionHead);
+    const restored = sessionHead === null ? restoredMessages(restoredTurns, turn.messageId) : [];
+    const restoredIds = new Set(restored.map((message) => message.id));
+    const earlier = [...restored, ...unanswered.filter(({ id }) => !restoredIds.has(id))];
     // The head holds the conversation: older turns and other sessions are no longer needed.
     await checkpointer.compactSession(turn.sessionId, sessionHead);
-    run = () => start(runConfig, unanswered);
+    run = () => start(runConfig, earlier);
   } else {
     const continuation = beginContinuation(turn.assistantText, recovered);
     yield* continuation.events;

@@ -134,6 +134,8 @@ function classifyRecognized(recognized: RecognizedFailure, prefix: string): Turn
 
 /** Says why the server refused the run when it told us; older servers never do. */
 function unavailableKind(recognized: RecognizedFailure): TurnFailureKind {
+  if (recognized instanceof StudentHttpError && recognized.continuedElsewhere)
+    return "session-continued-elsewhere";
   const reason = recognized instanceof StudentHttpError ? recognized.runClosedReason : undefined;
   if (reason === "session-expired") return "session-expired";
   return reason === undefined ? "session-unavailable" : "session-ended-by-teacher";

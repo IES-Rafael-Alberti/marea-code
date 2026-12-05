@@ -26,6 +26,7 @@ type ExpectedValueExports =
   | "createAgentRuntime"
   | "createLocalCheckpoint"
   | "createMareaGatewayModel"
+  | "discardSession"
   | "forgetClosedSession"
   | "normalizeDiagnosticCause"
   | "QUESTION_TOOL_NAME"

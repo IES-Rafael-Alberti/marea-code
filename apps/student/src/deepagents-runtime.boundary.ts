@@ -9,6 +9,7 @@ import { ApprovalToolMediator, INTERNAL_WRITE_TOOL_NAME } from "./write-mediator
 import type { OperationTurn } from "./operation-contracts.js";
 import {
   createAgentRuntime,
+  discardSession,
   forgetClosedSession,
   QUESTION_TOOL_NAME,
   parseQuestions,
@@ -18,6 +19,7 @@ import {
   type AgentRuntime as DeepAgentRuntime,
   type AgentRuntimeOptions as DeepAgentRuntimeOptions,
   type ReadOnlyTool,
+  type RestoredTurn,
 } from "@marea/deepagents-adapter";
 import {
   STARTUP_MESSAGE_ID,
@@ -76,10 +78,21 @@ interface RunContexts {
 class DeepAgentsStudentRuntime implements AgentRuntime {
   private readonly skills = new RequiredSkillContext();
   private readonly contexts = new Map<RunId, RunContexts>();
+  private readonly restored = new Map<RunId, readonly RestoredTurn[]>();
   private readonly createRuntime: DeepAgentRuntimeFactory;
 
   constructor(private readonly options: DeepAgentsStudentRuntimeOptions) {
     this.createRuntime = options.createRuntime ?? createAgentRuntime;
+  }
+
+  discardRun(runId: RunId): Promise<void> {
+    this.contexts.delete(runId);
+    return discardSession(this.options.checkpoint, runId);
+  }
+
+  restoreRun(runId: RunId, turns: readonly RestoredTurn[]): void {
+    this.contexts.delete(runId);
+    this.restored.set(runId, turns);
   }
 
   forgetRun(runId: RunId): Promise<void> {
@@ -310,6 +323,7 @@ class DeepAgentsStudentRuntime implements AgentRuntime {
             ? (this.options.commandTools ?? [])
             : []),
         ],
+        restoredTurns: this.restored.get(runId),
         readOnly: startup,
         questions: !startup,
         compactionPercent: snapshot.compactionPercent,

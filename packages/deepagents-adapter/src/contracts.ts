@@ -58,7 +58,29 @@ export interface ReadOnlyTool {
   execute(arguments_: Readonly<Record<string, string>>): Promise<string>;
 }
 
+/** One thing the tutor said or did while answering. */
+export type RestoredStep =
+  | { readonly type: "text"; readonly text: string }
+  | {
+      readonly type: "tool";
+      readonly name: string;
+      readonly arguments: Readonly<Record<string, string>>;
+      readonly result: string;
+    };
+
+/** One earlier turn of a session, as the teacher server recorded it. */
+export interface RestoredTurn {
+  readonly kind?: "startup" | undefined;
+  readonly messageId: string;
+  /** What the student wrote, or the instructions of the tutor startup. */
+  readonly text: string;
+  /** Empty for a turn that was never completed: only its question stays in the conversation. */
+  readonly reply: readonly RestoredStep[];
+}
+
 export interface AgentRuntimeOptions {
+  /** The conversation to go on with while this computer keeps no completed turn of the session. */
+  readonly restoredTurns?: readonly RestoredTurn[] | undefined;
   readonly model: AgentModel;
   readonly checkpoint: AgentCheckpoint;
   readonly approvalTool: ApprovalTool;
