@@ -13,8 +13,11 @@ import { SESSION_MAX_LIFETIME_SECONDS } from "../identity/identity-service.js";
 import { TeacherDomainError } from "../identity/errors.js";
 import type { CloseTeacherRunsResult, RunClosureRepository } from "./run-closure-contracts.js";
 
-/** A run with no presence, lease renewal or event for this long is considered abandoned. */
-export const ABANDONED_RUN_IDLE_MS = 60 * 60 * 1_000;
+/**
+ * A run with no presence, lease renewal or event for this long is considered abandoned. A student
+ * who comes back before that, even after a long break, can still continue it.
+ */
+export const ABANDONED_RUN_IDLE_MS = 4 * 60 * 60 * 1_000;
 
 export interface RunClosureServiceOptions {
   readonly clock: Clock;

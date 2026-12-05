@@ -60,7 +60,7 @@ describe("a lost open response followed by a server-side close", () => {
     expect(local.run).toMatchObject({ phase: "opening", openIntent: { kind: "new" }, runId: null });
 
     // The student comes back after the break (or the next day): the idle sweeper closed it.
-    value.clock.advance(61 * MINUTE);
+    value.clock.advance(241 * MINUTE);
     expect(sweepAbandonedRuns(value)).toBe(1);
 
     // Each later launch must recover with a fresh run instead of refusing forever.
@@ -83,7 +83,7 @@ describe("a lost open response followed by a server-side close", () => {
     );
     expect(local.run).toMatchObject({ phase: "closing", runId: null });
 
-    value.clock.advance(61 * MINUTE);
+    value.clock.advance(241 * MINUTE);
     expect(sweepAbandonedRuns(value)).toBe(1);
     await value.http.start();
 

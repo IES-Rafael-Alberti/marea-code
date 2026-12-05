@@ -10,6 +10,7 @@ import { CanonicalRunEventSchema, STARTUP_MESSAGE_ID } from "../../packages/prot
 import { ACCEPTANCE_SESSION } from "../../test-support/acceptance/harness.js";
 import {
   compileMarea,
+  continueOpenSession,
   enrollCompiledStudent,
   launchCompiledStudent,
   type PtyProcess,
@@ -149,6 +150,7 @@ describe("compiled tutor startup in a real PTY", { concurrent: false }, () => {
         held.release();
       }
       const restarted = launch(harness, root);
+      await continueOpenSession(restarted);
       await restarted.waitForText(stage === "completed" ? "Marea Code" : "ready.", 20_000);
       await waitForCompletion(harness);
       assertInternalOnly(harness);
@@ -262,6 +264,7 @@ describe("compiled tutor startup in a real PTY", { concurrent: false }, () => {
     await first.waitForExit(10_000);
     controlled.fail();
     const restarted = launch(harness, root);
+    await continueOpenSession(restarted);
     // Terminal redraws may emit only changed characters, splitting "ready." across updates.
     // The durable event and exact local transcript below prove completion after restart.
     await waitForCompletion(harness);

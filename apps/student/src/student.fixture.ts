@@ -440,6 +440,7 @@ export function createFixtureController(
     readonly workspace?: FixtureWorkspace;
     readonly versionGate?: SessionControllerOptions["versionGate"];
     readonly clientVersion?: string;
+    readonly history?: SessionControllerOptions["history"];
   } = {},
 ) {
   const ids = new FixtureIds();
@@ -461,6 +462,7 @@ export function createFixtureController(
         ? {}
         : { onServerCapabilities: options.onServerCapabilities }),
       ...(options.onStartupStage === undefined ? {} : { onStartupStage: options.onStartupStage }),
+      ...(options.history === undefined ? {} : { history: options.history }),
       ...(options.versionGate === undefined ? {} : { versionGate: options.versionGate }),
       ...(options.classPreference === undefined
         ? {}
@@ -479,6 +481,7 @@ export function createFixtureController(
       workspace,
     }),
     credentials,
+    ids,
     localSession,
     server,
     state,

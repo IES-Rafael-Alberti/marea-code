@@ -72,6 +72,11 @@ export const MESSAGE_KEYS = Object.freeze([
   "student.version.question",
   "student.version.continue",
   "student.version.exit",
+  "student.resume.continue",
+  "student.resume.earlier",
+  "student.resume.new",
+  "student.resume.today",
+  "student.resume.yesterday",
   "student.version.declined",
   "student.version.terminal-required",
   "student.conversation.approve",
@@ -216,6 +221,13 @@ export interface MessageParameterMap {
   readonly "student.git.not-root": { readonly current: string; readonly root: string };
   readonly "student.git.not-root-instruction": { readonly root: string };
   readonly "student.git.not-root-create": { readonly current: string };
+  readonly "student.resume.earlier": {
+    readonly date: string;
+    readonly project: string;
+    readonly time: string;
+  };
+  readonly "student.resume.today": { readonly project: string; readonly time: string };
+  readonly "student.resume.yesterday": { readonly project: string; readonly time: string };
   readonly "student.version.mismatch": { readonly client: string; readonly server: string };
   readonly "student.cli.invalid-language": { readonly option: string };
   readonly "student.cli.connecting": { readonly server: string };

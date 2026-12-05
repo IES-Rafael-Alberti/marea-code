@@ -24,7 +24,7 @@ import {
   enrollAcceptanceStudent,
   type AcceptanceHarness,
 } from "../../test-support/acceptance/harness.js";
-import type { PtyProcess } from "../../test-support/terminal/pty.js";
+import { continueOpenSession, type PtyProcess } from "../../test-support/terminal/pty.js";
 import { storedEvents } from "../../test-support/acceptance/stored-events.js";
 import { launchInstalledClient } from "./installed-terminal.fixture.js";
 
@@ -218,6 +218,7 @@ it("runs the distributed client through login, approval, checkpoint and reconnec
   await first.waitForExit(5_000);
   // A fresh start reconnects with the stored sign-in and never resumes the completed turn.
   const resumed = launch();
+  await continueOpenSession(resumed, operationTimeout);
   await resumed.waitForText("Write to Marea", operationTimeout);
   expect(resumed.transcript()).not.toContain("Password");
   expect(resumed.transcript()).not.toContain("Authorize");

@@ -7,7 +7,9 @@ import type {
   ApprovalReply,
   AuthenticationOptions,
   AuthenticationReason,
+  OpenSession,
   SelectableClass,
+  SessionChoice,
   StudentInterface,
   StudentViewEvent,
 } from "./contracts.js";
@@ -30,6 +32,13 @@ export class FixtureInterface implements StudentInterface {
   readonly authenticationOptions: AuthenticationOptions[] = [];
   readonly classChoices: (readonly SelectableClass[])[] = [];
   classChoice = "class:two";
+  readonly sessionQuestions: OpenSession[] = [];
+  sessionChoice: SessionChoice = "continue";
+
+  async chooseSession(session: OpenSession): Promise<SessionChoice> {
+    this.sessionQuestions.push(session);
+    return this.sessionChoice;
+  }
 
   async chooseClass(classes: readonly SelectableClass[]): Promise<string> {
     this.classChoices.push(classes);

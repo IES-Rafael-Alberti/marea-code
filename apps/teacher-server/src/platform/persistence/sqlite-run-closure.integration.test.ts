@@ -19,7 +19,7 @@ function abandoned(c: ReturnType<typeof closureClassroom>, overrides = {}) {
 }
 
 describe("closing abandoned runs", () => {
-  it("closes a run with no connection for an hour as session-expired, with its closing event", () => {
+  it("closes a run with no connection since the idle limit as session-expired, with its closing event", () => {
     const c = closureClassroom();
     const runId = c.open("user:alice");
     c.touch(runId, "2026-09-12T10:59:59.999Z");
@@ -47,7 +47,7 @@ describe("closing abandoned runs", () => {
     expect(abandoned(c)).toBe(0);
   });
 
-  it("keeps a run whose last activity is exactly an hour old, a run with recent activity and a live lease", () => {
+  it("keeps a run whose last activity is exactly at the idle limit, a run with recent activity and a live lease", () => {
     const c = closureClassroom();
     const boundary = c.open("user:alice");
     c.touch(boundary, IDLE_BEFORE);

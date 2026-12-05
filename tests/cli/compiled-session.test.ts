@@ -14,6 +14,7 @@ import {
 } from "../../test-support/acceptance/harness.js";
 import {
   compileMarea,
+  continueOpenSession,
   enrollCompiledStudent,
   launchCompiledStudent,
   type PtyProcess,
@@ -246,6 +247,7 @@ describe("compiled marea OpenTUI acceptance", { concurrent: false }, () => {
 
     await crash(first);
     const restarted = launchMarea(value, location, executablePath);
+    await continueOpenSession(restarted);
     await restarted.waitForText("Marea Code", 15_000);
     await restarted.waitForText("notes/tide.txt", 15_000);
     await restarted.waitForText("Authorize");
@@ -298,6 +300,7 @@ describe("compiled marea OpenTUI acceptance", { concurrent: false }, () => {
     expect(first.transcript()).toContain("Retrying the interrupted turn");
     await crash(first);
     const restarted = launchMarea(value, location, executablePath);
+    await continueOpenSession(restarted);
     await restarted.waitForText("Marea Code", 15_000);
 
     // The completed turn is not resumed again after a fresh start.

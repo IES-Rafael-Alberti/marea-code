@@ -1,17 +1,21 @@
 import input from "@inquirer/input";
 import password from "@inquirer/password";
 import select from "@inquirer/select";
-import type { Translator } from "@marea/i18n";
+import { formatDate, type Translator } from "@marea/i18n";
 import { InvitationCodeSchema } from "@marea/protocol";
 
 import { withAuthenticationInput } from "./authentication-input.boundary.js";
+
+import { terminalIsInteractive } from "./version-gate.boundary.js";
 
 import type { AuthenticationPrompt } from "./conversation-interface.js";
 import type {
   AuthenticationInput,
   AuthenticationOptions,
   AuthenticationReason,
+  OpenSession,
   SelectableClass,
+  SessionChoice,
 } from "./contracts.js";
 
 export interface AuthenticationMethodChoice {
@@ -49,9 +53,27 @@ export function createInquirerAuthenticationQuestions(
 
 const EXTERNAL = "external:";
 
+function daysAgo(opened: Date, now: Date): number {
+  const midnight = (date: Date) => Date.UTC(date.getFullYear(), date.getMonth(), date.getDate());
+  return (midnight(now) - midnight(opened)) / 86_400_000;
+}
+
+/** "You have a session open from today at 10:15 in …", in the student's language and time zone. */
+function describeOpenSession(session: OpenSession, translator: Translator, now: Date): string {
+  const opened = new Date(session.openedAt);
+  const days = daysAgo(opened, now);
+  const time = formatDate(translator.locale, opened, { timeStyle: "short" });
+  const project = session.projectDisplayName;
+  if (days === 0) return translator.t("student.resume.today", { project, time });
+  if (days === 1) return translator.t("student.resume.yesterday", { project, time });
+  const date = formatDate(translator.locale, opened, { day: "numeric", month: "long" });
+  return translator.t("student.resume.earlier", { project, time, date });
+}
+
 export function createAuthenticationPrompt(
   questions: AuthenticationQuestions,
   translator: Translator,
+  isInteractive = terminalIsInteractive,
 ): AuthenticationPrompt {
   const text = (key: Parameters<Translator["t"]>[0]) => translator.t(key);
   return Object.freeze({
@@ -98,5 +120,17 @@ export function createAuthenticationPrompt(
         text("student.auth.class"),
         classes.map((entry) => ({ name: entry.displayName, value: entry.classId })),
       ),
+    async chooseSession(session: OpenSession): Promise<SessionChoice> {
+      if (!isInteractive()) return "continue";
+      const answer = await questions.choose(
+        describeOpenSession(session, translator, new Date()),
+        // The first choice is the one Enter takes.
+        [
+          { name: text("student.resume.continue"), value: "continue" },
+          { name: text("student.resume.new"), value: "new" },
+        ],
+      );
+      return answer === "new" ? "new" : "continue";
+    },
   });
 }

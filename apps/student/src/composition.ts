@@ -36,6 +36,7 @@ import { createFileClassPreferenceStore } from "./class-preference.boundary.js";
 import { createFileEffectLedger } from "./effect-ledger.boundary.js";
 import { createDeepAgentsStudentRuntime } from "./deepagents-runtime.boundary.js";
 import { createHttpModelGateway, createHttpStudentServer } from "./http-client.boundary.js";
+import { createHttpStudentHistory } from "./http-history.boundary.js";
 import { LocalSession } from "./local-session.js";
 import {
   createLocalStateRecovery,
@@ -228,6 +229,7 @@ export async function createProductionStudentApplication(
     credentials: stores.credentials,
     ids,
     localSession,
+    history: createHttpStudentHistory(httpOptions),
     evidence: new ResilientProjectEvidence(
       new GitProjectEvidence({ root: projectRoot, directory: stateDirectory, localSession, ids }),
       localSession,

@@ -27,7 +27,7 @@ interface VersionChoice {
   readonly value: boolean;
 }
 
-function terminalIsInteractive(): boolean {
+export function terminalIsInteractive(): boolean {
   return process.stdin.isTTY && process.stdout.isTTY;
 }
 
