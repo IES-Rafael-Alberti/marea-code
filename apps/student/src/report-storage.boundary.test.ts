@@ -111,10 +111,14 @@ describe("saveProblemReport", () => {
         ]),
         ["reports/notes.txt", "mine"],
         ["reports/marea-report-x.txt", "mine"],
+        ["reports/a-marea-report-1.json", "mine"],
+        ["reports/marea-report-1.json.bak", "mine"],
       ]),
     );
     await saveProblemReport(report, { stateRoot, currentDirectory: stateRoot });
     expect(readdirSync(join(stateRoot, "reports")).sort()).toEqual([
+      "a-marea-report-1.json",
+      "marea-report-1.json.bak",
       ...Array.from(
         { length: 9 },
         (_, index) => `marea-report-2026-01-${String(index + 12)}T00-00-00.000Z.json`,
@@ -131,7 +135,7 @@ describe("saveProblemReport", () => {
     const listed = await saveProblemReport(
       report,
       { stateRoot: "/state", currentDirectory: "/here" },
-      fakeStorage({ list: vi.fn().mockResolvedValue(old), remove }),
+      fakeStorage({ list: vi.fn().mockResolvedValue(old.toReversed()), remove }),
     );
     expect(listed).toEqual({ path: join("/state", "reports", FILE), fallback: false });
     expect(remove).toHaveBeenCalledTimes(1);

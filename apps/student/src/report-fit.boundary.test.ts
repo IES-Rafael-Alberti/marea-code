@@ -66,6 +66,43 @@ describe("fitReport", () => {
     expect(sent.installation[0]).toEqual({ path: "i", bytes: 1, omitted: "budget" });
   });
 
+  it("stops leaving out content once exactly enough is gone", () => {
+    const raw = Buffer.byteLength(JSON.stringify(report()));
+    // Leaving out b's text, quotes included, is exactly the excess.
+    const fitted = fitReport(report(), { ...roomy, rawBytes: raw - 102 });
+    const sent = JSON.parse(gunzipSync(fitted?.body ?? Buffer.alloc(0)).toString()) as ReturnType<
+      typeof report
+    >;
+    expect(sent.state[1]).toEqual(file("a", "A".repeat(100)));
+    expect(sent.state[3]).toEqual({ path: "b", bytes: 1, omitted: "budget" });
+  });
+
+  it("keeps the files it did not need for the next round", () => {
+    const plain = {
+      installation: [file("i", "I".repeat(100))],
+      state: [null, 5, file("a", "A".repeat(100)), file("b", "B".repeat(100))],
+    };
+    const raw = Buffer.byteLength(JSON.stringify(plain));
+    // The note that b's text was left out is longer than what that leaves the first round short.
+    const fitted = fitReport(plain, { ...roomy, rawBytes: raw - 102 });
+    expect(fitted?.trimmed).toBe(true);
+    const sent = JSON.parse(gunzipSync(fitted?.body ?? Buffer.alloc(0)).toString()) as typeof plain;
+    expect(sent.state).toEqual([
+      null,
+      5,
+      { path: "a", bytes: 1, omitted: "budget" },
+      { path: "b", bytes: 1, omitted: "budget" },
+    ]);
+    expect(sent.installation).toEqual(plain.installation);
+  });
+
+  it("sends a report exactly at its limits as it is", () => {
+    const small = { message: "m" };
+    const json = JSON.stringify(small);
+    const limits = { rawBytes: Buffer.byteLength(json), compressedBytes: gzipSync(json).length };
+    expect(fitReport(small, limits)).toEqual({ body: gzipSync(json), trimmed: false });
+  });
+
   it("fits the compressed size too, keeping the most useful files", () => {
     const random = (seed: string) => `${seed}${randomBytes(15_000).toString("base64")}`;
     const big = {
@@ -88,6 +125,7 @@ describe("fitReport", () => {
     const limits = { compressedBytes: 10, rawBytes: 10 };
     expect(fitReport({ message: "m".repeat(20) }, limits)).toBeUndefined();
     expect(fitReport("m".repeat(20), limits)).toBeUndefined();
+    expect(fitReport(null, { compressedBytes: 10, rawBytes: 100 })).toBeUndefined();
     expect(fitReport({ state: "nope", installation: [file("i", "x")] }, limits)).toBeUndefined();
     expect(
       fitReport({ message: "m".repeat(20) }, { compressedBytes: 10, rawBytes: 100 }),

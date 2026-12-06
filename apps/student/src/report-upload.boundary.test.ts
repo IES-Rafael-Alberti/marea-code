@@ -285,6 +285,8 @@ describe("uploadProblemReport", () => {
     expect(request.method).toBe("POST");
     expect(request.redirect).toBe("error");
     expect(request.headers.get("content-type")).toBe("application/gzip");
+    expect(request.headers.get("accept")).toBe("application/json");
+    expect(request.headers.get("connection")).toBe("close");
     expect(request.headers.get("authorization")).toBe(`Bearer ${TOKEN}`);
     expect(request.headers.get(PROBLEM_REPORT_ID_HEADER)).toBe(REPORT_ID);
     expect(PROBLEM_REPORT_ID_HEADER).toBe("x-marea-report-id");

@@ -255,20 +255,25 @@ describe("createProblemReport", () => {
     expect(report.state[0]?.text).toBe('{"note":"pasted [redacted]"}\n');
   });
 
-  it("leaves out the logs and the project of a credential it cannot read", async () => {
+  it("leaves out the logs and the projects of credentials it cannot read", async () => {
     const stateRoot = folder({
       "student/abc/credential.json": JSON.stringify({ token: SESSION_TOKEN }),
       "student/abc/session.json": `{"note":"${SESSION_TOKEN}"}`,
       "student/def/session.json": "other project",
+      "student/ghi/credential.json": "{}",
+      "student/ghi/session.json": "ghi",
       "client-log.jsonl": `{"note":"${SESSION_TOKEN}"}`,
     });
     opensLeft.set(join(stateRoot, "student/abc/credential.json"), 0);
+    opensLeft.set(join(stateRoot, "student/ghi/credential.json"), 0);
     const report = await createProblemReport(request({ stateRoot }), runtime({ environment: {} }));
     expect(report.state).toEqual([
       { path: "client-log.jsonl", bytes: 51, omitted: "unchecked" },
       { path: "student/abc/credential.json", bytes: 52, omitted: "excluded" },
       { path: "student/abc/session.json", bytes: 51, omitted: "unchecked" },
       { path: "student/def/session.json", bytes: 13, text: "other project" },
+      { path: "student/ghi/credential.json", bytes: 2, omitted: "excluded" },
+      { path: "student/ghi/session.json", bytes: 3, omitted: "unchecked" },
     ]);
     expect(JSON.stringify(report)).not.toContain(SESSION_TOKEN);
   });

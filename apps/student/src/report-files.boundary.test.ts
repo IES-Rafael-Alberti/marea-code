@@ -3,7 +3,7 @@ import type * as FileSystem from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   byName,
@@ -25,6 +25,10 @@ const shrinking = vi.hoisted(() => new Set<string>());
 const trickling = vi.hoisted(() => new Set<string>());
 /** How many more times a file opens before it is refused. */
 const opensLeft = vi.hoisted(() => new Map<string, number>());
+/** Folders that cannot be listed, though their own details can be read. */
+const unlistable = vi.hoisted(() => new Set<string>());
+/** Files still open, and whether folders list their entries in reverse. */
+const handles = vi.hoisted(() => ({ open: 0, reversed: false }));
 
 vi.mock("node:fs/promises", async (importOriginal) => {
   const actual = await importOriginal<typeof FileSystem>();
@@ -35,7 +39,10 @@ vi.mock("node:fs/promises", async (importOriginal) => {
     ...actual,
     readdir: async (path: string, options: { withFileTypes: true }) => {
       refuse(path);
-      return actual.readdir(path, options);
+      if (unlistable.has(path))
+        throw Object.assign(new Error(`EACCES: ${path}`), { code: "EACCES" });
+      const entries = await actual.readdir(path, options);
+      return handles.reversed ? entries.toReversed() : entries;
     },
     lstat: async (path: string) => {
       refuse(path);
@@ -47,16 +54,24 @@ vi.mock("node:fs/promises", async (importOriginal) => {
       if (left === 0) throw Object.assign(new Error(`EACCES: ${path}`), { code: "EACCES" });
       if (left !== undefined) opensLeft.set(path, left - 1);
       const handle = await actual.open(path, flags);
-      if (!shrinking.has(path) && !trickling.has(path)) return handle;
+      handles.open += 1;
       const grown = shrinking.has(path) ? 3 : 0;
       return {
         stat: async () => ({ size: (await handle.stat()).size + grown }),
         read: (buffer: Buffer, offset: number, length: number, position: number) =>
           handle.read(buffer, offset, trickling.has(path) ? Math.min(length, 1) : length, position),
-        close: handle.close.bind(handle),
+        close: async () => {
+          handles.open -= 1;
+          await handle.close();
+        },
       };
     },
   };
+});
+
+beforeEach(() => {
+  handles.open = 0;
+  handles.reversed = false;
 });
 
 afterEach(() => {
@@ -64,6 +79,9 @@ afterEach(() => {
   shrinking.clear();
   trickling.clear();
   opensLeft.clear();
+  unlistable.clear();
+  // Every file opened is closed again, whether it was read or not.
+  expect(handles.open).toBe(0);
 });
 
 const folder = reportFolders("marea-report-files-");
@@ -91,6 +109,7 @@ const roomy = select({ fileBytes: 1_000, totalBytes: 10_000 });
 describe("collectReportFiles", () => {
   it("reads every file in a stable order with forward slashes", async () => {
     const root = folder({ "b.txt": "B", "a/z.log": "Z", "a/c/d.json": "{}", "A.txt": "upper" });
+    handles.reversed = true;
     expect(await collectReportFiles(root, roomy)).toEqual([
       { path: "A.txt", bytes: 5, text: "upper" },
       { path: "a/c/d.json", bytes: 2, text: "{}" },
@@ -146,11 +165,12 @@ describe("collectReportFiles", () => {
   });
 
   it("never cuts the lead-in inside a character", async () => {
-    const root = folder({ "a.log": "abécdef" });
-    const files = await collectReportFiles(root, select({ fileBytes: 5, totalBytes: 100 }));
+    const root = folder({ "a.log": "ab😀cdef" });
+    const files = await collectReportFiles(root, select({ fileBytes: 7, totalBytes: 100 }));
     expect(files).toEqual([
-      { path: "a.log", bytes: 8, text: "abécdef", truncated: true, leadIn: 3 },
+      { path: "a.log", bytes: 10, text: "ab😀cdef", truncated: true, leadIn: 4 },
     ]);
+    expect(contentBytes(files)).toBe(6);
   });
 
   it("reads at most the lead-in before the tail", async () => {
@@ -282,6 +302,17 @@ describe("collectReportFiles", () => {
       { path: "listed.json", bytes: 2, omitted: "excluded" },
       { path: "locked.txt", bytes: 0, omitted: "unreadable" },
     ]);
+  });
+
+  it("reports a folder it cannot list as unreadable, even where its files would be listed", async () => {
+    const root = folder({ "closed/x.txt": "x" });
+    unlistable.add(join(root, "closed"));
+    expect(
+      await collectReportFiles(
+        root,
+        select(roomy.limits, () => "list"),
+      ),
+    ).toEqual([{ path: "closed", bytes: 0, omitted: "unreadable" }]);
   });
 
   it("skips an unreadable folder when the filter skips it", async () => {

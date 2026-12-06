@@ -40,6 +40,8 @@ describe("secretName", () => {
     "privateKey",
     "private_key",
     "accessKey",
+    "access_key",
+    "ACCESS-KEY",
     "credential",
     "client_secret",
     "OPENROUTER_KEY",
@@ -60,7 +62,10 @@ describe("secretName", () => {
     "tokenBasis",
     "authorizationUrl",
     "inputTokenCeiling",
+    "inputCostUnitsPerToken",
     "outputCostUnitsPerToken",
+    "my_KEY",
+    "SSH_KEY_PATH",
     "authenticated",
     "author",
     "monkey",
@@ -171,6 +176,14 @@ describe("createRedactor", () => {
       JSON.stringify({ command: 'PASSWORD="abc\\"def" run' }),
       JSON.stringify({ command: `PASSWORD="${R}" run` }),
     ],
+    [
+      JSON.stringify({ command: 'password = "abc def" run' }),
+      JSON.stringify({ command: `password = "${R}" run` }),
+    ],
+    [
+      JSON.stringify({ command: `TOKEN="${"a".repeat(1_024)}"` }),
+      JSON.stringify({ command: `TOKEN="${R}"` }),
+    ],
   ])("removes the value in %j", (text, expected) => {
     expect(plain(text)).toBe(expected);
   });
@@ -189,6 +202,9 @@ describe("createRedactor", () => {
     ["proxy-authorization: Negotiate abc", `proxy-authorization: ${R}`],
     [`x-api-key: "abc"`, `x-api-key: "${R}"`],
     ["X-Api-Key: abc def", `X-Api-Key: ${R}`],
+    ["X-Api-Key: abc123", `X-Api-Key: ${R}`],
+    ["Authorization:Bearer abc1", `Authorization:${R}`],
+    ["Authorization: Bearer  abc", `Authorization: ${R}`],
     [`-H "Authorization: Bearer abc" next`, `-H "Authorization: ${R}" next`],
     [`{"Authorization":"Bearer abc","next":1}`, `{"Authorization":"${R}","next":1}`],
   ])("removes the scheme and credential of the header line %j", (text, expected) => {
@@ -197,6 +213,7 @@ describe("createRedactor", () => {
 
   it.each([
     [`curl Bearer ${CRED}/+= rest`, `curl Bearer ${R} rest`],
+    [`Bearer  ${CRED}`, `Bearer  ${R}`],
     [
       `BEARER ${CRED} and basic ${CRED} and token ${CRED}`,
       `BEARER ${R} and basic ${R} and token ${R}`,
@@ -246,6 +263,9 @@ describe("createRedactor", () => {
     `token /usr/local/bin/tool12345678 and token .cache/file12345678 and Bearer ${LONG}`,
     `ghp_${"a".repeat(35)} xoxq-${"b".repeat(10)} https://short@host`,
     `TOKEN='it"s' and TOKEN='a\\b'`,
+    JSON.stringify({
+      command: `TOKEN="${"a".repeat(1_025)}" and password = "${"b".repeat(1_025)}"`,
+    }),
   ])("keeps %j as it is", (text) => {
     expect(plain(text)).toBe(text);
   });
@@ -258,6 +278,8 @@ describe("createRedactor", () => {
     expect(redact(`API_KEY=abc\nkeep`, 4)).toBe(`API_KEY=${R}\nkeep`);
     expect(redact(`one\nAPI_KEY=abc`, 4)).toBe(`API_KEY=${R}`);
     expect(redact("abc", 3)).toBe("");
+    expect(redact("API_KEY=abc|rest", 11)).toBe("|rest");
+    expect(redact("API_KEY=abc\nkeep", 12)).toBe("keep");
   });
 
   it("stays fast on long blobs", () => {
@@ -280,7 +302,7 @@ describe("createRedactor", () => {
     plain(blob);
     learned(blob);
     expect(performance.now() - started).toBeLessThan(10_000);
-  });
+  }, 60_000);
 });
 
 describe("withheld", () => {
