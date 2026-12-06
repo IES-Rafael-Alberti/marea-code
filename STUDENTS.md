@@ -132,8 +132,10 @@ Marea then:
 
 1. Collects everything about Marea on this computer: your session and conversation, the
    messages waiting to be sent, all of Marea's logs, the installation's settings and
-   launchers, your system and the teacher's server answer. Passwords, tokens and keys are
-   removed first (see [SECURITY.md](SECURITY.md)).
+   launchers, your system and the teacher's server answer. Marea's own tokens and the values
+   of credential variables are always removed first; other passwords and keys are removed when
+   they are written in a recognizable way (see [SECURITY.md](SECURITY.md)), so do not paste
+   other credentials into the conversation.
 2. Saves the report and shows where, for example «Informe guardado en
    …/student-state/reports/marea-report-….json». Only the 10 newest reports are kept. When that
    folder cannot be written, it saves the report in the current folder and warns you: the

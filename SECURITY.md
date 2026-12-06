@@ -221,33 +221,36 @@ be debugged without screenshots: the session and conversation files, the outbox,
 the student state folder (`turn-failures.jsonl`, `client-log.jsonl`, `server-problems.jsonl`),
 the installation's settings, activation, manifests and launchers, the environment, the user
 and host names, and the server's capabilities answer. Log files over 4 MiB keep their newest
-whole lines, and file content stops at 24 MiB as written in JSON: the state root's own files
-first, then the current project's state folder, then other projects. Earlier reports are never
-included. Redaction works on the raw text, so every file keeps its format and size apart from
-the removed values.
+part: the last 4 MiB, plus up to 64 KiB read before it so that the first lines are redacted in
+context, from the first whole line of that lead-in (or from the 4 MiB boundary when it holds no
+line break). File content stops at 24 MiB as written in JSON: the state root's own files first,
+then the current project's state folder, then other projects. Earlier reports are never
+included. Redaction works on the raw text and only replaces values, so every file keeps its
+structure.
 
-Before the report is saved, Marea removes:
+Precision comes first, and the report separates what it guarantees from what it tries:
 
-- known secrets, wherever they appear, keys included, as written, JSON-escaped or decoded: every
-  saved credential (`credential.json` is only listed, with its size), the values of
-  environment variables whose names look like credentials, and every value of 16 characters or
-  more assigned to a credential-like name in any file. Values are learned from each whole file, read in
-  overlapping parts however large it is, even when the report keeps only the end of it;
-- any value assigned to a name containing `key`, `token`, `secret`, `password`, `passwd`,
-  `pwd`, `pass`, `auth`, `credential` or `private`, in any case, quoted or not, with `=` or `:`
-  (`API_KEY=…`, `api_key: "…"`, `{ token: '…' }`, `{"api_key": "…"}`, `PASSWORD=\"…\"` inside a
-  JSON string). An unquoted value ends at a space or a quote, so `p4ss,word` goes whole;
-- whole `Authorization`, `Proxy-Authorization` and `X-Api-Key` header values, whatever the
-  scheme;
-- `Bearer …`, `Basic …` and `Token …` values, `sk-…` keys and the user and password in URLs
-  such as `https://user:pass@host`.
-
-Discovery fails closed. When a credential or another state file cannot be read whole (an error,
-a file that ends early or changes size while it is read), the report keeps only the names and
-sizes of the files in that project folder and of the top-level logs, never their content; an
-installation file that cannot be read loses only its own content. When more than 10,000 secrets
-are found, no file keeps its content. The report itself is always created. The rule set is deliberately small and broad:
-it also removes harmless values under names such as `keyboard` or `author`.
+- **Guaranteed:** Marea's own tokens (every saved `credential.json`, which is only listed with its
+  size, and every token field in the student's state) and the values of environment variables
+  with credential names are removed everywhere they appear, keys included, as written, escaped
+  inside a JSON string or decoded from one. They are learned from every byte of every collected
+  file while it is read, including the parts a truncated file leaves out; a file that grew in the
+  meantime is read whole as it is now. When a file cannot be read whole (an error, a file that
+  shrinks or ends early while it is read), the report keeps only the names and sizes of the files
+  in that project folder and of the top-level logs; an installation file loses only its own
+  content. Up to 10,000 secrets of 16 to 1,024 characters, 2 MiB in all, are kept; past that, no
+  file keeps its content. The report itself is always created.
+- **Best effort, for other credentials:** a JSON string under a credential name (also inside an
+  array, or escaped inside another JSON string; never `null`, numbers, booleans or objects), an
+  `UPPER_CASE` variable assignment, a quoted value assigned in code (`name = "…"`, `name: '…'`,
+  `name := "…"`, `'name' => '…'`, `["name"] = "…"`), `Authorization`, `Proxy-Authorization` and
+  `X-Api-Key` header values to the end of the line, `sk-…` keys, `Bearer`, `Basic` and `Token`
+  followed by at least 16 credential characters, the user and password of
+  `scheme://user:pass@host` URLs, and PEM private key blocks. A credential name contains `token`
+  (not `tokens`), `secret`, `password`, `passwd`, `pwd`, `apikey`, `authorization`, `credential`,
+  `private_key` or `access_key`, or is an upper-case `*_KEY` variable; Marea's own ids and counts
+  (`key`, `eventKeys`, `idempotencyKey`, `tokenBasis`, `authorizationUrl`, token counts) are
+  not. Credentials written in other shapes, such as a lower-case unquoted `api_key=…`, may stay.
 
 Everything else stays, including the conversation and paths, because the report exists to
 reproduce the problem. The saved file is private (`0600` in a `0700` folder on macOS and
