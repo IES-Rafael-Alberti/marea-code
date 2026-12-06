@@ -314,6 +314,15 @@ Reports are kept 30 days after reception. Older ones are deleted when a report a
 when the server starts. The teacher's daily bundle reads them by reception interval; nothing
 is sent anywhere else.
 
+## Student problem reports
+
+The student client appends a `start` record (version, server, command and folder) and a
+`startup-failed` record (stage and the full error with its causes) to `client-log.jsonl` in
+the student state root, at most 1 MiB with the oldest records dropped first. A failed start
+also suggests `marea report "qué ha pasado"`, which bundles that log with the rest of the
+student's state and sends it to servers announcing `marea.reports` (see
+[STUDENTS.md](STUDENTS.md) and [SECURITY.md](SECURITY.md)).
+
 ## Developer acceptance
 
 The trace extension belongs to `@marea/plugin-api`. Installed telemetry exporters

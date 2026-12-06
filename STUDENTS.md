@@ -109,3 +109,51 @@ still shows an error:
 
 `/details` shows that technical detail on your screen, together with the path of a local copy
 kept on your computer. You only need it if your teacher asks for it.
+
+## Report a problem
+
+When Marea does not start or something goes wrong and you do not know how to fix it, prepare a
+problem report instead of taking screenshots. Run this from the project folder, with what
+happened in quotes:
+
+```sh
+marea report "no he podido iniciar"
+```
+
+`marea-report "no he podido iniciar"` does the same. It works even when Marea itself cannot
+start: it never opens the conversation, never checks for updates and never starts the agent.
+
+Without a message, Marea suggests how to add one and asks whether you want to write it now
+(«Sí, escribir un mensaje» is the default). Choosing «No, enviarlo sin mensaje» asks you to
+confirm, because a message helps a lot to find the problem. In a terminal where Marea cannot
+ask, such as a script, add `--no-message` to send the report without one.
+
+Marea then:
+
+1. Collects everything about Marea on this computer: your session and conversation, the
+   messages waiting to be sent, all of Marea's logs, the installation's settings and
+   launchers, your system and the teacher's server answer. Marea's own tokens and the values
+   of credential variables are always removed first; other passwords and keys are removed when
+   they are written in a recognizable way (see [SECURITY.md](SECURITY.md)), so do not paste
+   other credentials into the conversation.
+2. Saves the report and shows where, for example «Informe guardado en
+   …/student-state/reports/marea-report-….json». Only the 10 newest reports are kept. When that
+   folder cannot be written, it saves the report in the current folder and warns you: the
+   report contains your conversation, so do not commit it to Git or share it publicly.
+3. Sends it to your teacher's server. With your session signed in for this project, the teacher
+   sees it is yours («Informe enviado al profesor junto con tu sesión»); otherwise it arrives
+   without your name.
+
+When a report is larger than what the server accepts from anyone, Marea leaves out the
+content of the least useful files from what it sends (the saved file stays complete) and says
+so. When the report cannot be sent, because the server is not
+reachable, is an older version, is busy, has received too many reports, already holds many
+recent reports from you (then try another day), the connection is too slow or the server
+refuses it, Marea says why and how to send the saved file again later. It never retries on its
+own:
+
+```sh
+marea report --send "<path shown by Marea>"
+```
+
+You can also give that file to your teacher. A report too large to send is only saved.

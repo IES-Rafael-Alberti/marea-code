@@ -38,7 +38,7 @@ const englishCatalog = {
   "student.auth.password-label": "Password",
   "student.auth.required": "This field is required.",
   "student.cli.help":
-    "Usage: marea [--server <URL>] [--lang <locale>] [--no-mouse]\n       marea feedback\n       marea feedback --ack <notice-id>\n       marea logout\n\nOpen Marea in the current project, read pending teacher feedback, mark one notice as read, or sign out to choose again how to sign in. Use --lang automatic, es, en, or eu for this run.",
+    'Usage: marea [--server <URL>] [--lang <locale>] [--no-mouse]\n       marea feedback\n       marea feedback --ack <notice-id>\n       marea logout\n       marea report ["what happened"]\n\nOpen Marea in the current project, read pending teacher feedback, mark one notice as read, sign out to choose again how to sign in, or prepare a problem report with all the logs. Use --lang automatic, es, en, or eu for this run.',
   "student.cli.logout-done":
     "Signed out. The next time you run marea you can choose how to sign in.",
   "student.cli.invalid-language":
@@ -66,6 +66,55 @@ const englishCatalog = {
     "Marea could not read some saved data on this computer, so it set that data aside without deleting anything. If you had a session open, it will be recovered from the server. You may need to sign in again.",
   "student.cli.failure-code": "Diagnostic code: {{code}}. Include it when reporting the problem.",
   "student.cli.unexpected-error": "Marea could not start. Try again.",
+  "student.cli.report-hint":
+    'If you do not know how to fix it, prepare a report with: marea report "what happened"',
+  "student.report.usage":
+    "Usage: marea report [\"what happened\"]\n       marea report --no-message\n       marea report --send <file>\n\nPrepare a problem report with all of Marea's logs, save it on this computer and send it to the teacher's server. --send sends a saved report again.",
+  "student.report.message-hint":
+    'You can explain what happened with: marea report "I could not start"',
+  "student.report.message-question": "Do you want to write a message for the report now?",
+  "student.report.message-write": "Yes, write a message",
+  "student.report.message-skip": "No, send it without a message",
+  "student.report.message-confirm":
+    "Send the report without a message? Explaining what happened helps a lot to find the problem.",
+  "student.report.message-confirm-yes": "Yes, send it without a message",
+  "student.report.message-confirm-no": "No, write a message",
+  "student.report.message-label": "What happened?",
+  "student.report.message-required":
+    'Write what happened in quotes: marea report "I could not start". To prepare the report without a message, use: marea report --no-message',
+  "student.report.collecting": "Preparing the report with Marea's logs…",
+  "student.report.saved": "Report saved in {{path}}",
+  "student.report.saved-here-warning":
+    "The report could not be saved in Marea's folder, so it is in the current folder. It contains your conversation: do not commit it to Git or share it publicly.",
+  "student.report.failed": "The report could not be prepared. Try again or tell your teacher.",
+  "student.report.sending": "Sending the report to the teacher's server…",
+  "student.report.sent": "Report sent to your teacher with your session ({{reportId}}).",
+  "student.report.sent-unidentified":
+    "Report sent to your teacher without identifying you, because no session is signed in for this project ({{reportId}}).",
+  "student.report.sent-trimmed":
+    "To make it fit, the report sent leaves out the content of some files. The saved file is complete.",
+  "student.report.not-sent-no-server": "The report was not sent because no server is configured.",
+  "student.report.not-sent-unreachable":
+    "The report was not sent because the teacher's server could not be reached.",
+  "student.report.not-sent-unsupported":
+    "The report was not sent because the teacher's server runs a version that does not accept reports yet.",
+  "student.report.not-sent-rejected":
+    "The report was not sent because the server rejected it (code {{status}}).",
+  "student.report.not-sent-too-large":
+    "The report is too large to send. Give your teacher the file {{path}}",
+  "student.report.not-sent-rate-limited":
+    "The teacher's server received too many reports in a row and did not accept this one. It may already have arrived; wait a few minutes before sending it again.",
+  "student.report.not-sent-share-full":
+    "The teacher's server already has many recent reports from you and does not accept more for now. Keep the file and try another day, or give it to your teacher.",
+  "student.report.not-sent-too-slow":
+    "The report was not sent because the connection was too slow.",
+  "student.report.not-sent-busy":
+    "The report was not sent because the teacher's server is busy or full right now.",
+  "student.report.not-sent-conflict":
+    "The server already has a different report with the same identifier, so it did not accept this one. Give the file to your teacher.",
+  "student.report.resend-hint":
+    "You can send it again later with: {{command}}. You can also give that file to your teacher.",
+  "student.report.send-invalid": "{{path}} is not a Marea report that can be sent.",
   "student.feedback.ack-hint": "After reading it, mark it as read with: {{command}}",
   "student.feedback.acknowledged": "Feedback marked as read.",
   "student.feedback.empty": "No pending teacher feedback.",

@@ -36,7 +36,7 @@ const basqueCatalog = {
   "student.auth.password-label": "Pasahitza",
   "student.auth.required": "Eremu hau beharrezkoa da.",
   "student.cli.help":
-    "Erabilera: marea [--server <URL>] [--lang <locale>] [--no-mouse]\n       marea feedback\n       marea feedback --ack <notice-id>\n       marea logout\n\nIreki Marea uneko proiektuan, irakurri irakaslearen irakurri gabeko feedbacka, markatu ohar bat irakurritzat edo itxi saioa nola hasi berriro aukeratzeko. Erabili --lang automatic, es, en edo eu exekuzio honetarako.",
+    'Erabilera: marea [--server <URL>] [--lang <locale>] [--no-mouse]\n       marea feedback\n       marea feedback --ack <notice-id>\n       marea logout\n       marea report ["zer gertatu den"]\n\nIreki Marea uneko proiektuan, irakurri irakaslearen irakurri gabeko feedbacka, markatu ohar bat irakurritzat, itxi saioa nola hasi berriro aukeratzeko edo prestatu arazoaren txosten bat erregistro guztiekin. Erabili --lang automatic, es, en edo eu exekuzio honetarako.',
   "student.cli.logout-done":
     "Saioa itxita. Marea exekutatzen duzun hurrengoan saioa nola hasi aukeratu ahal izango duzu.",
   "student.cli.invalid-language":
@@ -64,6 +64,55 @@ const basqueCatalog = {
     "Mareak ezin izan ditu ordenagailu honetako datu gordetu batzuk irakurri; beraz, alde batera utzi ditu, ezer ezabatu gabe. Saio bat irekita bazenuen, zerbitzaritik berreskuratuko da. Agian berriro identifikatu beharko duzu.",
   "student.cli.failure-code": "Diagnostiko-kodea: {{code}}. Sartu arazoaren berri ematean.",
   "student.cli.unexpected-error": "Marea ezin izan da hasi. Saiatu berriro.",
+  "student.cli.report-hint":
+    'Nola konpondu ez badakizu, prestatu txosten bat honekin: marea report "zer gertatu den"',
+  "student.report.usage":
+    'Erabilera: marea report ["zer gertatu den"]\n       marea report --no-message\n       marea report --send <fitxategia>\n\nPrestatu arazoaren txosten bat Mareako erregistro guztiekin, gorde ordenagailu honetan eta bidali irakaslearen zerbitzarira. --send aukerak gordetako txosten bat berriro bidaltzen du.',
+  "student.report.message-hint":
+    'Zer gertatu den azal dezakezu honekin: marea report "ezin izan dut hasi"',
+  "student.report.message-question": "Txostenerako mezu bat idatzi nahi duzu orain?",
+  "student.report.message-write": "Bai, mezu bat idatzi",
+  "student.report.message-skip": "Ez, bidali mezurik gabe",
+  "student.report.message-confirm":
+    "Txostena mezurik gabe bidali? Zer gertatu den azaltzeak asko laguntzen du arazoa aurkitzen.",
+  "student.report.message-confirm-yes": "Bai, bidali mezurik gabe",
+  "student.report.message-confirm-no": "Ez, mezu bat idatzi",
+  "student.report.message-label": "Zer gertatu da?",
+  "student.report.message-required":
+    'Idatzi zer gertatu den komatxo artean: marea report "ezin izan dut hasi". Txostena mezurik gabe prestatzeko, erabili: marea report --no-message',
+  "student.report.collecting": "Txostena prestatzen Mareako erregistroekin…",
+  "student.report.saved": "Txostena hemen gorde da: {{path}}",
+  "student.report.saved-here-warning":
+    "Ezin izan da Mareako karpetan gorde, beraz txostena uneko karpetan dago. Zure elkarrizketa dauka: ez igo Gitera eta ez partekatu publikoki.",
+  "student.report.failed": "Ezin izan da txostena prestatu. Saiatu berriro edo esan irakasleari.",
+  "student.report.sending": "Txostena irakaslearen zerbitzarira bidaltzen…",
+  "student.report.sent": "Txostena irakasleari bidali zaio zure saioarekin batera ({{reportId}}).",
+  "student.report.sent-unidentified":
+    "Txostena irakasleari bidali zaio zu identifikatu gabe, proiektu honetan ez dagoelako saiorik hasita ({{reportId}}).",
+  "student.report.sent-trimmed":
+    "Sartu zedin, bidalitako txostenak ez du fitxategi batzuen edukia. Gordetako fitxategia osorik dago.",
+  "student.report.not-sent-no-server":
+    "Txostena ez da bidali, ez dagoelako zerbitzaririk konfiguratuta.",
+  "student.report.not-sent-unreachable":
+    "Txostena ez da bidali, ezin izan delako irakaslearen zerbitzariarekin konektatu.",
+  "student.report.not-sent-unsupported":
+    "Txostena ez da bidali, irakaslearen zerbitzariaren bertsioak oraindik ez dituelako txostenak onartzen.",
+  "student.report.not-sent-rejected":
+    "Txostena ez da bidali, zerbitzariak baztertu duelako ({{status}} kodea).",
+  "student.report.not-sent-too-large":
+    "Txostena handiegia da bidaltzeko. Eman irakasleari fitxategi hau: {{path}}",
+  "student.report.not-sent-rate-limited":
+    "Irakaslearen zerbitzariak txosten gehiegi jaso ditu jarraian eta ez du hau onartu. Agian iritsi zaio jada; itxaron minutu batzuk berriro bidali aurretik.",
+  "student.report.not-sent-share-full":
+    "Irakaslearen zerbitzariak zure txosten berri asko ditu jada eta oraingoz ez du gehiago onartzen. Gorde fitxategia eta saiatu beste egun batean, edo eman irakasleari.",
+  "student.report.not-sent-too-slow": "Txostena ez da bidali, konexioa motelegia izan delako.",
+  "student.report.not-sent-busy":
+    "Txostena ez da bidali, irakaslearen zerbitzaria lanpetuta edo beteta dagoelako une honetan.",
+  "student.report.not-sent-conflict":
+    "Zerbitzariak identifikatzaile bera duen beste txosten bat dauka jada, beraz ez du hau onartu. Eman fitxategia irakasleari.",
+  "student.report.resend-hint":
+    "Geroago berriro bidal dezakezu honekin: {{command}}. Fitxategi hori irakasleari ere eman diezaiokezu.",
+  "student.report.send-invalid": "{{path}} ez da bidal daitekeen Marea txosten bat.",
   "student.feedback.ack-hint":
     "Irakurri ondoren, markatu irakurritzat komando honekin: {{command}}",
   "student.feedback.acknowledged": "Feedbacka irakurritzat markatu da.",

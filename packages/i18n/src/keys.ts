@@ -46,6 +46,37 @@ export const MESSAGE_KEYS = Object.freeze([
   "student.cli.local-state-recovered",
   "student.cli.failure-code",
   "student.cli.unexpected-error",
+  "student.cli.report-hint",
+  "student.report.usage",
+  "student.report.message-hint",
+  "student.report.message-question",
+  "student.report.message-write",
+  "student.report.message-skip",
+  "student.report.message-confirm",
+  "student.report.message-confirm-yes",
+  "student.report.message-confirm-no",
+  "student.report.message-label",
+  "student.report.message-required",
+  "student.report.collecting",
+  "student.report.saved",
+  "student.report.saved-here-warning",
+  "student.report.failed",
+  "student.report.sending",
+  "student.report.sent",
+  "student.report.sent-unidentified",
+  "student.report.sent-trimmed",
+  "student.report.not-sent-no-server",
+  "student.report.not-sent-unreachable",
+  "student.report.not-sent-unsupported",
+  "student.report.not-sent-rejected",
+  "student.report.not-sent-too-large",
+  "student.report.not-sent-rate-limited",
+  "student.report.not-sent-share-full",
+  "student.report.not-sent-too-slow",
+  "student.report.not-sent-busy",
+  "student.report.not-sent-conflict",
+  "student.report.resend-hint",
+  "student.report.send-invalid",
   "student.feedback.ack-hint",
   "student.feedback.acknowledged",
   "student.feedback.empty",
@@ -236,6 +267,13 @@ export interface MessageParameterMap {
   readonly "student.auth.external-open": { readonly url: string };
   readonly "student.tui.notice.language-changed": { readonly language: string };
   readonly "student.feedback.ack-hint": { readonly command: string };
+  readonly "student.report.saved": { readonly path: string };
+  readonly "student.report.sent": { readonly reportId: string };
+  readonly "student.report.sent-unidentified": { readonly reportId: string };
+  readonly "student.report.not-sent-rejected": { readonly status: string };
+  readonly "student.report.not-sent-too-large": { readonly path: string };
+  readonly "student.report.resend-hint": { readonly command: string };
+  readonly "student.report.send-invalid": { readonly path: string };
   readonly "student.tui.approval.lines": { readonly count: number };
   readonly "student.tui.approval.lines.one": { readonly count: number };
   readonly "student.tui.approval.lines.other": { readonly count: number };

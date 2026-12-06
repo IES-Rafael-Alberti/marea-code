@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import {
   MAX_PROBLEM_REPORT_BYTES,
   MAX_PROBLEM_REPORT_UPLOAD_BYTES,
+  MAX_UNIDENTIFIED_PROBLEM_REPORT_BYTES,
+  MAX_UNIDENTIFIED_PROBLEM_REPORT_UPLOAD_BYTES,
   PROBLEM_REPORT_CONTENT_TYPE,
   PROBLEM_REPORT_FORMAT,
   PROBLEM_REPORT_ID_HEADER,
@@ -31,6 +33,8 @@ describe("problem reports", () => {
     expect(PROBLEM_REPORT_CONTENT_TYPE).toBe("application/gzip");
     expect(MAX_PROBLEM_REPORT_UPLOAD_BYTES).toBe(16_777_216);
     expect(MAX_PROBLEM_REPORT_BYTES).toBe(33_554_432);
+    expect(MAX_UNIDENTIFIED_PROBLEM_REPORT_UPLOAD_BYTES).toBe(4_194_304);
+    expect(MAX_UNIDENTIFIED_PROBLEM_REPORT_BYTES).toBe(16_777_216);
   });
 
   it("accepts only lowercase UUID report identifiers", () => {

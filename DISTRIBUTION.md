@@ -195,7 +195,27 @@ state. If Windows asks for credentials belonging to a different administrator
 account, cancel rather than updating that account's installation.
 
 The [student guide](STUDENTS.md) explains `marea logout`, the project root, several
-approvals in one turn, the `/usage` line and what to do after an error.
+approvals in one turn, the `/usage` line, what to do after an error and `marea report`.
+
+### Problem reports
+
+`marea report ["what happened"]` (or the `marea-report` launcher beside `marea` in `bin/`)
+collects a problem report, saves it under `student-state/reports/` (the current folder when
+that fails) and sends it to the selected server when the server announces
+`marea.reports`. The installer handles it before the update check and without starting the
+installed client, and it tolerates a missing or damaged `preview.json`, activation pointer or
+manifest: those files go into the report as they are. Only the report modules are loaded,
+never the conversation or the agent. The launcher itself still needs `programs/active.json`
+(or `active.txt` on Windows) to find the installer; when that pointer is broken, reinstall.
+`--lang` and `--server` work before or after `report`, and the server is chosen as for a normal
+run: `--server`, then the saved server, then `MAREA_SERVER_URL` or `preview.json`.
+`--no-message` sends without a message from a non-interactive terminal, and
+`marea report --send <file>` sends a saved report again. Without the managed installation,
+`marea report` is handled by the development client in the same way.
+
+The installer writes `bin/marea-report` (`bin/marea-report.cmd` on Windows) on a new student
+installation and adds it to an existing one on its next start. Uninstall removes it with the
+rest of `bin/`.
 
 Run `marea` from the project directory. The managed installation keeps student
 session state under `~/.marea-preview/student/student-state`; it does not reuse

@@ -214,6 +214,97 @@ failures (spawn failure, timeout, or an antivirus sharing violation during
 `Set-Acl`) are retried once; owner, ACE, volume and reparse-point failures are
 rejected immediately.
 
+## Problem report contents
+
+`marea report` collects everything Marea keeps on the student's computer so that a problem can
+be debugged without screenshots: the session and conversation files, the outbox, every log in
+the student state folder (`turn-failures.jsonl`, `client-log.jsonl`, `server-problems.jsonl`),
+the installation's settings, activation, manifests and launchers, the environment, the user
+and host names, and the server's capabilities answer. Log files over 4 MiB keep their newest
+part: the last 4 MiB, plus up to 64 KiB read before it so that the first lines are redacted in
+context, from the first whole line of that lead-in (or from the 4 MiB boundary when it holds no
+line break). File content stops at 24 MiB as written in JSON: the state root's own files first,
+then the current project's state folder, then other projects. Earlier reports are never
+included. Redaction works on the raw text and only replaces values, so every file keeps its
+structure.
+
+Precision comes first, and the report separates what it guarantees from what it tries:
+
+- **Guaranteed:** Marea's own tokens and the values of environment variables with credential
+  names, when they are at least 16 characters long, are removed everywhere they appear, file
+  names and keys included (keys that become the same are numbered, `[redacted] (2)`), as
+  written, escaped inside a JSON string or decoded from one. Shorter values cannot be told apart
+  from ordinary text, so they are not guaranteed to go (Marea's tokens are far longer). A
+  credential variable named for a place (its last part is `FILE`, `PATH`, `DIR`, `DIRECTORY`,
+  `HOME` or `CREDENTIALS`, as in `GOOGLE_APPLICATION_CREDENTIALS` or `PASSWORD_STORE_DIR`) that
+  holds an absolute path without spaces (`/…`, `C:\…`, `\\server\…`) to something that exists
+  on this computer says where a credential is rather than holding one (on Windows, a network
+  path, `\\server…` or `//server…`, is taken as one without asking the network, which could
+  stall the report): its value is still hidden in the environment section, but it is not removed
+  elsewhere, where it would blank every path under it. Any other value is learned, even one
+  that starts with `/`, as base64 may. Known secrets are learned only from the environment and
+  from JSON string fields with credential names, every string of an array included and of any
+  length (every saved `credential.json`, which is only listed with its size, and every token
+  field in the student's state, also one cut off where its file ends: `"token":"…`,
+  `"token": ["…", "…` or `\"token\":\"…`), from every byte of every collected file while it is
+  read, including the parts a truncated file leaves out; a file that grew in the meantime is
+  read whole as it is now. Files up to 20 MiB are searched whole. Larger ones are read in 4 MiB
+  parts that each repeat the last 64 KiB of the one before, and then their last line again
+  whole, with up to 64 KiB before it; such a file cannot be vouched for when its last line is
+  over 1 MiB, or when a credential field (its name, or its value) starts in one part and runs on
+  past the start of what is read next, so that no single read holds it whole. A value too large to keep counts as past
+  the limit below. When a file cannot be read whole (an error, a file that shrinks or ends
+  early while it is read) or cannot be vouched for, the report keeps only the names and sizes
+  of the files in that project folder and of the top-level logs; an installation file loses
+  only its own content.
+  Marea's tokens have no shape of their own, so a state file that could not be vouched for may
+  hold one that is known nowhere else: the free text then becomes `[redacted]` as well (the
+  message, every environment value, the current folder and the server's answer or error, but
+  not Marea's own words such as `invalid server URL`), while the versions, the system and the
+  server's origin stay. A missing file needs none of this. Finding secrets that share long
+  beginnings costs a text at most a few comparisons per character; past that, the rest of that
+  text becomes `[redacted]`.
+  Up to 10,000 secrets, 2 MiB in all, are kept; past that, nothing free-form is trusted: no file
+  keeps its content, and the message, every file name, environment name and value, and every
+  key and text in the client and server sections become `[redacted]` (numbered where keys would
+  repeat). The report itself is always created.
+- **Best effort, for other credentials, removed only where they stand:** a JSON string under a
+  credential name (also inside an array, or escaped inside another JSON string; never `null`,
+  numbers, booleans or objects); an `UPPER_CASE` variable assignment, whose bare value stops at
+  whitespace, quotes, a backslash or `, ; & | ) } ] < >` and a backtick, so `TOKEN=abc;echo x`
+  keeps `;echo x`; a quoted value of up to 1,024 characters assigned in code (`name = "…"`,
+  `name: '…'`, `name := "…"`, `'name' => '…'`, `["name"] = "…"`, also single-quoted inside a
+  JSON string, as in `"export DB_PASSWORD='…'\npsql"`), where a quoted value is never
+  one that starts with `, : + . ) ] }` (the quote then closes a string, as in
+  `'TOKEN=' + token`) and always ends where a value can end (a space, a separator or a closing
+  bracket); the scheme and credential of
+  an `Authorization`, `Proxy-Authorization` or `X-Api-Key` header line (at the start of a line
+  or of a quoted string); `Bearer`, `Basic` and `Token` followed by 16 or more credential
+  characters including a digit; `sk-…`, GitHub (`ghp_`, `gho_`, `ghu_`, `ghs_`, `ghr_`,
+  `github_pat_`), Google (`AIza…`), Hugging Face (`hf_…`) and Slack (`xoxa-`, `xoxb-`, `xoxp-`,
+  `xoxr-`) tokens and JWTs; URL credentials in `scheme://user:pass@`, `scheme://:pass@` and
+  `scheme://<token>@` with a token of 16 or more characters; and PEM private key blocks. A
+  credential name contains `token` (not `tokens`), `secret`, `password`, `passwd`, `pwd` as a
+  separate part (`DB_PWD`, `PWD_FILE`), `apikey`, `authorization`, `credential`, `private_key` or
+  `access_key`, or is an upper-case `*_KEY` variable. Marea's own ids and counts (`key`,
+  `eventKeys`, `idempotencyKey`, `tokenBasis`, `authorizationUrl`, token counts) and the working
+  directory (`PWD`, `OLDPWD`) are not. Credentials written in other shapes, such as a lower-case
+  unquoted `api_key=…`, may stay.
+
+Everything else stays, including the conversation and paths, because the report exists to
+reproduce the problem. The saved file is private (`0600` in a `0700` folder on macOS and
+Linux), and only the newest 10 reports are kept. When the state folder cannot be written the
+report goes to the current folder instead, and Marea warns not to commit or share it, because
+it contains the conversation. It is uploaded only to the student's own teacher server, under the
+same rules as every other request (HTTP or HTTPS origin, no credentials in the URL, no
+redirects), and only when that server announces `marea.reports`; with a valid session token
+the server attaches it to the student. Every upload fits the limits of a student without a
+session (4 MiB compressed, 16 MiB decompressed), leaving out the content of the least useful
+files, so an expired token never makes it too large and a saved report is always sent as the
+same bytes. Answers are read up to a small limit, and a receipt counts only when it names the
+report that was sent. When the server says this student's recent reports already fill their
+share, Marea says so and asks to keep the file and try another day.
+
 ## Preview baseline CodeQL review
 
 The CodeQL report for commit `622226e` was reviewed on 2026-10-05. Its three

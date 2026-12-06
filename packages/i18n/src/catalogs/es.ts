@@ -38,7 +38,7 @@ const spanishCatalog = {
   "student.auth.password-label": "Contraseña",
   "student.auth.required": "Este campo es obligatorio.",
   "student.cli.help":
-    "Uso: marea [--server <URL>] [--lang <locale>] [--no-mouse]\n     marea feedback\n     marea feedback --ack <id-aviso>\n     marea logout\n\nAbre Marea en el proyecto actual, consulta el feedback docente pendiente, marca un aviso como leído o cierra la sesión guardada para elegir de nuevo cómo iniciarla. Usa --lang automatic, es, en o eu para esta ejecución.",
+    'Uso: marea [--server <URL>] [--lang <locale>] [--no-mouse]\n     marea feedback\n     marea feedback --ack <id-aviso>\n     marea logout\n     marea report ["qué ha pasado"]\n\nAbre Marea en el proyecto actual, consulta el feedback docente pendiente, marca un aviso como leído, cierra la sesión guardada para elegir de nuevo cómo iniciarla o prepara un informe del problema con todos los registros. Usa --lang automatic, es, en o eu para esta ejecución.',
   "student.cli.logout-done":
     "Sesión cerrada. La próxima vez que ejecutes marea podrás elegir cómo iniciar sesión.",
   "student.cli.invalid-language":
@@ -68,6 +68,57 @@ const spanishCatalog = {
   "student.cli.failure-code":
     "Código de diagnóstico: {{code}}. Inclúyelo al comunicar el problema.",
   "student.cli.unexpected-error": "Marea no ha podido iniciarse. Inténtalo de nuevo.",
+  "student.cli.report-hint":
+    'Si no sabes cómo solucionarlo, prepara un informe con: marea report "qué ha pasado"',
+  "student.report.usage":
+    'Uso: marea report ["qué ha pasado"]\n     marea report --no-message\n     marea report --send <archivo>\n\nPrepara un informe del problema con todos los registros de Marea, lo guarda en este ordenador y lo envía al servidor del profesor. --send reenvía un informe guardado.',
+  "student.report.message-hint":
+    'Puedes explicar qué ha pasado con: marea report "no he podido iniciar"',
+  "student.report.message-question": "¿Quieres escribir ahora un mensaje para el informe?",
+  "student.report.message-write": "Sí, escribir un mensaje",
+  "student.report.message-skip": "No, enviarlo sin mensaje",
+  "student.report.message-confirm":
+    "¿Enviar el informe sin mensaje? Explicar qué ha pasado ayuda mucho a encontrar el problema.",
+  "student.report.message-confirm-yes": "Sí, enviarlo sin mensaje",
+  "student.report.message-confirm-no": "No, escribir un mensaje",
+  "student.report.message-label": "¿Qué ha pasado?",
+  "student.report.message-required":
+    'Escribe qué ha pasado entre comillas: marea report "no he podido iniciar". Para preparar el informe sin mensaje, usa: marea report --no-message',
+  "student.report.collecting": "Preparando el informe con los registros de Marea…",
+  "student.report.saved": "Informe guardado en {{path}}",
+  "student.report.saved-here-warning":
+    "No se ha podido guardar en la carpeta de Marea, así que el informe está en la carpeta actual. Contiene tu conversación: no lo subas a Git ni lo compartas públicamente.",
+  "student.report.failed":
+    "No se ha podido preparar el informe. Vuelve a intentarlo o avisa al profesor.",
+  "student.report.sending": "Enviando el informe al servidor del profesor…",
+  "student.report.sent": "Informe enviado al profesor junto con tu sesión ({{reportId}}).",
+  "student.report.sent-unidentified":
+    "Informe enviado al profesor sin identificarte, porque no hay una sesión iniciada en este proyecto ({{reportId}}).",
+  "student.report.sent-trimmed":
+    "Para que cupiera, el informe enviado no incluye el contenido de algunos archivos. El archivo guardado sí está completo.",
+  "student.report.not-sent-no-server":
+    "El informe no se ha enviado porque no hay ningún servidor configurado.",
+  "student.report.not-sent-unreachable":
+    "El informe no se ha enviado porque no se ha podido contactar con el servidor del profesor.",
+  "student.report.not-sent-unsupported":
+    "El informe no se ha enviado porque el servidor del profesor es de una versión que todavía no recibe informes.",
+  "student.report.not-sent-rejected":
+    "El informe no se ha enviado porque el servidor lo ha rechazado (código {{status}}).",
+  "student.report.not-sent-too-large":
+    "El informe es demasiado grande para enviarlo. Entrega a tu profesor el archivo {{path}}",
+  "student.report.not-sent-rate-limited":
+    "El servidor del profesor ha recibido demasiados informes seguidos y no ha aceptado este. Puede que ya le haya llegado; espera unos minutos antes de reenviarlo.",
+  "student.report.not-sent-share-full":
+    "El servidor del profesor ya tiene muchos informes tuyos recientes y no acepta más por ahora. Conserva el archivo e inténtalo otro día, o entrégaselo a tu profesor.",
+  "student.report.not-sent-too-slow":
+    "El informe no se ha enviado porque la conexión ha sido demasiado lenta.",
+  "student.report.not-sent-busy":
+    "El informe no se ha enviado porque el servidor del profesor está ocupado o lleno en este momento.",
+  "student.report.not-sent-conflict":
+    "El servidor ya tiene un informe distinto con el mismo identificador, así que no ha aceptado este. Entrega el archivo a tu profesor.",
+  "student.report.resend-hint":
+    "Puedes reenviarlo más tarde con: {{command}}. También puedes entregar ese archivo a tu profesor.",
+  "student.report.send-invalid": "{{path}} no es un informe de Marea que se pueda enviar.",
   "student.feedback.ack-hint": "Cuando lo hayas leído, márcalo como leído con: {{command}}",
   "student.feedback.acknowledged": "Feedback marcado como leído.",
   "student.feedback.empty": "No hay feedback docente pendiente.",

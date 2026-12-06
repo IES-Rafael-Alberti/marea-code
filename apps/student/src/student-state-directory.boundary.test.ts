@@ -14,6 +14,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
   canonicalStateDirectory,
+  existingStateDirectory,
   locateStateDirectory,
 } from "./student-state-directory.boundary.js";
 
@@ -97,4 +98,17 @@ it("uses the canonical directory for a new student or when both spellings agree"
     canonicalStateDirectory(base, SERVER, real),
   );
   expect(existsSync(join(base, "student"))).toBe(false);
+});
+
+it("finds the legacy or canonical directory without moving anything", () => {
+  vi.mocked(renameSync).mockClear();
+  const canonical = canonicalStateDirectory(base, SERVER, link);
+  expect(existingStateDirectory(base, SERVER, link)).toBe(canonical);
+  const legacy = legacyDirectory();
+  expect(existingStateDirectory(base, SERVER, link)).toBe(legacy);
+  expect(existsSync(legacy)).toBe(true);
+  expect(existsSync(canonical)).toBe(false);
+  expect(renameSync).not.toHaveBeenCalled();
+  mkdirSync(canonical, { recursive: true });
+  expect(existingStateDirectory(base, SERVER, link)).toBe(canonical);
 });

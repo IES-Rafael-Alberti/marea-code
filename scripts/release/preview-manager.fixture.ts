@@ -35,6 +35,8 @@ const ports = vi.hoisted(() => ({
   refreshWindowsLaunchers: vi.fn(),
   handOverWindowsLaunchers: vi.fn(),
   repairWindowsLaunchers: vi.fn(),
+  ensureReportLauncher: vi.fn(),
+  runInstalledReport: vi.fn(),
 }));
 vi.mock("./onboarding-state.boundary.js", () => ports);
 vi.mock("./preview-onboarding.boundary.js", () => ports);
@@ -53,6 +55,11 @@ vi.mock("./preview-terminal.boundary.js", () => ports);
 vi.mock("./preview-path.boundary.js", () => ports);
 vi.mock("./preview-process.boundary.js", () => ports);
 vi.mock("./windows-launchers.boundary.js", () => ports);
+vi.mock("./report-launcher.boundary.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./report-launcher.boundary.js")>()),
+  ensureReportLauncher: ports.ensureReportLauncher,
+  runInstalledReport: ports.runInstalledReport,
+}));
 export const state = {
   selected: "student",
   version: "0.1.0-preview.1",

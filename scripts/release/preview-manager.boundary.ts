@@ -38,7 +38,13 @@ import { markOnboardingPending, onboardingPending } from "./onboarding-state.bou
 import { runBrowserOnboarding } from "./preview-onboarding.boundary.js";
 import { runForeground } from "./preview-process.boundary.js";
 import { configurePosixPath } from "./preview-path.boundary.js";
+import {
+  ensureReportLauncher,
+  reportArguments,
+  runInstalledReport,
+} from "./report-launcher.boundary.js";
 import { installationProgress } from "./preview-progress.boundary.js";
+import { applyForwardedAction } from "./preview-arguments.js";
 import {
   launcherName,
   posixLauncher,
@@ -219,6 +225,7 @@ async function initialInstall(
       mode: 0o600,
     });
     writeLaunchers(stage, root, selected);
+    if (selected === "student") ensureReportLauncher(stage);
   });
   if (selected === "server") {
     process.stdout.write(
@@ -402,6 +409,7 @@ async function launcherMaintenance(
     return true;
   }
   refreshWindowsLaunchers(root, settings.component);
+  if (settings.component === "student") ensureReportLauncher(root);
   if (forwarded[0] !== "uninstall") return false;
   await uninstallPreview(root, settings, forwarded.slice(1));
   return true;
@@ -409,25 +417,25 @@ async function launcherMaintenance(
 
 export async function previewMain(argv: readonly string[]): Promise<void> {
   const request = parsePreviewArguments(argv);
+  const root = resolve(
+    request.flags.get("--root") ?? join(homedir(), ".marea-preview", request.selected),
+  );
+  const report = reportArguments(request);
+  if (report !== undefined) {
+    process.exitCode = await runInstalledReport({
+      root,
+      stateRoot: studentStateHome(root),
+      arguments: report,
+    });
+    return;
+  }
   if (request.forwarded.includes("--help") || request.forwarded.includes("-h")) {
     process.stdout.write(
       "Marea preview: --version, status, update [--version X.Y.Z-preview.N], uninstall [--yes] [--purge-data]. Start with --server <http(s)://host:port> (student) or --allow-http (server).\n",
     );
     return;
   }
-  if (["status", "--status"].includes(String(request.forwarded[0]))) request.action = "status";
-  if (["update", "--update"].includes(String(request.forwarded[0]))) {
-    request.action = "update";
-    const options = request.forwarded.slice(1);
-    if (options.length !== 0) {
-      if (options.length !== 2 || options[0] !== "--version")
-        throw new Error("Use update [--version X.Y.Z-preview.N]");
-      request.flags.set("--version", previewVersion.parse(options[1]));
-    }
-  }
-  const root = resolve(
-    request.flags.get("--root") ?? join(homedir(), ".marea-preview", request.selected),
-  );
+  applyForwardedAction(request);
   if (request.action === "install") return initialInstall(root, request.selected, request.flags);
   privateDirectory(root);
   const settings = previewSettingsSchema.parse(

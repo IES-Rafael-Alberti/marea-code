@@ -17,6 +17,12 @@ export const PROBLEM_REPORT_CONTENT_TYPE = "application/gzip";
 export const MAX_PROBLEM_REPORT_UPLOAD_BYTES = 16 * 1_048_576;
 /** The largest report once decompressed; the client keeps its file content well below it. */
 export const MAX_PROBLEM_REPORT_BYTES = 32 * 1_048_576;
+/**
+ * The same limits for a sender without a valid session. Clients fit every upload to them, so an
+ * expired token never makes a report too large and a resend is always the same body.
+ */
+export const MAX_UNIDENTIFIED_PROBLEM_REPORT_UPLOAD_BYTES = 4 * 1_048_576;
+export const MAX_UNIDENTIFIED_PROBLEM_REPORT_BYTES = 16 * 1_048_576;
 
 export const ProblemReportIdSchema = z
   .string()

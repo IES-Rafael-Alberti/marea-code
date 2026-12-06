@@ -26,6 +26,20 @@ export function canonicalStateDirectory(
 }
 
 /**
+ * The folder that holds this project's state, canonical or legacy, without moving anything: for
+ * readers, such as problem reports, that must not change the state they describe.
+ */
+export function existingStateDirectory(
+  root: string,
+  serverUrl: string,
+  projectRoot: string,
+): string {
+  const canonical = canonicalStateDirectory(root, serverUrl, projectRoot);
+  const legacy = hashedDirectory(root, serverUrl, resolve(projectRoot));
+  return existsSync(canonical) || !existsSync(legacy) ? canonical : legacy;
+}
+
+/**
  * Earlier versions keyed the directory by the raw spelling of the working directory. A student who
  * only has that directory keeps their state: it is moved to the canonical name, or used in place
  * when it cannot be moved.
