@@ -54,6 +54,30 @@ Values are `null` (`unknown` in traces) when the provider does not name who answ
 call failed before answering, and for calls made before database schema 17. This note is stored
 after the answer; failing to store it never affects the student's turn.
 
+## Matching a call to the provider's logs
+
+Every attempt the server sends to a provider, including each automatic retry, keeps one record
+beside its usage (database schema 20, `provider_call_json` on the usage attempt): the provider
+plugin and model route, the outcome (`completed`, `failed` or `cancelled`), the failure code and
+message Marea saw, and the provider's own identifiers of the call. With Marea's run id, the model
+request id (the `requestId` that `model-diagnostic` and `turn-diagnostic` events carry) and the
+attempt number, a failed turn can be found in the provider's logs or quoted to its support.
+
+OpenRouter identifies each call by its generation id (`gen-…`), sent in the `X-Generation-Id`
+response header and as the `id` of every stream chunk; a mid-stream error chunk carries the id
+that reported it. Marea records each distinct one, at most eight per attempt, as soon as it
+arrives, so an attempt the server never finished still keeps it (with no outcome). A refusal
+before streaming is named by the header when OpenRouter sends it. Identifiers are kept only when
+they look like one (letters, digits and `._:-`, at most 128 characters); they are never shown to
+students. Inference plugins report them with the `provider-reference` event or the `reference`
+of an `InferenceProviderError` (plugin API 1.0, additive).
+
+The record is part of the attempt, so it is deleted with its session by retention exactly like
+the attempt's usage. Calls made before schema 20 have none. Traces carry the identifiers of each
+attempt as `providerReferences` (`provider:id`, space separated) when there are any. The teacher
+server reads attempts by a `[from, to)` UTC interval of their start or by run and model request
+for the daily problem report.
+
 ## Configure an external destination
 
 1. Update the server. On its first start the server backs up and migrates SQLite to the current schema.
