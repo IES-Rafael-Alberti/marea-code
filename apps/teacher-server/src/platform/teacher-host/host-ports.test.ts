@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { InferenceProviderError } from "@marea/plugin-api";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { remoteAddressOf } from "../../product-http/remote-address.js";
 import { bunServe } from "./bun-serve.boundary.js";
 import { createFileHostStatus } from "./host-status.boundary.js";
 import { RequestDrain } from "./request-drain.js";
@@ -224,11 +225,16 @@ it.each([null, "application/json", "application/x-ndjson; charset=utf-8"])(
     const options = serve.mock.calls[0]?.[0] as {
       fetch(
         request: Request,
-        listener: { timeout: (request: Request, seconds: number) => void },
+        listener: {
+          timeout: (request: Request, seconds: number) => void;
+          requestIP: (request: Request) => null;
+        },
       ): Promise<Response>;
     };
     const timeout = vi.fn();
-    expect(await options.fetch(request, { timeout })).toBe(response);
+    // Bun's server always has requestIP; it answers null when no address is known.
+    expect(await options.fetch(request, { timeout, requestIP: () => null })).toBe(response);
+    expect(remoteAddressOf(request)).toBeNull();
     expect(handler).toHaveBeenCalledExactlyOnceWith(request);
     if (contentType === "application/x-ndjson; charset=utf-8")
       expect(timeout).toHaveBeenCalledExactlyOnceWith(request, 0);
