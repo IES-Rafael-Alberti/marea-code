@@ -49,6 +49,7 @@ describe("SqliteProblemReportStore storage limits", () => {
     const silent = sized(2, 100, {}, null);
     expect(sizeOf(silent)).toBe(1_124);
     expect(setup({ storedBytes: 1_123 }).store.receive(silent)).toEqual(full("stored"));
+    expect(setup({ storedBytes: 1_124 }).store.receive(silent).state).toBe("stored");
   });
 
   it("keeps unidentified reports within their own share of bytes and rows", () => {

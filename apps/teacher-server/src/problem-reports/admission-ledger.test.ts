@@ -66,6 +66,12 @@ describe("AdmissionLedger", () => {
     expect(admit("a")).toBeNull();
     expect(admissions.recorded("a")).toBe(2);
     expect(admissions.recorded("b")).toBe(0);
+    // A new sender starts with nothing recorded, even when one attempt is all it may make.
+    expect(admit("b")).toBeNull();
+    expect(admissions.recorded("b")).toBe(1);
+    const single = ledger(1, 100);
+    expect(single.admit("z")).toBeNull();
+    expect(single.admit("z")).toBe("sender-limit");
     clock.now += 39;
     expect(admissions.refusal("a")).toBe("sender-limit");
     clock.now += 1;

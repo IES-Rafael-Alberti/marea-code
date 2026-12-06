@@ -83,17 +83,34 @@ describe("problem report upload admission", () => {
   it("counts every upload a student starts for a day", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(Date.parse(NOW));
+    const write = vi.spyOn(process.stderr, "write").mockReturnValue(true);
     const { app } = setup(stub({ state: "conflict" }));
     const { attempts } = PROBLEM_REPORT_ADMISSION.identified;
     expect(attempts).toBe(60);
     for (let index = 0; index < attempts; index++)
       expect((await app.fetch(upload(numbered(index), {}, SESSION_TOKEN))).status).toBe(409);
     expect((await app.fetch(upload(numbered(100), {}, SESSION_TOKEN))).status).toBe(429);
+    expect(write.mock.calls).toEqual([
+      [
+        '{"component":"problem-reports","event":"report-refused","reason":"sender-limit","identified":true,"suppressed":0}\n',
+      ],
+    ]);
     expect((await app.fetch(upload(numbered(101)))).status).toBe(409);
     vi.setSystemTime(Date.parse(NOW) + 86_399_999);
     expect((await app.fetch(upload(numbered(102), {}, SESSION_TOKEN))).status).toBe(429);
     vi.setSystemTime(Date.parse(NOW) + 86_400_000);
     expect((await app.fetch(upload(numbered(103), {}, SESSION_TOKEN))).status).toBe(409);
+  });
+
+  it("treats only a request naming a stored report as its retry", async () => {
+    vi.spyOn(process.stderr, "write").mockReturnValue(true);
+    const receive = vi.fn(() => ({ state: "conflict" }) as const);
+    const { app } = setup({ has: () => true, hasUnidentifiedRoom: () => false, receive });
+    // Without the header there is nothing to retry, whatever the receiver knows.
+    expect((await app.fetch(upload(gzip(reportJson())))).status).toBe(503);
+    expect(receive).not.toHaveBeenCalled();
+    expect((await app.fetch(upload(gzip(reportJson()), named(REPORT_ID)))).status).toBe(409);
+    expect(receive).toHaveBeenCalledOnce();
   });
 
   it("refuses unidentified bodies unread while their share is full, except a stored report's retry", async () => {

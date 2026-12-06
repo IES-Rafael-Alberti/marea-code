@@ -60,6 +60,13 @@ describe("problem report upload HTTP", () => {
     ).toEqual({ student_id: null, remote_address: "198.51.100.4", message: "No arranca" });
   });
 
+  it("never passes a teacher on as the student who sent the report", async () => {
+    const receive = vi.fn(() => ({ state: "conflict" }) as const);
+    const { app } = setup({ has: () => false, hasUnidentifiedRoom: () => true, receive });
+    await app.fetch(upload(gzip(reportJson()), {}, TEACHER_TOKEN));
+    expect(receive).toHaveBeenCalledWith(expect.objectContaining({ student: null }));
+  });
+
   it("attaches a valid student session and ignores invalid or teacher credentials", async () => {
     const { app, authenticate, database } = setup();
     expect(await send(app, upload(gzip(reportJson()), {}, SESSION_TOKEN))).toEqual({

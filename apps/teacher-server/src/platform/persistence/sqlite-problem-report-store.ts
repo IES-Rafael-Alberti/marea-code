@@ -309,7 +309,7 @@ export class SqliteProblemReportStore implements ProblemReportReceiver {
           )
         : this.evictFor(size, report.student.userId, kept, evicted);
     if (reason !== null) this.database.execute("ROLLBACK TO problem_report_room");
-    // Stryker disable next-line StringLiteral: committing the enclosing transaction also releases it.
+    // Stryker disable next-line StringLiteral,CallExpression: committing the enclosing transaction also releases it.
     this.database.execute("RELEASE problem_report_room");
     return reason === null ? { evicted } : { reason };
   }

@@ -52,7 +52,7 @@ export class AdmissionLedger<Sender> {
   }
 
   private recent(sender: Sender, since: number): readonly number[] {
-    return (this.senders.get(sender) ?? []).filter((time) => time > since);
+    return this.senders.get(sender)?.filter((time) => time > since) ?? [];
   }
 
   /** Drops senders with no attempt in the window; only those at the front need looking at. */

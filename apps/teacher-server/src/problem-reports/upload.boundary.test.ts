@@ -284,6 +284,19 @@ describe("readProblemReportUpload", () => {
       new TextEncoder().encode(reportJson()),
       BODY.subarray(0, 20),
       new Uint8Array(gzipSync(Buffer.from([0x7b, 0xff, 0x7d]))),
+      // A valid envelope with one invalid UTF-8 byte inside a string value.
+      new Uint8Array(
+        gzipSync(
+          Buffer.concat(
+            reportJson({ padding: "@" })
+              .split("@")
+              .flatMap((part, index) => [
+                ...(index === 0 ? [] : [Buffer.from([0xff])]),
+                Buffer.from(part),
+              ]),
+          ),
+        ),
+      ),
       gzip("{not json"),
       gzip(""),
       gzip(reportJson({ formatVersion: 2 })),
