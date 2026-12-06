@@ -12,6 +12,7 @@ import {
   installationFilter,
   MAX_REPORT_MESSAGE,
   REPORT_FILE_BYTES,
+  REPORT_LIMITS,
   REPORT_TOTAL_BYTES,
   stateFilter,
   stateRank,
@@ -48,7 +49,15 @@ const SESSION_TOKEN = "S".repeat(40);
 const RUN_TOKEN = "R".repeat(40);
 const ENV_TOKEN = "E".repeat(24);
 
+/** Small limits, so large files stay small; the real ones are checked on their own. */
+const LIMITS = {
+  fileBytes: 4_096,
+  totalBytes: 65_536,
+  scan: { wholeBytes: 1_024, chunkBytes: 256, overlapBytes: 128 },
+};
+
 const runtime = (overrides: Partial<ProblemReportRuntime> = {}): ProblemReportRuntime => ({
+  limits: LIMITS,
   now: () => new Date("2026-12-06T10:11:12.345Z"),
   reportId: () => "report:00000000-0000-4000-8000-000000000001",
   environment: {
@@ -204,7 +213,7 @@ describe("createProblemReport", () => {
   });
 
   it("learns secrets from whole files, even when the report keeps only their end", async () => {
-    const conversation = "x".repeat(REPORT_FILE_BYTES);
+    const conversation = "x".repeat(LIMITS.fileBytes);
     const stateRoot = folder({
       "client-log.jsonl": `{"event":"start","detail":"run ${RUN_TOKEN}"}\n`,
       "session.jsonl": `{"runToken":"${RUN_TOKEN}","conversation":"${conversation}"}\n{"note":"pasted ${RUN_TOKEN} end"}`,
@@ -217,18 +226,18 @@ describe("createProblemReport", () => {
 
   it("learns a secret declared anywhere in a file larger than one read", async () => {
     const declaration = `{"runToken":"${RUN_TOKEN}"}\n`;
-    const filler = `${JSON.stringify({ text: "y".repeat(1_000) })}\n`.repeat(22_000);
+    const filler = `${JSON.stringify({ text: "y".repeat(100) })}\n`.repeat(60);
     const stateRoot = folder({
       "events.jsonl": `${declaration}${filler}{"note":"copied ${RUN_TOKEN}"}\n`,
     });
     const report = await createProblemReport(request({ stateRoot }), runtime());
-    expect(report.state[0]?.bytes).toBeGreaterThan(20 * 1_048_576);
+    expect(report.state[0]?.bytes).toBeGreaterThan(LIMITS.fileBytes);
     expect(report.state[0]?.text?.endsWith(`{"note":"copied [redacted]"}\n`)).toBe(true);
     expect(JSON.stringify(report)).not.toContain(RUN_TOKEN);
   });
 
   it("leaves out the content of a large file it could not read whole", async () => {
-    const content = `{"runToken":"${RUN_TOKEN}"}\n${"x".repeat(REPORT_FILE_BYTES)}\nend`;
+    const content = `{"runToken":"${RUN_TOKEN}"}\n${"x".repeat(LIMITS.fileBytes)}\nend`;
     const stateRoot = folder({ "session.json": content });
     opensLeft.set(join(stateRoot, "session.json"), 1);
     const report = await createProblemReport(request({ stateRoot }), runtime());
@@ -275,7 +284,7 @@ describe("createProblemReport", () => {
   });
 
   it("leaves out an installation file it could not check, and only that one", async () => {
-    const large = `${"x".repeat(REPORT_FILE_BYTES)}\n{}`;
+    const large = `${"x".repeat(LIMITS.fileBytes)}\n{}`;
     const installRoot = folder({ "a.json": large, "b.json": "[]", "c.json": "{}" });
     opensLeft.set(join(installRoot, "a.json"), 1);
     opensLeft.set(join(installRoot, "c.json"), 0);
@@ -299,7 +308,11 @@ describe("createProblemReport", () => {
       runtime({ environment: { HOME: "/home/student", EMPTY: "" } }),
     );
     expect(report.installation).toEqual([{ path: "a.json", bytes: 2, omitted: "unchecked" }]);
-    expect(report.state.map((file) => file.omitted)).toEqual(["unchecked", "unchecked"]);
+    expect(report.state.map((file) => [file.path, file.text])).toEqual([
+      ["a.log", undefined],
+      ["b.log", undefined],
+    ]);
+    expect(report.state[1]?.omitted).toBe("unchecked");
     expect(report.message).toBe("[redacted]");
     expect(report.environment).toEqual({ EMPTY: "", HOME: "[redacted]" });
     expect(report.server).toEqual({ origin: "[redacted]", n: 1 });
@@ -371,13 +384,22 @@ describe("createProblemReport", () => {
   it("shares one content budget between the installation and the state", async () => {
     expect(REPORT_FILE_BYTES).toBe(4 * 1_048_576);
     expect(REPORT_TOTAL_BYTES).toBe(24 * 1_048_576);
+    expect(REPORT_LIMITS).toEqual({
+      fileBytes: REPORT_FILE_BYTES,
+      totalBytes: REPORT_TOTAL_BYTES,
+      scan: { wholeBytes: 20 * 1_048_576, chunkBytes: 4 * 1_048_576, overlapBytes: 65_536 },
+    });
     // Each file, written as a JSON string with its quotes, takes exactly a sixth of the budget.
-    const big = "i".repeat(REPORT_FILE_BYTES - 2);
+    const limits = { ...LIMITS, totalBytes: 6 * LIMITS.fileBytes };
+    const big = "i".repeat(LIMITS.fileBytes - 2);
     const installRoot = folder(
       Object.fromEntries(Array.from({ length: 6 }, (_, index) => [`${String(index)}.txt`, big])),
     );
     const stateRoot = folder({ "a.json": "{}" });
-    const report = await createProblemReport(request({ installRoot, stateRoot }), runtime());
+    const report = await createProblemReport(
+      request({ installRoot, stateRoot }),
+      runtime({ limits }),
+    );
     expect(report.installation.every((file) => file.text !== undefined)).toBe(true);
     expect(report.state).toEqual([{ path: "a.json", bytes: 2, omitted: "budget" }]);
   });

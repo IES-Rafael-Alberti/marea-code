@@ -233,15 +233,21 @@ describe("runInstalledReport", () => {
     );
   });
 
-  it("falls back to the installation's server when MAREA_SERVER_URL is blank", async () => {
-    vi.stubEnv("MAREA_SERVER_URL", "  ");
-    const root = installation();
-    writeFileSync(join(root, "preview.json"), settings("https://school.test"));
-    await runInstalledReport({ root, stateRoot: "/state", arguments: [] });
-    expect(managed.runManagedReport).toHaveBeenCalledWith(
-      expect.objectContaining({ serverUrl: "https://school.test" }),
-    );
-  });
+  it.each([
+    ["blank", "  "],
+    ["not set", undefined],
+  ])(
+    "falls back to the installation's server when MAREA_SERVER_URL is %s",
+    async (_name, value) => {
+      vi.stubEnv("MAREA_SERVER_URL", value);
+      const root = installation();
+      writeFileSync(join(root, "preview.json"), settings("https://school.test"));
+      await runInstalledReport({ root, stateRoot: "/state", arguments: [] });
+      expect(managed.runManagedReport).toHaveBeenCalledWith(
+        expect.objectContaining({ serverUrl: "https://school.test" }),
+      );
+    },
+  );
 
   it.each([
     ["missing", undefined],
@@ -265,15 +271,5 @@ describe("runInstalledReport", () => {
     vi.stubEnv("MAREA_SERVER_URL", value);
     await runInstalledReport({ root: installation(), stateRoot: "/state", arguments: [] });
     expect(managed.runManagedReport.mock.calls[0]?.[0]).toMatchObject({ serverUrl: expected });
-  });
-
-  it("works when MAREA_SERVER_URL is not set", async () => {
-    vi.stubEnv("MAREA_SERVER_URL", undefined);
-    const root = installation();
-    writeFileSync(join(root, "preview.json"), settings("https://school.test"));
-    await runInstalledReport({ root, stateRoot: "/state", arguments: [] });
-    expect(managed.runManagedReport).toHaveBeenCalledWith(
-      expect.objectContaining({ serverUrl: "https://school.test" }),
-    );
   });
 });

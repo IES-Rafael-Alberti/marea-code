@@ -7,7 +7,9 @@ import { CURRENT_PROTOCOL_VERSION, PROBLEM_REPORT_FORMAT } from "@marea/protocol
 import {
   collectReportFiles,
   contentBytes,
+  SCAN_SIZES,
   type ReportFile,
+  type ScanSizes,
   type ReportFileFilter,
 } from "./report-files.boundary.js";
 import { createKnownSecrets } from "./report-known-secrets.js";
@@ -59,7 +61,21 @@ export interface ProblemReportRequest {
   readonly server: Readonly<Record<string, unknown>>;
 }
 
+/** What a report keeps of each file and of all of them, and how it reads large files whole. */
+export interface ReportLimits {
+  readonly fileBytes: number;
+  readonly totalBytes: number;
+  readonly scan: ScanSizes;
+}
+
+export const REPORT_LIMITS: ReportLimits = {
+  fileBytes: REPORT_FILE_BYTES,
+  totalBytes: REPORT_TOTAL_BYTES,
+  scan: SCAN_SIZES,
+};
+
 export interface ProblemReportRuntime {
+  readonly limits: ReportLimits;
   readonly now: () => Date;
   readonly reportId: () => string;
   readonly environment: Readonly<Record<string, string | undefined>>;
@@ -67,6 +83,7 @@ export interface ProblemReportRuntime {
 }
 
 const production: ProblemReportRuntime = {
+  limits: REPORT_LIMITS,
   now: () => new Date(),
   reportId: () => `report:${randomUUID()}`,
   environment: process.env,
@@ -173,6 +190,7 @@ export async function createProblemReport(
 ): Promise<ProblemReport> {
   const stateRoot = resolve(request.stateRoot);
   const installRoot = request.installRoot === undefined ? null : resolve(request.installRoot);
+  const { limits } = runtime;
   // Secrets are learned from every file while it is collected, whatever the report keeps of it.
   const secrets = createKnownSecrets();
   learnEnvironmentSecrets(runtime.environment, secrets);
@@ -186,17 +204,19 @@ export async function createProblemReport(
       : await collectReportFiles(installRoot, {
           filter: installationFilter,
           rank: () => 0,
-          limits: { fileBytes: REPORT_FILE_BYTES, totalBytes: REPORT_TOTAL_BYTES },
+          limits,
           learn,
+          scan: limits.scan,
         });
   const state = await collectReportFiles(stateRoot, {
     filter: stateFilter,
     rank: stateRank(currentStateFolder(request, stateRoot)),
     limits: {
-      fileBytes: REPORT_FILE_BYTES,
-      totalBytes: REPORT_TOTAL_BYTES - contentBytes(installation),
+      fileBytes: limits.fileBytes,
+      totalBytes: limits.totalBytes - contentBytes(installation),
     },
     learn,
+    scan: limits.scan,
   });
   // Past the most secrets that can be kept, no text at all is trusted to be free of the rest.
   const overflow = secrets.overflow;

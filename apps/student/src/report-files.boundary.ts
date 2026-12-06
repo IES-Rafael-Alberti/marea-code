@@ -42,6 +42,8 @@ export interface ReportFileSelection {
   readonly limits: ReportFileLimits;
   /** Sees every byte of every file found, read or listed; a file it cannot see is unlearned. */
   readonly learn?: LearnSecrets;
+  /** How files are read whole for `learn`, when not in the usual sizes. */
+  readonly scan?: ScanSizes;
 }
 
 interface Found {
@@ -122,7 +124,7 @@ export interface ScanSizes {
   readonly overlapBytes: number;
 }
 
-const SCAN_SIZES: ScanSizes = {
+export const SCAN_SIZES: ScanSizes = {
   wholeBytes: 20 * 1_048_576,
   chunkBytes: 4 * 1_048_576,
   overlapBytes: 65_536,
@@ -170,10 +172,11 @@ async function learnRead(
   text: string,
   tail: { bytes: number; truncated: boolean },
   learn: LearnSecrets | undefined,
+  scan: ScanSizes | undefined,
 ): Promise<Pick<ReportFile, "unlearned">> {
   if (learn === undefined || !learn(text) || !tail.truncated) return {};
   try {
-    await scanFile(path, tail.bytes, learn);
+    await scanFile(path, tail.bytes, learn, scan);
     return {};
   } catch {
     return unlearned(learn);
@@ -197,7 +200,7 @@ async function readEntry(
   path: string,
   available: number,
   fileBytes: number,
-  learn: LearnSecrets | undefined,
+  { learn, scan }: Pick<ReportFileSelection, "learn" | "scan">,
 ): Promise<ReportFile> {
   let tail;
   try {
@@ -207,7 +210,7 @@ async function readEntry(
   }
   const { bytes, content, leadBytes, truncated } = tail;
   const text = content.toString("utf8");
-  const learned = await learnRead(join(root, path), text, tail, learn);
+  const learned = await learnRead(join(root, path), text, tail, learn, scan);
   if (content.includes(0)) return { path, bytes, omitted: "binary", ...learned };
   const leadIn = leadInLength(content, leadBytes);
   if (encodedBytes(text.slice(leadIn)) > available)
@@ -218,7 +221,7 @@ async function readEntry(
 async function listedEntry(
   root: string,
   path: string,
-  learn: LearnSecrets | undefined,
+  { learn, scan }: Pick<ReportFileSelection, "learn" | "scan">,
 ): Promise<ReportFile> {
   let bytes;
   try {
@@ -227,7 +230,7 @@ async function listedEntry(
     return { path, bytes: 0, omitted: "unreadable", ...unlearned(learn) };
   }
   try {
-    if (learn !== undefined) await scanFile(join(root, path), 0, learn);
+    if (learn !== undefined) await scanFile(join(root, path), 0, learn, scan);
     return { path, bytes, omitted: "excluded" };
   } catch {
     return { path, bytes, omitted: "excluded", ...unlearned(learn) };
@@ -266,9 +269,9 @@ export async function collectReportFiles(
   const { learn } = selection;
   for (const { path, unreadable, decision } of kept) {
     if (unreadable) files.push({ path, bytes: 0, omitted: "unreadable", ...unlearned(learn) });
-    else if (decision === "list") files.push(await listedEntry(root, path, learn));
+    else if (decision === "list") files.push(await listedEntry(root, path, selection));
     else {
-      const file = await readEntry(root, path, available, selection.limits.fileBytes, learn);
+      const file = await readEntry(root, path, available, selection.limits.fileBytes, selection);
       available -= contentBytes([file]);
       files.push(file);
     }
