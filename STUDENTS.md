@@ -145,9 +145,10 @@ Marea then:
 When a report is larger than what the server accepts from anyone, Marea leaves out the
 content of the least useful files from what it sends (the saved file stays complete) and says
 so. When the report cannot be sent, because the server is not
-reachable, is an older version, is busy, has received too many reports, the connection is too
-slow or the server refuses it, Marea says why and how to send the saved file again later. It
-never retries on its own:
+reachable, is an older version, is busy, has received too many reports, already holds many
+recent reports from you (then try another day), the connection is too slow or the server
+refuses it, Marea says why and how to send the saved file again later. It never retries on its
+own:
 
 ```sh
 marea report --send "<path shown by Marea>"

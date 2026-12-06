@@ -221,26 +221,33 @@ be debugged without screenshots: the session and conversation files, the outbox,
 the student state folder (`turn-failures.jsonl`, `client-log.jsonl`, `server-problems.jsonl`),
 the installation's settings, activation, manifests and launchers, the environment, the user
 and host names, and the server's capabilities answer. Log files over 4 MiB keep their newest
-part, and file content stops at 24 MiB as written in JSON: the state root's own files first,
-then the current project's state folder, then other projects. Earlier reports are never
-included.
+whole lines, and file content stops at 24 MiB as written in JSON: the state root's own files
+first, then the current project's state folder, then other projects. Earlier reports are never
+included. Redaction works on the raw text, so every file keeps its format and size apart from
+the removed values.
 
 Before the report is saved, Marea removes:
 
-- every saved credential (`credential.json` is only listed, with its size) and that token
-  wherever else it appears;
-- values stored under secret-looking names (`"runToken": "…"`, `"OPENROUTER_KEY": "…"`, also
-  escaped inside another JSON string), and those values wherever else they appear, as written,
-  decoded or escaped. They are learned from each whole file, read in overlapping parts however
-  large it is, even when the report keeps only the end of it; a file that cannot be read to the
-  end goes without content. Such fields are removed whatever their length;
-- `Bearer …` and `Authorization: Basic …` values, `sk-…` keys, headers such as `x-api-key: …`
-  and assignments such as `API_KEY=…`, `api_key = "…"`, `token='…'` or `?access_token=…`, also
-  inside JSON strings (`API_KEY=\"…\"`), whose name looks like a credential. JSON files and
-  JSON lines are redacted value by value after decoding, then written again;
-- the values of environment variables whose names look like credentials (`*_KEY`, `*TOKEN*`,
-  `*SECRET*`, `*PASSWORD*`, `*CREDENTIAL*`, `*AUTHORIZATION*`), there and wherever they were
-  copied.
+- known secrets, wherever they appear, keys included, as written, JSON-escaped or decoded: every
+  saved credential (`credential.json` is only listed, with its size), the values of
+  environment variables whose names look like credentials, and every value of 16 characters or
+  more assigned to a credential-like name in any file. Values are learned from each whole file, read in
+  overlapping parts however large it is, even when the report keeps only the end of it;
+- any value assigned to a name containing `key`, `token`, `secret`, `password`, `passwd`,
+  `pwd`, `pass`, `auth`, `credential` or `private`, in any case, quoted or not, with `=` or `:`
+  (`API_KEY=…`, `api_key: "…"`, `{ token: '…' }`, `{"api_key": "…"}`, `PASSWORD=\"…\"` inside a
+  JSON string). An unquoted value ends at a space or a quote, so `p4ss,word` goes whole;
+- whole `Authorization`, `Proxy-Authorization` and `X-Api-Key` header values, whatever the
+  scheme;
+- `Bearer …`, `Basic …` and `Token …` values, `sk-…` keys and the user and password in URLs
+  such as `https://user:pass@host`.
+
+Discovery fails closed. When a credential or another state file cannot be read whole (an error,
+a file that ends early or changes size while it is read), the report keeps only the names and
+sizes of the files in that project folder and of the top-level logs, never their content; an
+installation file that cannot be read loses only its own content. When more than 10,000 secrets
+are found, no file keeps its content. The report itself is always created. The rule set is deliberately small and broad:
+it also removes harmless values under names such as `keyboard` or `author`.
 
 Everything else stays, including the conversation and paths, because the report exists to
 reproduce the problem. The saved file is private (`0600` in a `0700` folder on macOS and
@@ -253,7 +260,8 @@ the server attaches it to the student. Every upload fits the limits of a student
 session (4 MiB compressed, 16 MiB decompressed), leaving out the content of the least useful
 files, so an expired token never makes it too large and a saved report is always sent as the
 same bytes. Answers are read up to a small limit, and a receipt counts only when it names the
-report that was sent.
+report that was sent. When the server says this student's recent reports already fill their
+share, Marea says so and asks to keep the file and try another day.
 
 ## Preview baseline CodeQL review
 
