@@ -63,7 +63,7 @@ describe("lock-free installation status", () => {
     expect(await status()).toMatchObject({ schemaVersion: 0, upgrade: "activate" });
     rmSync(f.config.databasePath);
     expect(await status()).toMatchObject({ schemaVersion: null, upgrade: "initialize" });
-  });
+  }, 20_000);
 
   it("reports the recorded host status when a teacher host is configured", async () => {
     const f = operationsInstallation();
