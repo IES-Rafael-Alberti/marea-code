@@ -247,6 +247,7 @@ export function createOpenRouterProviderWith(
         const admitted: AdmittedRequest =
           preflight === undefined ? request : await preflight(request, controller.signal);
         let response: OpenRouterHttpResponse;
+        request.onDispatch?.();
         try {
           response = await http.send({
             apiKey: configuration.apiKey,

@@ -89,6 +89,12 @@ export interface InferenceOrigin {
 export interface InferenceProviderRequest {
   /** Told once per response, as soon as the provider says who answers. Purely informative. */
   readonly onOrigin?: ((origin: InferenceOrigin) => void) | undefined;
+  /**
+   * Told right before the request leaves for the provider, after any local admission check, so
+   * the host records only calls the provider could have received. Purely informative; a provider
+   * that never tells it is taken as dispatched by its first event.
+   */
+  readonly onDispatch?: (() => void) | undefined;
   /** Output room to ask for; with `preferModelMaxOutput` it is only the fallback. */
   readonly maxOutputTokens?: number;
   /**

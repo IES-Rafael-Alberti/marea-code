@@ -182,3 +182,52 @@ describe("OpenRouter generation ids", () => {
     expect(references.name(error).reference).toEqual({ provider: "openrouter", id: "gen-99" });
   });
 });
+
+describe("OpenRouter dispatch", () => {
+  const configuration = { apiKey: "server-secret", endpoint: "https://openrouter.example/api" };
+
+  it("tells the host once, right before sending the request", async () => {
+    const order: string[] = [];
+    const http = new TestHttp(httpResponse(sse(text(null, "Hi", "stop"))));
+    const send = http.send.bind(http);
+    http.send = (request) => {
+      order.push("send");
+      return send(request);
+    };
+    await collect(
+      createOpenRouterProviderWith(configuration, http, (request) => {
+        order.push("admitted");
+        return Promise.resolve(request);
+      }).stream(
+        {
+          ...REQUEST,
+          onDispatch: () => {
+            order.push("dispatched");
+          },
+        },
+        new TestCancellation(),
+      ),
+    );
+    expect(order).toEqual(["admitted", "dispatched", "send"]);
+  });
+
+  it("never tells it for a request its admission refused", async () => {
+    const http = new TestHttp(httpResponse(sse()));
+    let dispatched = 0;
+    const refusal = new InferenceProviderError({
+      code: "context-exceeded",
+      message: "Too long.",
+      retryable: false,
+    });
+    await expect(
+      collect(
+        createOpenRouterProviderWith(configuration, http, () => Promise.reject(refusal)).stream(
+          { ...REQUEST, onDispatch: () => (dispatched += 1) },
+          new TestCancellation(),
+        ),
+      ),
+    ).rejects.toBe(refusal);
+    expect(dispatched).toBe(0);
+    expect(http.requests).toEqual([]);
+  });
+});
