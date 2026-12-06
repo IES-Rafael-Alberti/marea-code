@@ -31,7 +31,7 @@ const Instant = z.iso
   .transform((value) => new Date(value).toISOString());
 
 /** Every field narrows the result; `from` is inclusive and `to` exclusive, both UTC instants. */
-export const ProviderAttemptQuerySchema = z
+const ProviderAttemptQuerySchema = z
   .object({
     from: Instant.optional(),
     to: Instant.optional(),
@@ -47,17 +47,32 @@ export const MAX_PROVIDER_ATTEMPTS = 10_000;
 
 const COLUMNS =
   "run_id, purpose, request_id, attempt, state, input_tokens, output_tokens, created_at, settled_at, response_json, provider_call_json";
-const FILTER =
-  "(?1 IS NULL OR created_at >= ?1) AND (?2 IS NULL OR created_at < ?2) AND (?3 IS NULL OR run_id = ?3) AND (?4 IS NULL OR request_id = ?4)";
+/** Only the given filters, so SQLite can use the start and run indexes of each ledger. */
+function where(filter: z.output<typeof ProviderAttemptQuerySchema>) {
+  const conditions: readonly (readonly [string, string | undefined])[] = [
+    ["created_at >=", filter.from],
+    ["created_at <", filter.to],
+    ["run_id =", filter.runId],
+    ["request_id =", filter.requestId],
+  ];
+  const present = conditions.flatMap(([test, value]) =>
+    value === undefined ? [] : [[test, value] as const],
+  );
+  return {
+    sql:
+      present.length === 0
+        ? ""
+        : `WHERE ${present.map(([test], index) => `${test} ?${String(index + 1)}`).join(" AND ")}`,
+    values: present.map(([, value]) => value),
+  };
+}
 
 function storedJson<T>(row: SqliteRow, key: string, schema: z.ZodType<T>): T | null {
-  const text = row[key];
-  // Null before the server kept the note, and absent on a schema that cannot hold it.
-  if (typeof text !== "string") return null;
   try {
-    return schema.parse(JSON.parse(text));
+    // Null before the server kept the note, and absent on a schema that cannot hold it: both
+    // fail to parse like a damaged note, which must not hide the attempt itself.
+    return schema.parse(JSON.parse(row[key] as string));
   } catch {
-    // A damaged note must not hide the attempt itself.
     return null;
   }
 }
@@ -101,19 +116,13 @@ export class SqliteProviderAttemptRepository {
     query: ProviderAttemptQuery,
     limit = MAX_PROVIDER_ATTEMPTS,
   ): { readonly attempts: readonly ProviderAttempt[]; readonly truncated: boolean } {
-    const filter = ProviderAttemptQuerySchema.parse(query);
+    const filter = where(ProviderAttemptQuerySchema.parse(query));
     const bound = z.number().int().positive().max(MAX_PROVIDER_ATTEMPTS).parse(limit);
     const rows = this.database.readAll(
-      `SELECT 'sessions' AS ledger, ${COLUMNS} FROM marea_usage_attempts WHERE ${FILTER}
-      UNION ALL SELECT 'class-reports' AS ledger, ${COLUMNS} FROM marea_educational_usage_attempts WHERE ${FILTER}
-      ORDER BY created_at, ledger DESC, run_id, request_id, attempt LIMIT ?5`,
-      [
-        filter.from ?? null,
-        filter.to ?? null,
-        filter.runId ?? null,
-        filter.requestId ?? null,
-        bound + 1,
-      ],
+      `SELECT 'sessions' AS ledger, ${COLUMNS} FROM marea_usage_attempts ${filter.sql}
+      UNION ALL SELECT 'class-reports' AS ledger, ${COLUMNS} FROM marea_educational_usage_attempts ${filter.sql}
+      ORDER BY created_at, ledger DESC, run_id, request_id, attempt LIMIT ?${String(filter.values.length + 1)}`,
+      [...filter.values, bound + 1],
     );
     return { attempts: rows.slice(0, bound).map(attemptOf), truncated: rows.length > bound };
   }

@@ -1,4 +1,5 @@
 import { createProviderCallMigrationCatalog } from "@marea/sqlite-storage/catalogs";
+import type { SqliteParameter } from "@marea/sqlite-storage";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { setup } from "../../../test-support/history-fixture.js";
@@ -159,6 +160,48 @@ describe("provider attempts", () => {
     expect(ids(repository.find({ runId: "run:b", requestId: "request:1" }))).toEqual([
       "sessions:request:1#1",
     ]);
+  });
+
+  it("filters only on what was asked, so an interval reads the start index of each ledger", () => {
+    const seen: [string, readonly SqliteParameter[]][] = [];
+    const repository = new SqliteProviderAttemptRepository({
+      readAll: (sql, values = []) => {
+        seen.push([sql, values]);
+        return database.readAll(sql, values);
+      },
+    });
+    repository.find({ from: "2026-12-06T00:00:00.000Z", to: "2026-12-07T00:00:00.000Z" }, 5);
+    repository.find({ runId: "run:a", requestId: "request:1" }, 5);
+    repository.find({}, 5);
+    expect(seen.map(([sql, values]) => [sql.match(/WHERE [^\n]*|LIMIT \?\d/gu), values])).toEqual([
+      [
+        [
+          "WHERE created_at >= ?1 AND created_at < ?2",
+          "WHERE created_at >= ?1 AND created_at < ?2",
+          "LIMIT ?3",
+        ],
+        ["2026-12-06T00:00:00.000Z", "2026-12-07T00:00:00.000Z", 6],
+      ],
+      [
+        [
+          "WHERE run_id = ?1 AND request_id = ?2",
+          "WHERE run_id = ?1 AND request_id = ?2",
+          "LIMIT ?3",
+        ],
+        ["run:a", "request:1", 6],
+      ],
+      [["LIMIT ?1"], [6]],
+    ]);
+    const [interval, values] = seen[0] ?? ["", []];
+    const plan = database
+      .readAll(`EXPLAIN QUERY PLAN ${interval}`, values)
+      .map((row) => String(row.detail));
+    expect(plan).toContain(
+      "SEARCH marea_usage_attempts USING INDEX marea_usage_attempts_started (created_at>? AND created_at<?)",
+    );
+    expect(plan).toContain(
+      "SEARCH marea_educational_usage_attempts USING INDEX marea_educational_usage_attempts_started (created_at>? AND created_at<?)",
+    );
   });
 
   it("says when more attempts matched than the bound", () => {
