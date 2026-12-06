@@ -3,6 +3,7 @@ import { join, resolve } from "node:path";
 import { createTranslator } from "@marea/i18n";
 import { describe, expect, it, vi } from "vitest";
 
+import type { ClientLogDetails } from "./client-log.boundary.js";
 import { commandOptions, idleRuntime } from "./command-options.fixture.js";
 import { commandKind } from "./marea-command-kind.js";
 import { executeMareaCommand, MAREA_CLIENT_VERSION } from "./marea-command.boundary.js";
@@ -90,13 +91,51 @@ describe("marea report", () => {
       command: "session",
       currentDirectory: resolve(options.currentDirectory),
     });
-    const [event, details] = record.mock.calls[1] as [string, { stage: string; error: Error }];
+    const [event, details] = record.mock.calls[1] as [
+      string,
+      () => { stage: string; error: Error },
+    ];
     expect(event).toBe("startup-failed");
-    expect(details.stage).toBe("local-state");
-    expect(details.error).toMatchObject({ name: "Error", message: "boom" });
+    expect(details().stage).toBe("local-state");
+    expect(details().error).toMatchObject({ name: "Error", message: "boom" });
     expect(options.errors.join("")).toContain(
       'Si no sabes cómo solucionarlo, prepara un informe con: marea report "qué ha pasado"\n',
     );
+  });
+
+  it("tells the student before recording, even when the error cannot be described", async () => {
+    const order: string[] = [];
+    const record = vi.fn(
+      (_event: string, details?: ClientLogDetails | (() => ClientLogDetails)) => {
+        order.push("record");
+        if (typeof details === "function")
+          expect(details()).toMatchObject({ stage: "local-state" });
+        return Promise.resolve();
+      },
+    );
+    const failure = new Error("boom");
+    Object.defineProperty(failure, "code", {
+      enumerable: true,
+      get: () => {
+        throw new Error("unreadable");
+      },
+    });
+    const printed: string[] = [];
+    const options = commandOptions({
+      translator: createTranslator("es"),
+      clientLog: { record },
+      output: {
+        write: vi.fn(),
+        error: (text: string) => {
+          order.push("error");
+          printed.push(text);
+        },
+      },
+    });
+    const runtime = { ...idleRuntime(), createApplication: vi.fn().mockRejectedValue(failure) };
+    expect(await executeMareaCommand(options, runtime)).toBe(1);
+    expect(order).toEqual(["record", "error", "record"]);
+    expect(printed.join("")).toContain("marea report");
   });
 
   it("records the command that started", async () => {

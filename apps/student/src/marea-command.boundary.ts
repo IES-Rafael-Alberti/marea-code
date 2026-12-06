@@ -466,10 +466,11 @@ async function executeSelectedCommand(
     );
     return 0;
   } catch (error) {
-    await options.clientLog?.record("startup-failed", { stage, error: describeError(error) });
     options.output.error(
       `${startupFailure(error, options.translator, stage)}${options.translator.t("student.cli.report-hint")}\n`,
     );
+    const details = () => ({ stage, error: describeError(error) });
+    await options.clientLog?.record("startup-failed", details);
     return 1;
   }
 }

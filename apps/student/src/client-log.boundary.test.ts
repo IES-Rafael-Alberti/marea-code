@@ -3,7 +3,12 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { CLIENT_LOG_FILE, createClientLog, describeError } from "./client-log.boundary.js";
+import {
+  CLIENT_LOG_FILE,
+  createClientLog,
+  describeError,
+  UNDESCRIBABLE_ERROR,
+} from "./client-log.boundary.js";
 import { reportFolders } from "./report-folders.fixture.js";
 
 const temporary = reportFolders("marea-client-log-");
@@ -70,6 +75,21 @@ describe("describeError", () => {
     const error = Object.assign(new Error("x"), { circular });
     expect((describeError(error) as Described).circular).toBe("[object Object]");
   });
+
+  it("never throws, even for an error whose fields throw when read", () => {
+    const hostile = new Error("x");
+    Object.defineProperty(hostile, "code", {
+      enumerable: true,
+      get: () => {
+        throw new Error("no");
+      },
+    });
+    expect(UNDESCRIBABLE_ERROR).toBe("[an error that cannot be described]");
+    expect(describeError(hostile)).toEqual({ value: UNDESCRIBABLE_ERROR });
+    const outer = new Error("outer", { cause: hostile });
+    expect((describeError(outer) as Described).cause).toEqual({ value: UNDESCRIBABLE_ERROR });
+    expect((describeError(outer) as Described).message).toBe("outer");
+  });
 });
 
 describe("createClientLog", () => {
@@ -78,11 +98,16 @@ describe("createClientLog", () => {
     const log = createClientLog(root, () => at);
     await log.record("start", { version: "1.2.3" });
     await log.record("startup-failed");
+    await log.record("later", () => ({ stage: "workspace" }));
+    await log.record("broken", () => {
+      throw new Error("details failed");
+    });
     const path = join(root, CLIENT_LOG_FILE);
     expect(CLIENT_LOG_FILE).toBe("client-log.jsonl");
     expect(lines(path)).toEqual([
       { at: "2026-12-06T10:00:00.000Z", event: "start", version: "1.2.3" },
       { at: "2026-12-06T10:00:00.000Z", event: "startup-failed" },
+      { at: "2026-12-06T10:00:00.000Z", event: "later", stage: "workspace" },
     ]);
     if (process.platform !== "win32") {
       expect(statSync(root).mode & 0o777).toBe(0o700);
