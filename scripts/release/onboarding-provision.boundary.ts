@@ -57,7 +57,7 @@ export async function provisionOnboarding(
   try {
     const storage = initializeSqliteStorage({
       databasePath: join(stage, "marea.sqlite"),
-      schema: "criterion-levels",
+      schema: "problem-reports",
     });
     try {
       if (request.language !== undefined)

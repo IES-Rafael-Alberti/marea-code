@@ -1,5 +1,6 @@
 import type { ServerWebSocket } from "bun";
 import type { ServePort } from "./teacher-host.js";
+import { rememberRemoteAddress } from "../../product-http/remote-address.js";
 
 interface LiveSession {
   readonly request: Request;
@@ -53,6 +54,7 @@ export const bunServe: ServePort = ({ hostname, port, fetch }) => {
       },
     },
     async fetch(request, listener) {
+      rememberRemoteAddress(request, listener.requestIP(request)?.address);
       const response = await fetch(request);
       const path = new URL(request.url).pathname;
       if (

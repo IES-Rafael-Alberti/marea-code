@@ -10,3 +10,4 @@ export { createRunClosureMigrationCatalog } from "./run-closure-migration-catalo
 export { createLearningNotesMigrationCatalog } from "./learning-notes-migration-catalog.js";
 export { createModelResponseMigrationCatalog } from "./model-response-migration-catalog.js";
 export { createCriterionLevelsMigrationCatalog } from "./criterion-levels-migration-catalog.js";
+export { createProblemReportsMigrationCatalog } from "./problem-reports-migration-catalog.js";

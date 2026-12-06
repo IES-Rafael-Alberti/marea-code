@@ -74,6 +74,7 @@ import { SqliteGovernanceSessionResolver } from "../persistence/sqlite-governanc
 import { SqliteHistoryRepository } from "../persistence/sqlite-history-repository.js";
 import { SqliteIdentityRepository } from "../persistence/sqlite-identity-repository.js";
 import { SqliteNoticeRepository } from "../persistence/sqlite-notice-repository.js";
+import { SqliteProblemReportStore } from "../persistence/sqlite-problem-report-store.js";
 import { SqliteRunClosureRepository } from "../persistence/sqlite-run-closure-repository.js";
 import { SqliteRunSessionRepository } from "../persistence/sqlite-run-session-repository.js";
 import { SqliteRunSkillRepository } from "../persistence/sqlite-run-skill-repository.js";
@@ -295,7 +296,9 @@ export async function composeTeacherServices(
     database,
     dependencies.identities,
   );
+  const problemReports = problemReportStore(database, clock);
   const services: TeacherProductServices = {
+    problemReports,
     ...skillWorkspaceEndpoint(database, configurations, ids, clock, sourceForTeacherClass, {
       writerForTeacher,
       generator: new SkillGenerator(
@@ -400,6 +403,7 @@ export async function composeTeacherServices(
       recoverAfterExclusiveStartup() {
         evaluations.recoverAfterExclusiveStartup();
         insights?.recover();
+        problemReports?.purgeExpired();
       },
       start() {
         observability?.start();
@@ -413,6 +417,15 @@ export async function composeTeacherServices(
       },
     },
   });
+}
+
+/** Problem reports need schema 19; an older activated database keeps the route unadvertised. */
+function problemReportStore(database: SqliteApplicationDatabase, clock: Clock) {
+  return database.readOne(
+    "SELECT name FROM sqlite_schema WHERE type = 'table' AND name = 'marea_problem_reports'",
+  ) === undefined
+    ? undefined
+    : new SqliteProblemReportStore(database, clock);
 }
 
 function skillWorkspaceEndpoint(

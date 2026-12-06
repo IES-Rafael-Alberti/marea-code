@@ -27,6 +27,7 @@ import type {
   RunSkillResponse,
 } from "@marea/protocol";
 
+import type { ProblemReportReceiver } from "../problem-reports/contracts.js";
 import type { DashboardQueryContext } from "../dashboard-api/contracts.js";
 import type { ModelGatewayClock, ModelGatewayRetryScheduler } from "../model-gateway/contracts.js";
 import type { AuthenticatedIdentity, AuthenticatedSession } from "../identity/contracts.js";
@@ -123,6 +124,8 @@ export interface TeacherProductServices {
   readonly providers: InferenceProviderResolver;
   readonly retry: ModelGatewayRetryScheduler;
   readonly runs: ProductRunService;
+  /** Present once the database has the problem report table (schema 19). */
+  readonly problemReports?: ProblemReportReceiver | undefined;
 }
 
 export interface TeacherProductHttpOptions {

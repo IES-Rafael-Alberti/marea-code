@@ -122,6 +122,60 @@ student exit. A refused run answers `run.unavailable` with the optional header
 `x-marea-run-closed-reason`, which older clients ignore; the student application then
 explains that the session ended and starts a new run the next time `marea` runs.
 
+## Problem reports
+
+A problem report (`marea report`) is meant to contain everything needed to debug a failure:
+the full conversation and state files, local logs, environment, user and host details and a
+server probe. The client removes Marea's own tokens and key-looking values (`sk-…`,
+`Bearer …`, variables named `*KEY`, `*TOKEN`, `*SECRET` or `*PASSWORD`) before it saves or
+sends the report; the server does not inspect or redact it again. Treat a report as being as
+sensitive as the student's conversation plus their computer's environment.
+
+The teacher server accepts reports without a valid session so that a student who cannot
+sign in can still send one. Such reports are marked unidentified and cost less: at most
+4 MiB compressed and 16 MiB decompressed, three uploads at a time and one per remote
+address, 30 uploads per remote address and hour, and 16 MiB and 200 reports in total, which
+a signed-in student's report may reclaim. An unidentified body is refused unread when an
+estimate from its declared length (or a minimal report, when none is declared) shows it
+could not be stored; this is an estimate, and a body may still be refused once read.
+Signed-in students have their own two upload slots, one each, 16 MiB / 32 MiB per report,
+60 uploads a day and 20 MiB and 40 stored reports each. Every upload that passes the
+sender's count is charged at once, whatever its outcome, retries and uploads refused unread
+included. These counts are kept in
+memory, for at most 10,000 senders of each kind, and a restart resets them. An upload that
+sends nothing for 15 seconds is abandoned, as is one still arriving after 5 minutes
+(1 minute without a session, enough for 4 MiB at about 0.55 Mbit/s). All reports together are limited to 64 MiB and 1000 reports,
+and no report is accepted once the database's pages in use would pass 192 MiB, so backups
+stay below their 256 MiB limit.
+
+Reports received since the start of the previous server-local day are never deleted to make
+room for the same sender: a student's new report replaces only that student's older reports,
+and an unidentified report only older unidentified ones. A signed-in student's report may
+still replace any unidentified report. This leaves one residual lock-out: anonymous senders
+can fill the unidentified share with reports that stay protected, and session-less students
+are then refused until those reports leave the protection window, which takes up to about
+48 hours (the rest of the current local day and all of the next). Signed-in students are not
+affected. A second residual risk is slow senders: an upload that sends a byte at least every
+15 seconds holds an unidentified slot for up to a minute, so a few addresses trickling bodies
+can keep all three unidentified slots busy. Each address may start only 30 uploads an hour,
+so it can hold a slot for at most half of each hour, and signed-in students keep their own
+slots. Refusals are logged to standard error, at most one line per reason and kind of
+sender and minute, and every upload that deleted reports logs their ids; no line
+carries report content.
+
+The recorded address comes from the listener, never from a header, so a client cannot
+choose it. Behind the documented reverse proxy, or a school NAT, every sender shares one
+address and therefore one hourly count and one unidentified upload at a time; the anonymous
+byte and report share, not the address, is the protection that holds there.
+
+Reports are stored compressed in the application database, so they follow its file
+protection, backups and restores. They are deleted 30 days after reception. Session
+retention deletes, with each deleted session, the reports sent during it and the reports its
+student sent without an active session after it opened and before the student's next
+remaining session opened; the deletion preview counts exactly those reports. Deleting a
+student account deletes every report attached to it. Unidentified reports stay until their
+30 days end or another report needs their room.
+
 ## Private state file protection
 
 Student state, credentials and input history are stored outside the project

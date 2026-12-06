@@ -286,7 +286,7 @@ export function createOperationsApplication(
         },
         installations.profileUpgradeDurable,
       );
-      activeSchema = "criterion-levels";
+      activeSchema = "problem-reports";
       return result;
     },
     async preview(input: PreviewInput) {

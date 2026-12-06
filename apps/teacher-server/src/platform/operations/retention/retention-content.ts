@@ -1,5 +1,6 @@
 import { hasEducationalStorage } from "./educational-retention.js";
 import { hasObservabilityStorage } from "./observability-retention.js";
+import { hasProblemReportStorage, PROBLEM_REPORTS_OF_RUN } from "./problem-report-retention.js";
 import { hasProfileStorage } from "./profile-retention.js";
 import { hasExternalIdentityStorage } from "./external-identity-retention.js";
 import type { SqliteApplicationDatabase } from "@marea/sqlite-storage";
@@ -70,6 +71,8 @@ function removeRows(database: SqliteApplicationDatabase, plan: RowPlan): number 
       ],
       plan.runIds,
     );
+  if (hasProblemReportStorage(database))
+    run([`DELETE FROM marea_problem_reports WHERE ${PROBLEM_REPORTS_OF_RUN}`], plan.runIds);
   run(RUN_DELETIONS, plan.runIds);
   run(SNAPSHOT_DELETIONS, plan.snapshotIds);
   if (hasProfileStorage(database))

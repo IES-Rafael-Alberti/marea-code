@@ -17,6 +17,7 @@ it.each([
   "learning-notes",
   "model-responses",
   "criterion-levels",
+  "problem-reports",
 ] as const)(
   "transfers %s with profile reset revisions and installation authority",
   async (schema) => {

@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { bunServe } from "./bun-serve.boundary.js";
+import { remoteAddressOf } from "../../product-http/remote-address.js";
 interface Socket {
   data: { request: Request; checking: boolean };
   close: ReturnType<typeof vi.fn>;
@@ -7,6 +8,7 @@ interface Socket {
   ping: ReturnType<typeof vi.fn>;
 }
 interface Listener {
+  requestIP: ReturnType<typeof vi.fn>;
   upgrade: ReturnType<typeof vi.fn>;
   timeout: ReturnType<typeof vi.fn>;
 }
@@ -44,7 +46,13 @@ function fixture() {
   });
   const host = bunServe({ hostname: "localhost", port: 9000, fetch });
   if (handlers === undefined) throw new Error("Missing listener");
-  const listener = { upgrade: vi.fn(() => true), timeout: vi.fn() };
+  const listener = {
+    requestIP: vi.fn<(request: Request) => { address: string } | null>(() => ({
+      address: "192.0.2.7",
+    })),
+    upgrade: vi.fn(() => true),
+    timeout: vi.fn(),
+  };
   const request = (path = "/api/v1/dashboard/live", method = "GET", upgrade = "websocket") =>
     new Request(`http://localhost:9000${path}`, { method, headers: { upgrade } });
   const socket = (): Socket => ({
@@ -164,4 +172,16 @@ it("notifies all supported successful mutations but never their GET counterparts
     expect(socket.send).toHaveBeenCalledExactlyOnceWith("changed");
   }
   await f.host.stop();
+});
+it("hands the application the peer address of each request, when the listener knows it", async () => {
+  const f = fixture();
+  const known = f.request("/v1/reports", "POST", "");
+  await f.handlers.fetch(known, f.listener);
+  expect(f.listener.requestIP).toHaveBeenCalledWith(known);
+  expect(f.fetch).toHaveBeenLastCalledWith(known);
+  expect(remoteAddressOf(known)).toBe("192.0.2.7");
+  f.listener.requestIP.mockReturnValue(null);
+  const unknown = f.request("/v1/reports", "POST", "");
+  await f.handlers.fetch(unknown, f.listener);
+  expect(remoteAddressOf(unknown)).toBeNull();
 });

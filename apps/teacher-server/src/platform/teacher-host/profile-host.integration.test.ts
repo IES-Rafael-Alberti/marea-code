@@ -50,6 +50,7 @@ const RELEASE_SCHEMAS = [
   ["learning-notes", 16],
   ["model-responses", 17],
   ["criterion-levels", 18],
+  ["problem-reports", 19],
 ] as const;
 
 it.each(RELEASE_SCHEMAS)(
