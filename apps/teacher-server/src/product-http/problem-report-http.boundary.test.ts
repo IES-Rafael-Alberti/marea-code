@@ -5,7 +5,8 @@ import type { AuthenticatedIdentity } from "../identity/contracts.js";
 import { TeacherDomainError } from "../identity/errors.js";
 import { SqliteProblemReportStore } from "../platform/persistence/sqlite-problem-report-store.js";
 import {
-  UNIDENTIFIED_REPORTS_PER_HOUR,
+  PROBLEM_REPORT_STORAGE_LIMITS,
+  UNIDENTIFIED_UPLOAD_LIMITS,
   type ProblemReportReceiver,
 } from "../problem-reports/contracts.js";
 import {
@@ -38,6 +39,7 @@ const student: AuthenticatedIdentity = {
 const teacher: AuthenticatedIdentity = { ...student, role: "teacher", userId: "t1" };
 const open: NodeSqliteTestDatabase[] = [];
 afterEach(() => {
+  vi.useRealTimers();
   for (const database of open.splice(0)) database.close();
 });
 
@@ -159,22 +161,55 @@ describe("problem report upload HTTP", () => {
     });
   });
 
-  it("asks a client over its rate limit to retry later", async () => {
+  it("refuses a client over its rate limit before reading its body", async () => {
     const { app } = setup();
-    for (let index = 0; index < UNIDENTIFIED_REPORTS_PER_HOUR; index++)
+    const { unidentifiedPerHour } = PROBLEM_REPORT_STORAGE_LIMITS;
+    for (let index = 0; index < unidentifiedPerHour; index++)
       expect((await app.fetch(upload(numbered(index)))).status).toBe(200);
-    expect(await send(app, upload(numbered(100)))).toEqual({
+    const pull = vi.fn();
+    const body = new ReadableStream<Uint8Array>({ pull }, { highWaterMark: 0 });
+    expect(await send(app, upload(body))).toEqual({
+      status: 429,
+      body: error("request.invalid", true),
+    });
+    expect(pull).not.toHaveBeenCalled();
+    // A student behind the same address keeps reporting.
+    expect((await app.fetch(upload(numbered(100), {}, SESSION_TOKEN))).status).toBe(200);
+  });
+
+  it("asks the client to retry later when the receiver refuses at the last moment", async () => {
+    const { app } = setup({ admits: () => true, receive: () => ({ state: "rate-limited" }) });
+    expect(await send(app, upload(gzip(reportJson())))).toEqual({
       status: 429,
       body: error("request.invalid", true),
     });
   });
 
   it("asks the client to retry later when storage is full", async () => {
-    const { app } = setup({ receive: () => ({ state: "full" }) });
+    const { app } = setup({ admits: () => true, receive: () => ({ state: "full" }) });
     expect(await send(app, upload(gzip(reportJson())))).toEqual({
       status: 503,
       body: error("server.error", true),
     });
+  });
+
+  it("reads less from senders without a session", async () => {
+    const { app } = setup();
+    const header = { "content-length": String(UNIDENTIFIED_UPLOAD_LIMITS.compressedBytes + 1) };
+    expect((await app.fetch(upload(gzip(reportJson()), header))).status).toBe(413);
+    // The same declaration is within a student's limit; only the body then disagrees with it.
+    expect((await app.fetch(upload(gzip(reportJson()), header, SESSION_TOKEN))).status).toBe(400);
+  });
+
+  it("answers a body still arriving at the deadline and frees its slot", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const { app } = setup();
+    const stalled = app.fetch(upload(new ReadableStream<Uint8Array>({ pull: () => undefined })));
+    await vi.advanceTimersByTimeAsync(UNIDENTIFIED_UPLOAD_LIMITS.deadlineMs);
+    const response = await stalled;
+    expect(response.status).toBe(408);
+    expect(await response.json()).toEqual(error("request.invalid", true));
+    expect((await app.fetch(upload(gzip(reportJson())))).status).toBe(200);
   });
 
   it("rejects the wrong type, an oversized body, an invalid report and a foreign host", async () => {
@@ -196,10 +231,10 @@ describe("problem report upload HTTP", () => {
     });
   });
 
-  it("reads at most two uploads at once and frees each slot when it ends", async () => {
+  it("keeps separate upload slots for students and for senders without a session", async () => {
     const { app } = setup();
     const releases: (() => void)[] = [];
-    const pending = (index: number) =>
+    const pending = (index: number, credential?: string) =>
       app.fetch(
         upload(
           new ReadableStream<Uint8Array>({
@@ -210,20 +245,25 @@ describe("problem report upload HTTP", () => {
               });
             },
           }),
+          {},
+          credential,
         ),
       );
-    const first = pending(1);
-    const second = pending(2);
-    expect(await send(app, upload(numbered(3)))).toEqual({
-      status: 503,
-      body: error("server.error", true),
-    });
+    const busy = { status: 503, body: error("server.error", true) };
+    const anonymous = pending(1);
+    expect(await send(app, upload(numbered(2)))).toEqual(busy);
+    // A busy anonymous slot never blocks a student, who has two.
+    const first = pending(3, SESSION_TOKEN);
+    const second = pending(4, SESSION_TOKEN);
+    expect(await send(app, upload(numbered(5), {}, SESSION_TOKEN))).toEqual(busy);
     for (const release of releases) release();
+    expect((await anonymous).status).toBe(200);
     expect((await first).status).toBe(200);
     expect((await second).status).toBe(200);
-    const third = pending(4);
-    expect((await app.fetch(upload(numbered(5)))).status).toBe(200);
-    releases[2]?.();
-    expect((await third).status).toBe(200);
+    // Every slot is free again.
+    const again = [pending(6), pending(7, SESSION_TOKEN), pending(8, SESSION_TOKEN)];
+    for (const release of releases.slice(3)) release();
+    for (const response of await Promise.all(again.map(async (response) => response)))
+      expect(response.status).toBe(200);
   });
 });

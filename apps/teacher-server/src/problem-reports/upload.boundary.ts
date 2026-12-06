@@ -2,17 +2,12 @@ import { createHash } from "node:crypto";
 import { promisify } from "node:util";
 import { gunzip } from "node:zlib";
 
-import {
-  MAX_PROBLEM_REPORT_BYTES,
-  MAX_PROBLEM_REPORT_UPLOAD_BYTES,
-  PROBLEM_REPORT_CONTENT_TYPE,
-  ProblemReportEnvelopeSchema,
-} from "@marea/protocol";
+import { PROBLEM_REPORT_CONTENT_TYPE, ProblemReportEnvelopeSchema } from "@marea/protocol";
 import * as z from "zod";
 
-import type { ProblemReportUpload } from "./contracts.js";
+import type { ProblemReportUpload, ProblemReportUploadLimits } from "./contracts.js";
 
-type Rejection = 400 | 413 | 415;
+type Rejection = 400 | 408 | 413 | 415;
 export type UploadResult =
   | { readonly ok: true; readonly upload: ProblemReportUpload }
   | { readonly ok: false; readonly status: Rejection };
@@ -30,19 +25,41 @@ function isGzip(contentType: string | null): boolean {
   return contentType?.split(";")[0]?.trim().toLowerCase() === PROBLEM_REPORT_CONTENT_TYPE;
 }
 
-/** Reads at most `maxBytes`, cancelling the stream as soon as it sends more. */
-async function readBounded(request: Request, maxBytes: number): Promise<Uint8Array | Rejection> {
-  if (Number(request.headers.get("content-length")) > maxBytes) return 413;
+/** A declared length must be plain digits; the body must then have exactly that length. */
+function declaredLength(request: Request): number | null {
+  const header = request.headers.get("content-length");
+  if (header === null) return null;
+  return /^\d+$/u.test(header) ? Number(header) : Number.NaN;
+}
+
+/**
+ * Reads at most `limits.compressedBytes` within `limits.deadlineMs`, cancelling the stream as soon
+ * as it sends more or takes longer, so a slow or endless body cannot hold an upload slot.
+ */
+async function readBounded(
+  request: Request,
+  limits: ProblemReportUploadLimits,
+): Promise<Uint8Array | Rejection> {
+  const declared = declaredLength(request);
+  if ((declared ?? 0) > limits.compressedBytes) return 413;
   const reader = (request.body ?? new Blob().stream()).getReader();
+  const stop = () => {
+    void reader.cancel().catch(() => {
+      // The answer must not depend on a hostile stream's cancel hook.
+    });
+  };
+  const timeout = new AbortController();
+  const deadline = setTimeout(() => {
+    timeout.abort();
+    stop();
+  }, limits.deadlineMs);
   const chunks: Uint8Array[] = [];
   let total = 0;
   try {
     for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) {
       total += chunk.value.byteLength;
-      if (total > maxBytes) {
-        void reader.cancel().catch(() => {
-          // The answer must not depend on a hostile stream's cancel hook.
-        });
+      if (total > limits.compressedBytes) {
+        stop();
         return 413;
       }
       chunks.push(chunk.value);
@@ -50,14 +67,18 @@ async function readBounded(request: Request, maxBytes: number): Promise<Uint8Arr
     // Stryker disable next-line BlockStatement: an undefined body then fails decompression with the same 400.
   } catch {
     return 400;
+  } finally {
+    clearTimeout(deadline);
   }
+  if (timeout.signal.aborted) return 408;
+  if (declared !== null && declared !== total) return 400;
   return Buffer.concat(chunks, total);
 }
 
-/** Decompresses into at most `MAX_PROBLEM_REPORT_BYTES`, failing as soon as it would exceed it. */
-async function decompress(compressed: Uint8Array): Promise<Buffer | Rejection> {
+/** Decompresses into at most `rawBytes`, failing as soon as it would exceed it. */
+async function decompress(compressed: Uint8Array, rawBytes: number): Promise<Buffer | Rejection> {
   try {
-    return await gunzipAsync(compressed, { maxOutputLength: MAX_PROBLEM_REPORT_BYTES });
+    return await gunzipAsync(compressed, { maxOutputLength: rawBytes });
   } catch (error) {
     return (error as { readonly code?: unknown }).code === "ERR_BUFFER_TOO_LARGE" ? 413 : 400;
   }
@@ -73,12 +94,15 @@ function parseJson(bytes: Buffer): unknown {
   // Stryker restore BlockStatement
 }
 
-/** Checks a gzip-compressed problem report without ever holding more than the protocol limits. */
-export async function readProblemReportUpload(request: Request): Promise<UploadResult> {
+/** Checks a gzip-compressed problem report without ever holding more than `limits`. */
+export async function readProblemReportUpload(
+  request: Request,
+  limits: ProblemReportUploadLimits,
+): Promise<UploadResult> {
   if (!isGzip(request.headers.get("content-type"))) return { ok: false, status: 415 };
-  const compressed = await readBounded(request, MAX_PROBLEM_REPORT_UPLOAD_BYTES);
+  const compressed = await readBounded(request, limits);
   if (typeof compressed === "number") return { ok: false, status: compressed };
-  const raw = await decompress(compressed);
+  const raw = await decompress(compressed, limits.rawBytes);
   if (typeof raw === "number") return { ok: false, status: raw };
   const value = parseJson(raw);
   const envelope = ProblemReportEnvelopeSchema.safeParse(value);

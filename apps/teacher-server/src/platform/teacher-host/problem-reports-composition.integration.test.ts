@@ -1,7 +1,7 @@
 import { createProblemReportsMigrationCatalog } from "@marea/sqlite-storage/catalogs";
 import { expect, it } from "vitest";
 
-import { PROBLEM_REPORT_RETENTION_MS } from "../../problem-reports/contracts.js";
+import { PROBLEM_REPORT_STORAGE_LIMITS } from "../../problem-reports/contracts.js";
 import { gzip, REPORT_ID, reportJson } from "../../problem-reports/problem-reports.fixture.js";
 import { BASE_URL, capabilitiesRequest } from "../../product-http/product-http.fixture.js";
 import { NOW, composedHost, login, seededDatabase } from "./teacher-services.fixture.js";
@@ -52,7 +52,9 @@ it("stores a signed-in student's report end to end and purges old reports on sta
     student_id: "s1",
     class_id: "class:one",
   });
-  const expired = new Date(Date.parse(NOW) - PROBLEM_REPORT_RETENTION_MS - 1).toISOString();
+  const expired = new Date(
+    Date.parse(NOW) - PROBLEM_REPORT_STORAGE_LIMITS.retentionMs - 1,
+  ).toISOString();
   insertReceived(host.database, "report:expired", expired);
   host.composed.evaluations.recoverAfterExclusiveStartup();
   expect(

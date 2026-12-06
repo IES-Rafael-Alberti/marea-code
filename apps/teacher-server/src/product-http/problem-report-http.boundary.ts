@@ -3,9 +3,11 @@ import { parseBearerCredential } from "@marea/transport-server";
 import type { Hono, MiddlewareHandler } from "hono";
 
 import {
-  MAX_CONCURRENT_PROBLEM_REPORT_UPLOADS,
+  IDENTIFIED_UPLOAD_LIMITS,
+  PROBLEM_REPORT_UPLOAD_SLOTS,
+  UNIDENTIFIED_UPLOAD_LIMITS,
   type ProblemReportReceiver,
-  type ReceivedProblemReport,
+  type ProblemReportStudent,
 } from "../problem-reports/contracts.js";
 import { readProblemReportUpload } from "../problem-reports/upload.boundary.js";
 import type { ProductIdentityService } from "./contracts.js";
@@ -17,12 +19,13 @@ const REJECTIONS = {
   "rate-limited": () => protocolError(429, "request.invalid", true),
   full: () => protocolError(503, "server.error", true),
 } as const;
+const busy = () => protocolError(503, "server.error", true);
 
 /** A missing, invalid or non-student credential sends the report without an identity. */
 function studentOf(
   identity: Pick<ProductIdentityService, "authenticate">,
   request: Request,
-): ReceivedProblemReport["student"] {
+): ProblemReportStudent {
   const token = parseBearerCredential(request.headers.get("authorization") ?? undefined);
   if (token === undefined) return null;
   try {
@@ -33,30 +36,35 @@ function studentOf(
   }
 }
 
+/**
+ * Identified and unidentified uploads have separate slots, so anonymous senders cannot keep a
+ * student from reporting. A sender over its rate limit is refused before its body is read.
+ */
 export function registerProblemReportRoute(options: {
   readonly app: Hono;
   readonly policy: MiddlewareHandler;
   readonly identity: Pick<ProductIdentityService, "authenticate">;
   readonly reports: ProblemReportReceiver;
 }): void {
-  let uploads = 0;
+  const uploads = { identified: 0, unidentified: 0 };
   options.app.post(PROBLEM_REPORT_PATH, options.policy, async (context) => {
-    if (uploads >= MAX_CONCURRENT_PROBLEM_REPORT_UPLOADS)
-      return protocolError(503, "server.error", true);
-    uploads += 1;
+    const request = context.req.raw;
+    const student = studentOf(options.identity, request);
+    const remoteAddress = remoteAddressOf(request);
+    const kind = student === null ? "unidentified" : "identified";
+    if (uploads[kind] >= PROBLEM_REPORT_UPLOAD_SLOTS[kind]) return busy();
+    if (!options.reports.admits(student, remoteAddress)) return REJECTIONS["rate-limited"]();
+    uploads[kind] += 1;
     try {
-      const request = context.req.raw;
-      const student = studentOf(options.identity, request);
-      const parsed = await readProblemReportUpload(request);
-      if (!parsed.ok) return protocolError(parsed.status, "request.invalid", false);
-      const outcome = options.reports.receive({
-        ...parsed.upload,
-        student,
-        remoteAddress: remoteAddressOf(request),
-      });
+      const parsed = await readProblemReportUpload(
+        request,
+        student === null ? UNIDENTIFIED_UPLOAD_LIMITS : IDENTIFIED_UPLOAD_LIMITS,
+      );
+      if (!parsed.ok) return protocolError(parsed.status, "request.invalid", parsed.status === 408);
+      const outcome = options.reports.receive({ ...parsed.upload, student, remoteAddress });
       return "receipt" in outcome ? jsonResponse(outcome.receipt) : REJECTIONS[outcome.state]();
     } finally {
-      uploads -= 1;
+      uploads[kind] -= 1;
     }
   });
 }

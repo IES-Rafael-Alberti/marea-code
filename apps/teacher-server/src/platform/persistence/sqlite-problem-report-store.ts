@@ -6,12 +6,12 @@ import type { SqliteApplicationDatabase, SqliteRow } from "@marea/sqlite-storage
 
 import type { Clock } from "../../identity/contracts.js";
 import {
-  IDENTIFIED_REPORTS_PER_DAY,
-  MAX_STORED_PROBLEM_REPORT_BYTES,
-  PROBLEM_REPORT_RETENTION_MS,
-  UNIDENTIFIED_REPORTS_PER_HOUR,
+  PROBLEM_REPORT_ROW_BYTES,
+  PROBLEM_REPORT_STORAGE_LIMITS,
   type ProblemReportOutcome,
   type ProblemReportReceiver,
+  type ProblemReportStorageLimits,
+  type ProblemReportStudent,
   type ProblemReportSummary,
   type ReceivedProblemReport,
   type StoredProblemReport,
@@ -20,11 +20,34 @@ import { requiredRow, rowInteger, rowNullableText, rowText } from "./row-parser.
 
 const HOUR_MS = 3_600_000;
 const gunzipAsync = promisify(gunzip);
-const SUMMARY = `SELECT reports.*, users.display_name AS student_display_name
+/** Every column but the body, so listing never loads report contents. */
+const SUMMARY = `SELECT reports.report_id, reports.received_at, reports.created_at,
+    reports.student_id, users.display_name AS student_display_name, reports.class_id,
+    reports.run_id, reports.remote_address, reports.message, reports.client_version,
+    reports.client_platform, reports.compressed_bytes, reports.raw_bytes
   FROM marea_problem_reports reports LEFT JOIN marea_users users ON users.id = reports.student_id`;
+/** What a stored report counts against the storage limits. */
+const STORED_BYTES = `compressed_bytes + length(CAST(COALESCE(message, '') AS BLOB)) + ${String(PROBLEM_REPORT_ROW_BYTES)}`;
+
+interface Usage {
+  readonly bytes: number;
+  readonly reports: number;
+}
 
 function before(now: string, milliseconds: number): string {
   return new Date(Date.parse(now) - milliseconds).toISOString();
+}
+
+function sizeOf(report: ReceivedProblemReport): number {
+  return (
+    report.compressed.byteLength +
+    Buffer.byteLength(report.envelope.message ?? "") +
+    PROBLEM_REPORT_ROW_BYTES
+  );
+}
+
+function fits(usage: Usage, size: number, bytes: number, reports: number): boolean {
+  return usage.bytes + size <= bytes && usage.reports < reports;
 }
 
 function summaryOf(row: SqliteRow): ProblemReportSummary {
@@ -62,31 +85,32 @@ export class SqliteProblemReportStore implements ProblemReportReceiver {
   public constructor(
     private readonly database: SqliteApplicationDatabase,
     private readonly clock: Clock,
+    private readonly limits: ProblemReportStorageLimits = PROBLEM_REPORT_STORAGE_LIMITS,
   ) {}
 
-  public receive(report: ReceivedProblemReport): ProblemReportOutcome {
+  public admits(student: ProblemReportStudent, remoteAddress: string | null): boolean {
+    return this.recentCount(student, remoteAddress, this.clock.now()) < this.allowed(student);
+  }
+
+  public receive(input: ReceivedProblemReport): ProblemReportOutcome {
     const now = this.clock.now();
     return this.database.transaction(() => {
       this.deleteExpired(now);
       const existing = this.database.readOne(
         "SELECT report_id, received_at, student_id, content_sha256 FROM marea_problem_reports WHERE report_id = ?1",
-        [report.envelope.reportId],
+        [input.envelope.reportId],
       );
       if (existing !== undefined)
-        return existing.content_sha256 === report.sha256
+        return existing.content_sha256 === input.sha256
           ? { state: "repeated", receipt: receiptOf(existing) }
           : { state: "conflict" };
-      if (this.recentCount(report, now) >= this.allowed(report)) return { state: "rate-limited" };
-      const stored = rowInteger(
-        requiredRow(
-          this.database.readOne(
-            "SELECT COALESCE(SUM(compressed_bytes), 0) AS bytes FROM marea_problem_reports",
-          ),
-        ),
-        "bytes",
-      );
-      if (stored + report.compressed.byteLength > MAX_STORED_PROBLEM_REPORT_BYTES)
-        return { state: "full" };
+      // The account may have been deleted since the session was checked.
+      const report = { ...input, student: this.liveStudent(input.student) };
+      if (
+        this.recentCount(report.student, report.remoteAddress, now) >= this.allowed(report.student)
+      )
+        return { state: "rate-limited" };
+      if (!this.makeRoom(report)) return { state: "full" };
       return { state: "stored", receipt: receiptOf(this.insert(report, now)) };
     });
   }
@@ -96,7 +120,7 @@ export class SqliteProblemReportStore implements ProblemReportReceiver {
     return this.database.transaction(() => this.deleteExpired(this.clock.now()));
   }
 
-  /** Reports received in `[from, to)`, oldest first. */
+  /** Reports received in `[from, to)`, oldest first, without their contents. */
   public listReceived(from: string, to: string): readonly ProblemReportSummary[] {
     return this.database
       .readAll(
@@ -110,36 +134,108 @@ export class SqliteProblemReportStore implements ProblemReportReceiver {
   public async read(reportId: string): Promise<StoredProblemReport | undefined> {
     const row = this.database.readOne(`${SUMMARY} WHERE reports.report_id = ?1`, [reportId]);
     if (row === undefined) return undefined;
-    const json = await gunzipAsync(row.report as Uint8Array, {
-      maxOutputLength: MAX_PROBLEM_REPORT_BYTES,
-    });
+    const body = requiredRow(
+      this.database.readOne("SELECT report FROM marea_problem_reports WHERE report_id = ?1", [
+        reportId,
+      ]),
+    ).report as Uint8Array;
+    const json = await gunzipAsync(body, { maxOutputLength: MAX_PROBLEM_REPORT_BYTES });
     return { ...summaryOf(row), json: json.toString() };
   }
 
   private deleteExpired(now: string): number {
     return this.database.readAll(
       "DELETE FROM marea_problem_reports WHERE received_at < ?1 RETURNING 1",
-      [before(now, PROBLEM_REPORT_RETENTION_MS)],
+      [before(now, this.limits.retentionMs)],
     ).length;
   }
 
-  private allowed(report: ReceivedProblemReport): number {
-    return report.student === null ? UNIDENTIFIED_REPORTS_PER_HOUR : IDENTIFIED_REPORTS_PER_DAY;
+  private liveStudent(student: ProblemReportStudent): ProblemReportStudent {
+    return student !== null &&
+      this.database.readOne("SELECT 1 FROM marea_users WHERE id = ?1", [student.userId]) !==
+        undefined
+      ? student
+      : null;
   }
 
-  private recentCount(report: ReceivedProblemReport, now: string): number {
+  private allowed(student: ProblemReportStudent): number {
+    return student === null ? this.limits.unidentifiedPerHour : this.limits.identifiedPerDay;
+  }
+
+  private recentCount(
+    student: ProblemReportStudent,
+    remoteAddress: string | null,
+    now: string,
+  ): number {
     const row =
-      report.student === null
+      student === null
         ? this.database.readOne(
             `SELECT COUNT(*) AS count FROM marea_problem_reports
               WHERE student_id IS NULL AND remote_address IS ?1 AND received_at > ?2`,
-            [report.remoteAddress, before(now, HOUR_MS)],
+            [remoteAddress, before(now, HOUR_MS)],
           )
         : this.database.readOne(
             "SELECT COUNT(*) AS count FROM marea_problem_reports WHERE student_id = ?1 AND received_at > ?2",
-            [report.student.userId, before(now, 24 * HOUR_MS)],
+            [student.userId, before(now, 24 * HOUR_MS)],
           );
     return rowInteger(requiredRow(row), "count");
+  }
+
+  private usage(filter: "" | "WHERE student_id IS NULL"): Usage {
+    const row = requiredRow(
+      this.database.readOne(
+        `SELECT COALESCE(SUM(${STORED_BYTES}), 0) AS bytes, COUNT(*) AS reports
+          FROM marea_problem_reports ${filter}`,
+      ),
+    );
+    return { bytes: rowInteger(row, "bytes"), reports: rowInteger(row, "reports") };
+  }
+
+  /** Pages in use: what a compacted backup copies. */
+  private databaseBytes(): number {
+    return rowInteger(
+      requiredRow(
+        this.database.readOne(
+          `SELECT (page_count - freelist_count) * page_size AS bytes
+            FROM pragma_page_count(), pragma_freelist_count(), pragma_page_size()`,
+        ),
+      ),
+      "bytes",
+    );
+  }
+
+  /**
+   * Whether the report fits. Unidentified reports must fit their own share; an identified report
+   * deletes the oldest unidentified ones until it fits, and only when it can fit at all.
+   */
+  private makeRoom(report: ReceivedProblemReport): boolean {
+    const size = sizeOf(report);
+    if (this.databaseBytes() + size > this.limits.databaseBytes) return false;
+    const { storedBytes, storedReports } = this.limits;
+    let all = this.usage("");
+    const unidentified = this.usage("WHERE student_id IS NULL");
+    if (report.student === null)
+      return (
+        fits(unidentified, size, this.limits.unidentifiedBytes, this.limits.unidentifiedReports) &&
+        fits(all, size, storedBytes, storedReports)
+      );
+    const identified = {
+      bytes: all.bytes - unidentified.bytes,
+      reports: all.reports - unidentified.reports,
+    };
+    if (!fits(identified, size, storedBytes, storedReports)) return false;
+    const oldest = this.database.readAll(
+      `SELECT report_id, ${STORED_BYTES} AS bytes FROM marea_problem_reports
+        WHERE student_id IS NULL ORDER BY received_at, report_id`,
+    );
+    for (const row of oldest) {
+      if (fits(all, size, storedBytes, storedReports)) break;
+      this.database.execute("DELETE FROM marea_problem_reports WHERE report_id = ?1", [
+        rowText(row, "report_id"),
+      ]);
+      all = { bytes: all.bytes - rowInteger(row, "bytes"), reports: all.reports - 1 };
+    }
+    return true;
   }
 
   private insert(report: ReceivedProblemReport, now: string): SqliteRow {

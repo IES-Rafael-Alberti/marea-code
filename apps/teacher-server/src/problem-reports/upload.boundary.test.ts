@@ -1,15 +1,33 @@
 import { createHash } from "node:crypto";
 import { gzipSync } from "node:zlib";
 
-import { MAX_PROBLEM_REPORT_BYTES, MAX_PROBLEM_REPORT_UPLOAD_BYTES } from "@marea/protocol";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
+import {
+  IDENTIFIED_UPLOAD_LIMITS,
+  PROBLEM_REPORT_UPLOAD_SLOTS,
+  UNIDENTIFIED_UPLOAD_LIMITS,
+  type ProblemReportUploadLimits,
+} from "./contracts.js";
 import { CREATED_AT, gzip, REPORT_ID, reportJson } from "./problem-reports.fixture.js";
 import { readProblemReportUpload } from "./upload.boundary.js";
+
+const BODY = gzip(reportJson());
+/** Small limits so every boundary is exercised cheaply; the defaults are pinned below. */
+const LIMITS: ProblemReportUploadLimits = {
+  compressedBytes: BODY.byteLength,
+  rawBytes: 4_000,
+  deadlineMs: 60_000,
+};
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 function upload(
   body: BodyInit | null,
   headers: Readonly<Record<string, string>> = { "content-type": "application/gzip" },
+  limits: ProblemReportUploadLimits = LIMITS,
 ) {
   return readProblemReportUpload(
     new Request("http://teacher.test/v1/reports", {
@@ -18,8 +36,14 @@ function upload(
       headers,
       duplex: "half",
     } as RequestInit),
+    limits,
   );
 }
+
+const declared = (length: string) => ({
+  "content-type": "application/gzip",
+  "content-length": length,
+});
 
 /** A report padded so that its JSON is exactly `bytes` long. */
 function reportOfSize(bytes: number): string {
@@ -43,21 +67,34 @@ function chunked(chunks: readonly Uint8Array[], cancel = vi.fn()) {
 }
 
 describe("readProblemReportUpload", () => {
+  it("allows a signed-in student the protocol limits and anyone else less", () => {
+    expect(IDENTIFIED_UPLOAD_LIMITS).toEqual({
+      compressedBytes: 16_777_216,
+      rawBytes: 33_554_432,
+      deadlineMs: 60_000,
+    });
+    expect(UNIDENTIFIED_UPLOAD_LIMITS).toEqual({
+      compressedBytes: 4_194_304,
+      rawBytes: 16_777_216,
+      deadlineMs: 60_000,
+    });
+    expect(PROBLEM_REPORT_UPLOAD_SLOTS).toEqual({ identified: 2, unidentified: 1 });
+  });
+
   it("returns the checked envelope, client, sizes and digest of a valid report", async () => {
     const json = reportJson();
-    const body = gzip(json);
-    expect(await upload(body)).toEqual({
+    expect(await upload(BODY)).toEqual({
       ok: true,
       upload: {
         envelope: JSON.parse(json) as object,
         clientVersion: "0.1.0-preview.53",
         clientPlatform: "linux-x64",
-        compressed: Buffer.from(body),
+        compressed: Buffer.from(BODY),
         rawBytes: Buffer.byteLength(json),
         sha256: createHash("sha256").update(json).digest("hex"),
       },
     });
-    const parsed = await upload(body);
+    const parsed = await upload(BODY);
     expect(parsed.ok && parsed.upload.envelope).toMatchObject({
       reportId: REPORT_ID,
       createdAt: CREATED_AT,
@@ -65,55 +102,95 @@ describe("readProblemReportUpload", () => {
   });
 
   it("accepts only the gzip content type, in any case and with parameters", async () => {
-    const body = gzip(reportJson());
     for (const contentType of ["application/json", "application/gzipx", "text/plain"])
-      expect(await upload(body, { "content-type": contentType })).toEqual({
+      expect(await upload(BODY, { "content-type": contentType })).toEqual({
         ok: false,
         status: 415,
       });
-    expect(await upload(body, {})).toEqual({ ok: false, status: 415 });
-    expect((await upload(body, { "content-type": " Application/GZIP ; charset=binary" })).ok).toBe(
+    expect(await upload(BODY, {})).toEqual({ ok: false, status: 415 });
+    expect((await upload(BODY, { "content-type": " Application/GZIP ; charset=binary" })).ok).toBe(
       true,
     );
   });
 
   it("refuses a declared length over the upload limit before reading the body", async () => {
-    const { stream, cancel } = chunked([gzip(reportJson())]);
+    const { stream, cancel } = chunked([BODY]);
     const pulled = vi.spyOn(stream, "getReader");
-    expect(
-      await upload(stream, {
-        "content-type": "application/gzip",
-        "content-length": String(MAX_PROBLEM_REPORT_UPLOAD_BYTES + 1),
-      }),
-    ).toEqual({ ok: false, status: 413 });
+    expect(await upload(stream, declared(String(BODY.byteLength + 1)))).toEqual({
+      ok: false,
+      status: 413,
+    });
     expect(pulled).not.toHaveBeenCalled();
     expect(cancel).not.toHaveBeenCalled();
+    expect((await upload(BODY, declared(String(BODY.byteLength)))).ok).toBe(true);
+  });
+
+  it("accepts only a declared length of plain digits that matches the body", async () => {
+    const length = BODY.byteLength;
+    for (const header of [
+      `0x${length.toString(16)}`,
+      `${String(length)}x`,
+      `+${String(length)}`,
+      "abc",
+      String(length - 1),
+    ])
+      expect(await upload(BODY, declared(header))).toEqual({ ok: false, status: 400 });
+    // A shorter body than declared is incomplete.
     expect(
-      (
-        await upload(gzip(reportJson()), {
-          "content-type": "application/gzip",
-          "content-length": String(MAX_PROBLEM_REPORT_UPLOAD_BYTES),
-        })
-      ).ok,
-    ).toBe(true);
+      await upload(BODY, declared(String(length)), { ...LIMITS, compressedBytes: length + 1 }),
+    ).toMatchObject({ ok: true });
+    expect(await upload(BODY.subarray(0, length - 1), declared(String(length)))).toEqual({
+      ok: false,
+      status: 400,
+    });
   });
 
   it("stops reading and cancels a body that grows past the upload limit", async () => {
-    const half = MAX_PROBLEM_REPORT_UPLOAD_BYTES / 2;
-    const over = chunked([new Uint8Array(half), new Uint8Array(half + 1), new Uint8Array(1)]);
-    expect(await upload(over.stream)).toEqual({ ok: false, status: 413 });
+    const limits = { ...LIMITS, compressedBytes: 10 };
+    const over = chunked([new Uint8Array(5), new Uint8Array(6), new Uint8Array(1)]);
+    expect(await upload(over.stream, undefined, limits)).toEqual({ ok: false, status: 413 });
     expect(over.cancel).toHaveBeenCalledOnce();
     // Exactly the limit is read completely; it is then rejected only as an invalid gzip stream.
-    const exact = chunked([new Uint8Array(half), new Uint8Array(half)]);
-    expect(await upload(exact.stream)).toEqual({ ok: false, status: 400 });
+    const exact = chunked([new Uint8Array(5), new Uint8Array(5)]);
+    expect(await upload(exact.stream, undefined, limits)).toEqual({ ok: false, status: 400 });
     expect(exact.cancel).not.toHaveBeenCalled();
   });
 
   it("still answers when cancelling the oversized body fails", async () => {
     const cancel = vi.fn(() => Promise.reject(new Error("hostile cancel")));
-    const { stream } = chunked([new Uint8Array(MAX_PROBLEM_REPORT_UPLOAD_BYTES + 1)], cancel);
+    const { stream } = chunked([new Uint8Array(BODY.byteLength + 1)], cancel);
     expect(await upload(stream)).toEqual({ ok: false, status: 413 });
     expect(cancel).toHaveBeenCalledOnce();
+  });
+
+  it("gives up on a body still arriving at the deadline and cancels it", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const cancel = vi.fn();
+    const stalled = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(BODY.subarray(0, 10));
+      },
+      cancel,
+    });
+    let result: Awaited<ReturnType<typeof upload>> | undefined;
+    void upload(stalled).then((value) => {
+      result = value;
+    });
+    await vi.advanceTimersByTimeAsync(59_999);
+    expect(result).toBeUndefined();
+    expect(cancel).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    await vi.waitFor(() => {
+      expect(result).toEqual({ ok: false, status: 408 });
+    });
+    expect(cancel).toHaveBeenCalledOnce();
+  });
+
+  it("stops the deadline as soon as the body has arrived, whatever the outcome", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    expect((await upload(BODY)).ok).toBe(true);
+    expect(await upload(new Uint8Array(BODY.byteLength + 1))).toEqual({ ok: false, status: 413 });
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it("rejects a missing or broken body as invalid", async () => {
@@ -126,10 +203,11 @@ describe("readProblemReportUpload", () => {
     expect(await upload(broken)).toEqual({ ok: false, status: 400 });
   });
 
-  it("decompresses up to the report limit and refuses one byte more", async () => {
-    const exact = await upload(gzip(reportOfSize(MAX_PROBLEM_REPORT_BYTES)));
-    expect(exact.ok && exact.upload.rawBytes).toBe(MAX_PROBLEM_REPORT_BYTES);
-    expect(await upload(gzip(reportOfSize(MAX_PROBLEM_REPORT_BYTES + 1)))).toEqual({
+  it("decompresses up to the given limit and refuses one byte more", async () => {
+    const limits = { ...LIMITS, compressedBytes: 1_000_000 };
+    const exact = await upload(gzip(reportOfSize(4_000)), undefined, limits);
+    expect(exact.ok && exact.upload.rawBytes).toBe(4_000);
+    expect(await upload(gzip(reportOfSize(4_001)), undefined, limits)).toEqual({
       ok: false,
       status: 413,
     });
@@ -138,19 +216,25 @@ describe("readProblemReportUpload", () => {
   it("rejects bodies that are not gzip, UTF-8, JSON or a report envelope", async () => {
     for (const body of [
       new TextEncoder().encode(reportJson()),
-      gzip(reportJson()).subarray(0, 20),
+      BODY.subarray(0, 20),
       new Uint8Array(gzipSync(Buffer.from([0x7b, 0xff, 0x7d]))),
       gzip("{not json"),
       gzip(""),
       gzip(reportJson({ formatVersion: 2 })),
       gzip("null"),
     ])
-      expect(await upload(body)).toEqual({ ok: false, status: 400 });
+      expect(await upload(body, undefined, { ...LIMITS, compressedBytes: 1_000_000 })).toEqual({
+        ok: false,
+        status: 400,
+      });
   });
 
   it("keeps short client texts and ignores anything else", async () => {
     const client = async (value: object | string | undefined) => {
-      const parsed = await upload(gzip(reportJson({ client: value })));
+      const parsed = await upload(gzip(reportJson({ client: value })), undefined, {
+        ...LIMITS,
+        compressedBytes: 1_000_000,
+      });
       return parsed.ok ? [parsed.upload.clientVersion, parsed.upload.clientPlatform] : parsed;
     };
     expect(await client({ version: "v".repeat(128), platform: "win32-x64" })).toEqual([

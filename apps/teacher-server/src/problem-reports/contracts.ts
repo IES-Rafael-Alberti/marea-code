@@ -1,15 +1,68 @@
-import type { ProblemReportEnvelope, ProblemReportReceipt } from "@marea/protocol";
+import {
+  MAX_PROBLEM_REPORT_BYTES,
+  MAX_PROBLEM_REPORT_UPLOAD_BYTES,
+  type ProblemReportEnvelope,
+  type ProblemReportReceipt,
+} from "@marea/protocol";
 
-/** Reports older than this are deleted when a report arrives and when the server starts. */
-export const PROBLEM_REPORT_RETENTION_MS = 30 * 24 * 60 * 60 * 1_000;
-/** Reports without a valid student session, per remote address and rolling hour. */
-export const UNIDENTIFIED_REPORTS_PER_HOUR = 10;
-/** Reports of one signed-in student per rolling day. */
-export const IDENTIFIED_REPORTS_PER_DAY = 30;
-/** Compressed bytes of every stored report together, well below the 256 MiB backup limit. */
-export const MAX_STORED_PROBLEM_REPORT_BYTES = 64 * 1_048_576;
-/** Uploads read and decompressed at the same time; more wait for the client to retry. */
-export const MAX_CONCURRENT_PROBLEM_REPORT_UPLOADS = 2;
+const MIB = 1_048_576;
+
+/** How long, and how much, one upload may take to arrive and decompress. */
+export interface ProblemReportUploadLimits {
+  readonly compressedBytes: number;
+  readonly rawBytes: number;
+  readonly deadlineMs: number;
+}
+
+/** A signed-in student may send everything the protocol allows. */
+export const IDENTIFIED_UPLOAD_LIMITS: ProblemReportUploadLimits = {
+  compressedBytes: MAX_PROBLEM_REPORT_UPLOAD_BYTES,
+  rawBytes: MAX_PROBLEM_REPORT_BYTES,
+  deadlineMs: 60_000,
+};
+
+/** Anyone can send without a session, so those uploads cost less memory and CPU. */
+export const UNIDENTIFIED_UPLOAD_LIMITS: ProblemReportUploadLimits = {
+  compressedBytes: 4 * MIB,
+  rawBytes: 16 * MIB,
+  deadlineMs: 60_000,
+};
+
+/** Uploads read at the same time; unidentified ones never take a student's slot. */
+export const PROBLEM_REPORT_UPLOAD_SLOTS = { identified: 2, unidentified: 1 } as const;
+
+/**
+ * What stored reports may occupy. A report counts its compressed body, its message and a fixed
+ * allowance for the other columns. Unidentified reports have their own smaller share, and an
+ * identified report evicts the oldest unidentified ones when it needs their room.
+ */
+export interface ProblemReportStorageLimits {
+  readonly retentionMs: number;
+  /** Unidentified reports per remote address and rolling hour. */
+  readonly unidentifiedPerHour: number;
+  /** Reports of one signed-in student per rolling day. */
+  readonly identifiedPerDay: number;
+  readonly storedBytes: number;
+  readonly storedReports: number;
+  readonly unidentifiedBytes: number;
+  readonly unidentifiedReports: number;
+  /** Database pages in use, so a backup stays below its 256 MiB limit. */
+  readonly databaseBytes: number;
+}
+
+export const PROBLEM_REPORT_STORAGE_LIMITS: ProblemReportStorageLimits = {
+  retentionMs: 30 * 24 * 60 * 60 * 1_000,
+  unidentifiedPerHour: 20,
+  identifiedPerDay: 30,
+  storedBytes: 64 * MIB,
+  storedReports: 1_000,
+  unidentifiedBytes: 16 * MIB,
+  unidentifiedReports: 200,
+  databaseBytes: 192 * MIB,
+};
+
+/** The allowance for the columns besides the body and the message. */
+export const PROBLEM_REPORT_ROW_BYTES = 1_024;
 
 /** A report that passed the size and envelope checks, before it is stored. */
 export interface ProblemReportUpload {
@@ -23,9 +76,14 @@ export interface ProblemReportUpload {
   readonly sha256: string;
 }
 
+/** Present only for a valid student session. */
+export type ProblemReportStudent = {
+  readonly userId: string;
+  readonly classId: string | null;
+} | null;
+
 export interface ReceivedProblemReport extends ProblemReportUpload {
-  /** Present only for a valid student session. */
-  readonly student: { readonly userId: string; readonly classId: string | null } | null;
+  readonly student: ProblemReportStudent;
   readonly remoteAddress: string | null;
 }
 
@@ -57,5 +115,7 @@ export interface StoredProblemReport extends ProblemReportSummary {
 }
 
 export interface ProblemReportReceiver {
+  /** False when the sender is already over its rate limit, so its body need not be read. */
+  admits(student: ProblemReportStudent, remoteAddress: string | null): boolean;
   receive(report: ReceivedProblemReport): ProblemReportOutcome;
 }
