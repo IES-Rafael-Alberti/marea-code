@@ -22,17 +22,18 @@ import { SqliteProblemReportStore } from "./sqlite-problem-report-store.js";
 
 afterEach(closeStores);
 
+const DAY_MS = 86_400_000;
+
 describe("SqliteProblemReportStore storage limits", () => {
   it("defaults to the documented storage limits", () => {
     expect(PROBLEM_REPORT_STORAGE_LIMITS).toEqual({
       retentionMs: 2_592_000_000,
-      unidentifiedPerHour: 20,
-      identifiedPerDay: 30,
       storedBytes: 67_108_864,
       storedReports: 1_000,
       unidentifiedBytes: 16_777_216,
       unidentifiedReports: 200,
       studentBytes: 20_971_520,
+      studentReports: 40,
       databaseBytes: 201_326_592,
     });
   });
@@ -84,7 +85,13 @@ describe("SqliteProblemReportStore storage limits", () => {
     f.at(shift(10));
     expect(f.store.receive(sized(10, 100, { student: S1 })).state).toBe("stored");
     expect(stored(f)).toEqual([id(1), id(2), id(3), id(10)]);
-    expect(f.store.receive(sized(11, 100 + SIZE, { student: S1 })).state).toBe("stored");
+    expect(f.store.receive(sized(11, 100 + SIZE, { student: S1 }))).toMatchObject({
+      state: "stored",
+      evicted: [
+        { reportId: id(1), reason: "stored" },
+        { reportId: id(2), reason: "stored" },
+      ],
+    });
     expect(stored(f)).toEqual([id(3), id(10), id(11)]);
     expect(f.store.receive(sized(12, 100, { student: S1 })).state).toBe("stored");
     expect(stored(f)).toEqual([id(10), id(11), id(12)]);
@@ -133,12 +140,14 @@ describe("SqliteProblemReportStore storage limits", () => {
     // Even without every unidentified report the database stays too large: nothing changes.
     expect(limited(used - 100_000).receive(report)).toEqual(full("database"));
     expect(stored(f)).toEqual([id(1), id(2), id(3)]);
-    expect(limited(used + sizeOf(report) - 1).receive(report).state).toBe("stored");
+    expect(limited(used + sizeOf(report) - 1).receive(report)).toMatchObject({
+      evicted: [{ reportId: id(1), reason: "database" }],
+    });
     expect(stored(f)).toEqual([id(2), id(3), id(4)]);
   });
 
-  it("makes a student's report evict that student's oldest reports first", () => {
-    const f = setup({ studentBytes: 2 * SIZE, storedBytes: 4 * SIZE });
+  it("makes a student's report evict that student's reports older than a day first", () => {
+    const f = setup({ studentBytes: 2 * SIZE, storedBytes: 6 * SIZE });
     const S2 = { userId: "s2", classId: null };
     for (const [index, student] of [
       [1, null],
@@ -149,18 +158,42 @@ describe("SqliteProblemReportStore storage limits", () => {
       f.at(shift(index));
       f.store.receive(sized(index, 100, { student }));
     }
-    f.at(shift(5));
-    expect(f.store.receive(sized(5, 100, { student: S1 })).state).toBe("stored");
+    f.at(shift(DAY_MS + 3));
     // Only S1's oldest report made room; the unidentified one and S2's stay.
+    expect(f.store.receive(sized(5, 100, { student: S1 }))).toMatchObject({
+      state: "stored",
+      evicted: [{ reportId: id(2), reason: "student-share" }],
+    });
     expect(stored(f)).toEqual([id(1), id(3), id(4), id(5)]);
-    // A report of exactly the share replaces all of S1's reports.
-    f.at(shift(6));
-    expect(f.store.receive(sized(6, 100 + SIZE, { student: S1 })).state).toBe("stored");
-    expect(stored(f)).toEqual([id(1), id(3), id(6)]);
-    // One byte more never fits, and nothing is deleted for it.
-    f.at(shift(7));
-    expect(f.store.receive(sized(7, 101 + SIZE, { student: S1 }))).toEqual(full("student-share"));
-    expect(stored(f)).toEqual([id(1), id(3), id(6)]);
+    // Reports younger than a day stay for the daily bundle, so the new one is refused.
+    expect(f.store.receive(sized(6, 100, { student: S1 }))).toEqual(full("student-share"));
+    expect(stored(f)).toEqual([id(1), id(3), id(4), id(5)]);
+    // Exactly a day old is old enough.
+    f.at(shift(DAY_MS + 4));
+    expect(f.store.receive(sized(6, 100, { student: S1 })).state).toBe("stored");
+    expect(stored(f)).toEqual([id(1), id(3), id(5), id(6)]);
+  });
+
+  it("keeps each student to a number of stored reports the same way", () => {
+    const f = setup({ studentReports: 2 });
+    f.store.receive(sized(1, 100, { student: S1 }));
+    f.at(shift(1));
+    f.store.receive(sized(2, 100, { student: S1 }));
+    f.at(shift(DAY_MS));
+    expect(f.store.receive(sized(3, 100, { student: S1 }))).toMatchObject({
+      evicted: [{ reportId: id(1), reason: "student-share" }],
+    });
+    expect(f.store.receive(sized(4, 100, { student: S1 }))).toEqual(full("student-share"));
+    expect(stored(f)).toEqual([id(2), id(3)]);
+  });
+
+  it("refuses a report larger than a student's share, deleting nothing", () => {
+    const f = setup({ studentBytes: 2 * SIZE });
+    f.store.receive(sized(1, 100, { student: S1 }));
+    f.at(shift(DAY_MS));
+    expect(f.store.receive(sized(2, 101 + SIZE, { student: S1 }))).toEqual(full("student-share"));
+    expect(f.store.receive(sized(3, 100 + SIZE, { student: S1 })).state).toBe("stored");
+    expect(stored(f)).toEqual([id(3)]);
   });
 
   it("holds a deleted student's report to the limits of anyone without a session", () => {

@@ -9,6 +9,7 @@ import {
   PROBLEM_REPORT_ROW_BYTES,
   PROBLEM_REPORT_STORAGE_LIMITS,
   UNIDENTIFIED_UPLOAD_LIMITS,
+  type ProblemReportEviction,
   type ProblemReportFullReason,
   type ProblemReportOutcome,
   type ProblemReportReceiver,
@@ -20,7 +21,7 @@ import {
 } from "../../problem-reports/contracts.js";
 import { requiredRow, rowInteger, rowNullableText, rowText } from "./row-parser.boundary.js";
 
-const HOUR_MS = 3_600_000;
+const DAY_MS = 86_400_000;
 const gunzipAsync = promisify(gunzip);
 /** Every column but the body, so listing never loads report contents. */
 const SUMMARY = `SELECT reports.report_id, reports.received_at, reports.created_at,
@@ -30,6 +31,12 @@ const SUMMARY = `SELECT reports.report_id, reports.received_at, reports.created_
   FROM marea_problem_reports reports LEFT JOIN marea_users users ON users.id = reports.student_id`;
 /** What a stored report counts against the storage limits. */
 const STORED_BYTES = `compressed_bytes + length(CAST(COALESCE(message, '') AS BLOB)) + ${String(PROBLEM_REPORT_ROW_BYTES)}`;
+
+type EvictionReason = ProblemReportEviction["reason"];
+/** Either why a report does not fit, or what was deleted so that it does. */
+type Room =
+  | { readonly reason: ProblemReportFullReason }
+  | { readonly evicted: readonly ProblemReportEviction[] };
 
 interface Usage {
   readonly bytes: number;
@@ -106,13 +113,17 @@ export class SqliteProblemReportStore implements ProblemReportReceiver {
     );
   }
 
-  public admits(
-    student: ProblemReportStudent,
-    remoteAddress: string | null,
-    failedUploads: number,
-  ): boolean {
-    const recent = this.recentCount(student, remoteAddress, this.clock.now());
-    return recent + failedUploads < this.allowed(student);
+  public hasUnidentifiedRoom(): boolean {
+    // Reports past retention are deleted by the next write, so they already leave room.
+    const usage = this.usage("student_id IS NULL AND received_at >= ?1", [
+      before(this.clock.now(), this.limits.retentionMs),
+    ]);
+    return fits(
+      usage,
+      PROBLEM_REPORT_ROW_BYTES,
+      this.limits.unidentifiedBytes,
+      this.limits.unidentifiedReports,
+    );
   }
 
   public receive(input: ReceivedProblemReport): ProblemReportOutcome {
@@ -131,13 +142,13 @@ export class SqliteProblemReportStore implements ProblemReportReceiver {
       // held to what anyone may send without a session.
       const report = { ...input, student: this.liveStudent(input.student) };
       if (report.student === null && exceedsUnidentified(report)) return { state: "too-large" };
-      if (
-        this.recentCount(report.student, report.remoteAddress, now) >= this.allowed(report.student)
-      )
-        return { state: "rate-limited" };
-      const reason = this.makeRoom(report);
-      if (reason !== null) return { state: "full", reason };
-      return { state: "stored", receipt: receiptOf(this.insert(report, now)) };
+      const room = this.makeRoom(report, now);
+      if ("reason" in room) return { state: "full", reason: room.reason };
+      return {
+        state: "stored",
+        receipt: receiptOf(this.insert(report, now)),
+        evicted: room.evicted,
+      };
     });
   }
 
@@ -184,29 +195,6 @@ export class SqliteProblemReportStore implements ProblemReportReceiver {
       : null;
   }
 
-  private allowed(student: ProblemReportStudent): number {
-    return student === null ? this.limits.unidentifiedPerHour : this.limits.identifiedPerDay;
-  }
-
-  private recentCount(
-    student: ProblemReportStudent,
-    remoteAddress: string | null,
-    now: string,
-  ): number {
-    const row =
-      student === null
-        ? this.database.readOne(
-            `SELECT COUNT(*) AS count FROM marea_problem_reports
-              WHERE student_id IS NULL AND remote_address IS ?1 AND received_at > ?2`,
-            [remoteAddress, before(now, HOUR_MS)],
-          )
-        : this.database.readOne(
-            "SELECT COUNT(*) AS count FROM marea_problem_reports WHERE student_id = ?1 AND received_at > ?2",
-            [student.userId, before(now, 24 * HOUR_MS)],
-          );
-    return rowInteger(requiredRow(row), "count");
-  }
-
   private usage(where: string, parameters: readonly SqliteParameter[]): Usage {
     const row = requiredRow(
       this.database.readOne(
@@ -238,48 +226,61 @@ export class SqliteProblemReportStore implements ProblemReportReceiver {
     return this.databaseBytes() + size > this.limits.databaseBytes ? "database" : null;
   }
 
-  /** Deletes the oldest matching reports, one at a time, until `fitsNow` holds. */
+  /** Deletes the oldest matching reports, one at a time, until `blocker` finds nothing in the way. */
   private evictUntil(
     where: string,
     parameters: readonly SqliteParameter[],
-    fitsNow: () => boolean,
-  ): boolean {
+    blocker: () => EvictionReason | null,
+    evicted: ProblemReportEviction[],
+  ): EvictionReason | null {
     const oldest = this.database.readAll(
       `SELECT report_id FROM marea_problem_reports WHERE ${where} ORDER BY received_at, report_id`,
       parameters,
     );
     for (const row of oldest) {
-      if (fitsNow()) return true;
-      this.database.execute("DELETE FROM marea_problem_reports WHERE report_id = ?1", [
-        rowText(row, "report_id"),
-      ]);
+      const reason = blocker();
+      if (reason === null) return null;
+      const reportId = rowText(row, "report_id");
+      this.database.execute("DELETE FROM marea_problem_reports WHERE report_id = ?1", [reportId]);
+      evicted.push({ reportId, reason });
     }
-    return fitsNow();
+    return blocker();
   }
 
   /**
    * Makes room for an identified report: first within the student's own share, by deleting that
-   * student's oldest reports, then in the store and the database, by deleting the oldest
-   * unidentified ones.
+   * student's oldest reports received more than 24 hours ago, then in the store and the
+   * database, by deleting the oldest unidentified ones.
    */
-  private evictFor(size: number, studentId: string): ProblemReportFullReason | null {
-    const own = "student_id = ?1";
-    const share = () => this.usage(own, [studentId]).bytes + size <= this.limits.studentBytes;
-    if (!this.evictUntil(own, [studentId], share)) return "student-share";
-    if (!this.evictUntil("student_id IS NULL", [], () => this.storeLimit(size) === null))
-      return this.storeLimit(size);
-    return null;
+  private evictFor(
+    size: number,
+    studentId: string,
+    now: string,
+    evicted: ProblemReportEviction[],
+  ): ProblemReportFullReason | null {
+    const { studentBytes, studentReports } = this.limits;
+    const share = () =>
+      fits(this.usage("student_id = ?1", [studentId]), size, studentBytes, studentReports)
+        ? null
+        : "student-share";
+    return (
+      this.evictUntil(
+        "student_id = ?1 AND received_at <= ?2",
+        [studentId, before(now, DAY_MS)],
+        share,
+        evicted,
+      ) ?? this.evictUntil("student_id IS NULL", [], () => this.storeLimit(size), evicted)
+    );
   }
 
   /**
-   * Why the report does not fit, or null once it does. An unidentified report must fit its own
-   * share and never deletes anything; an identified report's deletions are undone when it still
-   * cannot fit.
+   * An unidentified report must fit its own share and never deletes anything; an identified
+   * report's deletions are undone when it still cannot fit.
    */
-  private makeRoom(report: ReceivedProblemReport): ProblemReportFullReason | null {
+  private makeRoom(report: ReceivedProblemReport, now: string): Room {
     const size = sizeOf(report);
-    if (report.student === null)
-      return fits(
+    if (report.student === null) {
+      const reason = fits(
         this.usage("student_id IS NULL", []),
         size,
         this.limits.unidentifiedBytes,
@@ -287,12 +288,15 @@ export class SqliteProblemReportStore implements ProblemReportReceiver {
       )
         ? this.storeLimit(size)
         : "unidentified-share";
+      return reason === null ? { evicted: [] } : { reason };
+    }
     this.database.execute("SAVEPOINT problem_report_room");
-    const reason = this.evictFor(size, report.student.userId);
+    const evicted: ProblemReportEviction[] = [];
+    const reason = this.evictFor(size, report.student.userId, now, evicted);
     if (reason !== null) this.database.execute("ROLLBACK TO problem_report_room");
     // Stryker disable next-line StringLiteral: committing the enclosing transaction also releases it.
     this.database.execute("RELEASE problem_report_room");
-    return reason;
+    return reason === null ? { evicted } : { reason };
   }
 
   private insert(report: ReceivedProblemReport, now: string): SqliteRow {

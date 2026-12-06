@@ -1,4 +1,8 @@
-import { MAX_PROBLEM_REPORT_UPLOAD_BYTES, PROBLEM_REPORT_ID_HEADER } from "@marea/protocol";
+import {
+  MAX_PROBLEM_REPORT_UPLOAD_BYTES,
+  PROBLEM_REPORT_ID_HEADER,
+  type ProblemReportReceipt,
+} from "@marea/protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { AuthenticatedIdentity } from "../identity/contracts.js";
@@ -6,8 +10,10 @@ import { TeacherDomainError } from "../identity/errors.js";
 import { SqliteProblemReportStore } from "../platform/persistence/sqlite-problem-report-store.js";
 import {
   PROBLEM_REPORT_STORAGE_LIMITS,
+  PROBLEM_REPORT_ADMISSION,
   UNIDENTIFIED_UPLOAD_LIMITS,
   type ProblemReportReceiver,
+  type ProblemReportStorageLimits,
 } from "../problem-reports/contracts.js";
 import {
   gzip,
@@ -45,10 +51,14 @@ afterEach(() => {
   for (const database of open.splice(0)) database.close();
 });
 
-function setup(reports?: ProblemReportReceiver) {
+function setup(reports?: ProblemReportReceiver, limits: Partial<ProblemReportStorageLimits> = {}) {
   const database = reportDatabase();
   open.push(database);
-  const store = new SqliteProblemReportStore(database, { now: () => NOW });
+  const store = new SqliteProblemReportStore(
+    database,
+    { now: () => NOW },
+    { ...PROBLEM_REPORT_STORAGE_LIMITS, ...limits },
+  );
   const base = createServices(new RecordingProvider());
   const authenticate = vi.fn((token: string) => {
     if (token === SESSION_TOKEN) return { identity: student, principal: student };
@@ -92,9 +102,11 @@ function rememberedUpload(body: BodyInit, address: string): Request {
   return input;
 }
 
+const named = (id: string) => ({ [PROBLEM_REPORT_ID_HEADER]: id });
+
 /** A receiver that admits everything and answers every report with `outcome`. */
 function stub(outcome: ReturnType<ProblemReportReceiver["receive"]>): ProblemReportReceiver {
-  return { has: () => false, admits: () => true, receive: () => outcome };
+  return { has: () => false, hasUnidentifiedRoom: () => true, receive: () => outcome };
 }
 
 const receipt = (identified: boolean) => ({ reportId: REPORT_ID, receivedAt: NOW, identified });
@@ -175,46 +187,97 @@ describe("problem report upload HTTP", () => {
     });
   });
 
-  it("refuses a client over its rate limit before reading its body", async () => {
+  it("counts every upload an address starts, whatever its outcome, for an hour", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.parse(NOW));
     const { app } = setup();
-    const { unidentifiedPerHour } = PROBLEM_REPORT_STORAGE_LIMITS;
-    for (let index = 0; index < unidentifiedPerHour; index++)
-      expect((await app.fetch(upload(numbered(index)))).status).toBe(200);
+    const from = (input: Request, address = "198.51.100.4") => {
+      rememberRemoteAddress(input, address);
+      return app.fetch(input);
+    };
+    const attempts: number = PROBLEM_REPORT_ADMISSION.unidentified.attempts;
+    expect(attempts).toBe(30);
+    const outcomes = [
+      [upload(gzip(reportJson()), { "content-type": "application/json" }), 415],
+      [upload(gzip(reportJson({ format: "other" }))), 400],
+      [upload(gzip(reportJson())), 200],
+      [upload(gzip(reportJson()), named(REPORT_ID)), 200],
+      [upload(gzip(reportJson({ message: null }))), 409],
+    ] as const;
+    for (const [input, status] of outcomes) expect((await from(input)).status).toBe(status);
+    for (let index = outcomes.length; index < attempts; index++)
+      expect((await from(upload(numbered(index)))).status).toBe(200);
     const pull = vi.fn();
     const body = new ReadableStream<Uint8Array>({ pull }, { highWaterMark: 0 });
-    expect(await send(app, upload(body))).toEqual({
+    expect(await send(app, rememberedUpload(body, "198.51.100.4"))).toEqual({
       status: 429,
       body: error("request.invalid", true),
     });
     expect(pull).not.toHaveBeenCalled();
-    // A student behind the same address keeps reporting.
-    expect((await app.fetch(upload(numbered(100), {}, SESSION_TOKEN))).status).toBe(200);
+    // Even a retry of a stored report counts.
+    expect((await from(upload(gzip(reportJson()), named(REPORT_ID)))).status).toBe(429);
+    // Other addresses and a student behind the same address keep reporting.
+    expect((await from(upload(numbered(100)), "198.51.100.5")).status).toBe(200);
+    expect((await from(upload(numbered(101), {}, SESSION_TOKEN))).status).toBe(200);
+    vi.setSystemTime(Date.parse(NOW) + 3_600_000);
+    expect((await from(upload(numbered(102)))).status).toBe(200);
   });
 
-  it("asks the client to retry later when the receiver refuses at the last moment", async () => {
-    const { app } = setup(stub({ state: "rate-limited" }));
-    expect(await send(app, upload(gzip(reportJson())))).toEqual({
-      status: 429,
-      body: error("request.invalid", true),
-    });
+  it("counts every upload a student starts for a day", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.parse(NOW));
+    const { app } = setup(stub({ state: "conflict" }));
+    const { attempts } = PROBLEM_REPORT_ADMISSION.identified;
+    expect(attempts).toBe(60);
+    for (let index = 0; index < attempts; index++)
+      expect((await app.fetch(upload(numbered(index), {}, SESSION_TOKEN))).status).toBe(409);
+    expect((await app.fetch(upload(numbered(100), {}, SESSION_TOKEN))).status).toBe(429);
+    expect((await app.fetch(upload(numbered(101)))).status).toBe(409);
+    vi.setSystemTime(Date.parse(NOW) + 86_399_999);
+    expect((await app.fetch(upload(numbered(102), {}, SESSION_TOKEN))).status).toBe(429);
+    vi.setSystemTime(Date.parse(NOW) + 86_400_000);
+    expect((await app.fetch(upload(numbered(103), {}, SESSION_TOKEN))).status).toBe(409);
   });
 
   it("asks the client to retry later when storage is full, and tells the operator why", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.parse(NOW));
     const write = vi.spyOn(process.stderr, "write").mockReturnValue(true);
     const { app } = setup(stub({ state: "full", reason: "database" }));
     expect(await send(app, upload(gzip(reportJson())))).toEqual({
       status: 503,
       body: error("server.error", true),
     });
-    expect(await send(app, upload(gzip(reportJson()), {}, SESSION_TOKEN))).toMatchObject({
-      status: 503,
+    // One line per reason and minute, then how many were left out.
+    await app.fetch(upload(gzip(reportJson()), {}, SESSION_TOKEN));
+    vi.setSystemTime(Date.parse(NOW) + 60_000);
+    await app.fetch(upload(gzip(reportJson()), {}, SESSION_TOKEN));
+    expect(write.mock.calls).toEqual([
+      [
+        '{"component":"problem-reports","event":"report-refused","reason":"database","identified":false,"suppressed":0}\n',
+      ],
+      [
+        '{"component":"problem-reports","event":"report-refused","reason":"database","identified":true,"suppressed":1}\n',
+      ],
+    ]);
+  });
+
+  it("tells the operator which reports were deleted to make room", async () => {
+    const write = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+    const { app } = setup(
+      stub({
+        state: "stored",
+        receipt: receipt(true) as ProblemReportReceipt,
+        evicted: [{ reportId: OTHER_REPORT_ID, reason: "stored" }],
+      }),
+    );
+    expect(await send(app, upload(gzip(reportJson()), {}, SESSION_TOKEN))).toEqual({
+      status: 200,
+      body: receipt(true),
     });
     expect(write.mock.calls).toEqual([
       [
-        '{"component":"problem-reports","event":"report-refused","reason":"database","identified":false}\n',
-      ],
-      [
-        '{"component":"problem-reports","event":"report-refused","reason":"database","identified":true}\n',
+        `{"component":"problem-reports","event":"report-evicted","reason":"stored","reportId":"${OTHER_REPORT_ID}","suppressed":0}\n`,
       ],
     ]);
   });
@@ -229,32 +292,31 @@ describe("problem report upload HTTP", () => {
     expect(write).not.toHaveBeenCalled();
   });
 
-  it("answers a retry naming a stored report even over the rate limit", async () => {
-    const { app, database } = setup();
-    const named = (id: string) => ({ [PROBLEM_REPORT_ID_HEADER]: id });
+  it("refuses unidentified bodies unread while their share is full, except a stored report's retry", async () => {
+    const write = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+    const { app } = setup(undefined, { unidentifiedReports: 1 });
     expect((await app.fetch(upload(gzip(reportJson()), named(REPORT_ID)))).status).toBe(200);
-    for (let index = 1; index < PROBLEM_REPORT_STORAGE_LIMITS.unidentifiedPerHour; index++)
-      expect((await app.fetch(upload(numbered(index)))).status).toBe(200);
-    expect(await send(app, upload(gzip(reportJson())))).toMatchObject({ status: 429 });
+    const pull = vi.fn();
+    const body = new ReadableStream<Uint8Array>({ pull }, { highWaterMark: 0 });
+    expect(await send(app, upload(body))).toEqual({
+      status: 503,
+      body: error("server.error", true),
+    });
+    expect(pull).not.toHaveBeenCalled();
+    expect(write.mock.calls).toEqual([
+      [
+        '{"component":"problem-reports","event":"report-refused","reason":"unidentified-share","identified":false,"suppressed":0}\n',
+      ],
+    ]);
     expect(await send(app, upload(gzip(reportJson()), named(REPORT_ID)))).toEqual({
       status: 200,
       body: receipt(false),
     });
-    // The named report must be the one sent, and still the same report.
-    expect(await send(app, upload(numbered(50), named(REPORT_ID)))).toEqual({
-      status: 400,
-      body: error("request.invalid", false),
+    // A name the server does not have is no retry, and students still report.
+    expect(await send(app, upload(numbered(1), named(OTHER_REPORT_ID)))).toMatchObject({
+      status: 503,
     });
-    expect(
-      await send(app, upload(gzip(reportJson({ message: null })), named(REPORT_ID))),
-    ).toMatchObject({ status: 409 });
-    // A report the server does not have is a new report, subject to the rate limit.
-    expect(await send(app, upload(numbered(51), named(OTHER_REPORT_ID)))).toMatchObject({
-      status: 429,
-    });
-    expect(database.readOne("SELECT COUNT(*) AS count FROM marea_problem_reports")).toEqual({
-      count: 20n,
-    });
+    expect((await app.fetch(upload(numbered(2), {}, SESSION_TOKEN))).status).toBe(200);
   });
 
   it("refuses a body whose report is not the one its header names", async () => {
@@ -267,45 +329,6 @@ describe("problem report upload HTTP", () => {
     });
   });
 
-  it("counts failed unidentified uploads against their address for an hour", async () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(Date.parse(NOW));
-    const { app, store } = setup();
-    const admits = vi.spyOn(store, "admits");
-    const from = (input: Request, address = "198.51.100.4") => {
-      rememberRemoteAddress(input, address);
-      return app.fetch(input);
-    };
-    const failed = () => admits.mock.calls.at(-1)?.[2];
-    for (const [input, status] of [
-      [upload(gzip(reportJson()), { "content-type": "application/json" }), 415],
-      [upload(gzip(reportJson({ format: "other" }))), 400],
-      // A student's failure is not charged to the address.
-      [upload(gzip(reportJson({ format: "other" })), {}, SESSION_TOKEN), 400],
-      [upload(gzip(reportJson())), 200],
-      [upload(gzip(reportJson({ message: null }))), 409],
-      [
-        upload(gzip(reportJson()), { "content-length": String(MAX_PROBLEM_REPORT_UPLOAD_BYTES) }),
-        413,
-      ],
-    ] as const)
-      expect((await from(input)).status).toBe(status);
-    expect((await from(upload(numbered(1)))).status).toBe(200);
-    expect(failed()).toBe(4);
-    // Other addresses and students are not charged.
-    await from(upload(numbered(2)), "198.51.100.5");
-    expect(failed()).toBe(0);
-    await from(upload(numbered(3), {}, SESSION_TOKEN));
-    expect(admits.mock.calls.at(-1)).toEqual([
-      { userId: "s1", classId: "class:one" },
-      "198.51.100.4",
-      0,
-    ]);
-    vi.setSystemTime(Date.parse(NOW) + 3_600_000);
-    await from(upload(numbered(4)));
-    expect(failed()).toBe(0);
-  });
-
   it("reads less from senders without a session", async () => {
     const { app } = setup();
     const header = { "content-length": String(UNIDENTIFIED_UPLOAD_LIMITS.compressedBytes + 1) };
@@ -314,17 +337,15 @@ describe("problem report upload HTTP", () => {
     expect((await app.fetch(upload(gzip(reportJson()), header, SESSION_TOKEN))).status).toBe(400);
   });
 
-  it("answers a body that stops sending, frees its slot and counts the failure", async () => {
+  it("answers a body that stops sending and frees its slot", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-    const { app, store } = setup();
-    const admits = vi.spyOn(store, "admits");
+    const { app } = setup();
     const stalled = app.fetch(upload(new ReadableStream<Uint8Array>({ pull: () => undefined })));
     await vi.advanceTimersByTimeAsync(UNIDENTIFIED_UPLOAD_LIMITS.stallMs);
     const response = await stalled;
     expect(response.status).toBe(408);
     expect(await response.json()).toEqual(error("request.invalid", true));
     expect((await app.fetch(upload(gzip(reportJson())))).status).toBe(200);
-    expect(admits.mock.calls.map((call) => call[2])).toEqual([0, 1]);
   });
 
   it("rejects the wrong type, an oversized body, an invalid report and a foreign host", async () => {

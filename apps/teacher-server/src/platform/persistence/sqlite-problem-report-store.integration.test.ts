@@ -18,12 +18,13 @@ import {
   S1,
   setup,
   shift,
+  SIZE,
+  sized,
 } from "./problem-report-store.fixture.js";
 
 afterEach(closeStores);
 
-const DAY_MS = 86_400_000;
-const { unidentifiedPerHour, identifiedPerDay, retentionMs } = PROBLEM_REPORT_STORAGE_LIMITS;
+const { retentionMs } = PROBLEM_REPORT_STORAGE_LIMITS;
 
 describe("SqliteProblemReportStore", () => {
   it("stores an unidentified report with its metadata and returns it unchanged", async () => {
@@ -32,6 +33,7 @@ describe("SqliteProblemReportStore", () => {
     expect(f.store.receive(report)).toEqual({
       state: "stored",
       receipt: { reportId: REPORT_ID, receivedAt: NOW, identified: false },
+      evicted: [],
     });
     const summary = {
       reportId: REPORT_ID,
@@ -67,6 +69,7 @@ describe("SqliteProblemReportStore", () => {
     ).toEqual({
       state: "stored",
       receipt: { reportId: REPORT_ID, receivedAt: NOW, identified: true },
+      evicted: [],
     });
     expect(await f.store.read(REPORT_ID)).toMatchObject({
       identified: true,
@@ -102,41 +105,6 @@ describe("SqliteProblemReportStore", () => {
     expect(f.store.listReceived(NOW, shift(2_000))).toHaveLength(1);
   });
 
-  it("limits unidentified reports per address and rolling hour", () => {
-    const f = setup();
-    for (let index = 0; index < unidentifiedPerHour; index++) {
-      f.at(shift(index));
-      expect(f.store.receive(numbered(index)).state).toBe("stored");
-    }
-    expect(f.store.receive(numbered(100))).toEqual({ state: "rate-limited" });
-    // Other addresses, unknown addresses and students have their own allowance.
-    expect(f.store.receive(numbered(101, { remoteAddress: "192.0.2.11" })).state).toBe("stored");
-    expect(f.store.receive(numbered(102, { remoteAddress: null })).state).toBe("stored");
-    expect(f.store.receive(numbered(103, { student: S1 })).state).toBe("stored");
-    // Exactly one hour after the first report, it no longer counts.
-    f.at(shift(3_600_000 - 1));
-    expect(f.store.receive(numbered(104)).state).toBe("rate-limited");
-    f.at(shift(3_600_000));
-    expect(f.store.receive(numbered(105)).state).toBe("stored");
-  });
-
-  it("limits a student's reports per rolling day", () => {
-    const f = setup();
-    for (let index = 0; index < identifiedPerDay; index++) {
-      f.at(shift(index));
-      expect(f.store.receive(numbered(index, { student: S1 })).state).toBe("stored");
-    }
-    expect(f.store.receive(numbered(100, { student: S1 }))).toEqual({ state: "rate-limited" });
-    expect(f.store.receive(numbered(101, { student: { userId: "s2", classId: null } })).state).toBe(
-      "stored",
-    );
-    expect(f.store.receive(numbered(102)).state).toBe("stored");
-    f.at(shift(DAY_MS - 1));
-    expect(f.store.receive(numbered(103, { student: S1 })).state).toBe("rate-limited");
-    f.at(shift(DAY_MS));
-    expect(f.store.receive(numbered(104, { student: S1 })).state).toBe("stored");
-  });
-
   it("stores the report unidentified when the student was deleted after signing in", async () => {
     const f = setup();
     expect(
@@ -144,6 +112,7 @@ describe("SqliteProblemReportStore", () => {
     ).toEqual({
       state: "stored",
       receipt: { reportId: REPORT_ID, receivedAt: NOW, identified: false },
+      evicted: [],
     });
     expect(await f.store.read(REPORT_ID)).toMatchObject({
       studentId: null,
@@ -175,22 +144,6 @@ describe("SqliteProblemReportStore", () => {
     ]);
     expect(listed[0]).not.toHaveProperty("json");
     expect(await f.store.read(REPORT_ID)).toMatchObject({ json: reportJson() });
-  });
-
-  it("tells whether a sender may still upload before its body is read", () => {
-    const f = setup({ unidentifiedPerHour: 2, identifiedPerDay: 1 });
-    expect(f.store.admits(null, "192.0.2.10", 1)).toBe(true);
-    // Failed uploads count like stored reports.
-    expect(f.store.admits(null, "192.0.2.10", 2)).toBe(false);
-    f.store.receive(received());
-    expect(f.store.admits(null, "192.0.2.10", 0)).toBe(true);
-    expect(f.store.admits(null, "192.0.2.10", 1)).toBe(false);
-    expect(f.store.admits(null, "192.0.2.11", 1)).toBe(true);
-    expect(f.store.admits(S1, "192.0.2.10", 0)).toBe(true);
-    f.store.receive(numbered(2, { student: S1 }));
-    expect(f.store.admits(S1, "192.0.2.10", 0)).toBe(false);
-    f.at(shift(3_600_000));
-    expect(f.store.admits(null, "192.0.2.10", 1)).toBe(true);
   });
 
   it("deletes reports past retention when a report arrives and on demand", () => {
@@ -243,5 +196,24 @@ describe("SqliteProblemReportStore", () => {
     f.store.receive(received());
     expect(f.store.has(REPORT_ID)).toBe(true);
     expect(f.store.has(OTHER_REPORT_ID)).toBe(false);
+  });
+
+  it("tells whether the unidentified share has room before a body is read", () => {
+    const f = setup({ unidentifiedReports: 2, unidentifiedBytes: 2 * SIZE + 1_024 });
+    expect(f.store.hasUnidentifiedRoom()).toBe(true);
+    f.store.receive(sized(1, 100));
+    f.store.receive(sized(2, 100, { student: S1 }));
+    // One stored report leaves exactly the bytes of a minimal row; students do not count.
+    expect(f.store.hasUnidentifiedRoom()).toBe(true);
+    f.store.receive(sized(3, 100));
+    expect(f.store.hasUnidentifiedRoom()).toBe(false);
+    const bytes = setup({ unidentifiedBytes: SIZE + 1_023 });
+    bytes.store.receive(sized(1, 100));
+    expect(bytes.store.hasUnidentifiedRoom()).toBe(false);
+    // Reports past retention already leave room, before anything deletes them.
+    f.at(shift(retentionMs));
+    expect(f.store.hasUnidentifiedRoom()).toBe(false);
+    f.at(shift(retentionMs + 1));
+    expect(f.store.hasUnidentifiedRoom()).toBe(true);
   });
 });
