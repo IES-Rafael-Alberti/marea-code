@@ -214,6 +214,31 @@ failures (spawn failure, timeout, or an antivirus sharing violation during
 `Set-Acl`) are retried once; owner, ACE, volume and reparse-point failures are
 rejected immediately.
 
+## Problem reports
+
+`marea report` collects everything Marea keeps on the student's computer so that a problem can
+be debugged without screenshots: the session and conversation files, the outbox, every log in
+the student state folder (`turn-failures.jsonl`, `client-log.jsonl`, `server-problems.jsonl`),
+the installation's settings, activation, manifests and launchers, the environment, the user
+and host names, and the server's capabilities answer. Log files over 4 MiB keep their newest
+part, and file content stops at 24 MiB. Earlier reports are never included.
+
+Before the report is saved, Marea removes:
+
+- every saved credential (`credential.json` is only listed, with its size) and that token
+  wherever else it appears;
+- values stored under secret-looking names in any JSON or JSON-lines file, such as run tokens,
+  and those values wherever else they appear;
+- `Bearer …` values, `sk-…` keys and `NAME=value` assignments whose name contains `KEY`,
+  `TOKEN`, `SECRET` or `PASSWORD`;
+- the values of environment variables whose names look like credentials (`*_KEY`, `*TOKEN*`,
+  `*SECRET*`, `*PASSWORD*`, `*CREDENTIAL*`, `*AUTHORIZATION*`).
+
+Everything else stays, including the conversation and paths, because the report exists to
+reproduce the problem. The saved file is private (`0600` in a `0700` folder on macOS and
+Linux). It is uploaded only to the student's own teacher server, and only when that server
+announces `marea.reports`; with a valid session token the server attaches it to the student.
+
 ## Preview baseline CodeQL review
 
 The CodeQL report for commit `622226e` was reviewed on 2026-10-05. Its three
