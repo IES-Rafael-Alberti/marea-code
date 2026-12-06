@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
+  IDENTIFIED_UPLOAD_LIMITS,
   PROBLEM_REPORT_ADMISSION,
   UNIDENTIFIED_UPLOAD_LIMITS,
 } from "../problem-reports/contracts.js";
@@ -155,6 +156,46 @@ describe("problem report upload admission", () => {
       (await app.fetch(upload(gzip(reportJson()), { "content-length": over }, SESSION_TOKEN)))
         .status,
     ).toBe(400);
+  });
+
+  it("reads a body declared at exactly the upload limit of either kind of sender", async () => {
+    const { app } = setup();
+    for (const [length, credential] of [
+      [UNIDENTIFIED_UPLOAD_LIMITS.compressedBytes, undefined],
+      [IDENTIFIED_UPLOAD_LIMITS.compressedBytes, SESSION_TOKEN],
+    ] as const)
+      // Past the early 413 and the room check, the shorter body disagrees with its length.
+      expect(
+        await send(
+          app,
+          upload(gzip(reportJson()), { "content-length": String(length) }, credential),
+        ),
+      ).toEqual({ status: 400, body: error("request.invalid", false) });
+  });
+
+  it("charges early refusals of oversized declarations, without reading or querying", async () => {
+    const { app, store } = setup();
+    const queries = [
+      vi.spyOn(store, "has"),
+      vi.spyOn(store, "hasUnidentifiedRoom"),
+      vi.spyOn(store, "receive"),
+    ];
+    const pull = vi.fn();
+    const over = { "content-length": String(UNIDENTIFIED_UPLOAD_LIMITS.compressedBytes + 1) };
+    const oversized = () =>
+      app.fetch(
+        rememberedUpload(
+          new ReadableStream<Uint8Array>({ pull }, { highWaterMark: 0 }),
+          "198.51.100.7",
+          over,
+        ),
+      );
+    vi.spyOn(process.stderr, "write").mockReturnValue(true);
+    const { attempts } = PROBLEM_REPORT_ADMISSION.unidentified;
+    for (let index = 0; index < attempts; index++) expect((await oversized()).status).toBe(413);
+    expect((await oversized()).status).toBe(429);
+    expect(pull).not.toHaveBeenCalled();
+    for (const query of queries) expect(query).not.toHaveBeenCalled();
   });
 
   it("charges refusals for lack of room, so a full store cannot be probed for free", async () => {

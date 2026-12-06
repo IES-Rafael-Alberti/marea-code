@@ -31,7 +31,8 @@ export const UNIDENTIFIED_UPLOAD_LIMITS: ProblemReportUploadLimits = {
   compressedBytes: 4 * MIB,
   rawBytes: 16 * MIB,
   stallMs: 15_000,
-  totalMs: 120_000,
+  // 4 MiB in a minute needs about 0.55 Mbit/s.
+  totalMs: 60_000,
 };
 
 /**

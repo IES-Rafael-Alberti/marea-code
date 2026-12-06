@@ -8,8 +8,9 @@ export interface AdmissionLimit {
 export type AdmissionRefusal = "sender-limit" | "sender-capacity";
 
 /**
- * Upload attempts per sender, in memory only, so a restart starts every sender afresh. Every
- * upload whose body is read counts, whatever its outcome. Memory stays bounded: a sender keeps at
+ * Upload attempts per sender, in memory only, so a restart starts every sender afresh. The
+ * route records every attempt it admits, before any lookup, whatever happens next: read or
+ * refused unread, stored or not. Memory stays bounded: a sender keeps at
  * most `limit.attempts` times, and at most `capacity` senders are tracked; while that many are
  * active, new senders are refused.
  */

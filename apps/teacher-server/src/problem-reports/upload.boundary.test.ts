@@ -88,7 +88,7 @@ describe("readProblemReportUpload", () => {
       compressedBytes: 4_194_304,
       rawBytes: 16_777_216,
       stallMs: 15_000,
-      totalMs: 120_000,
+      totalMs: 60_000,
     });
     expect(PROBLEM_REPORT_UPLOAD_SLOTS).toEqual({ identified: 2, unidentified: 3 });
   });

@@ -131,7 +131,7 @@ export function registerProblemReportRoute(options: {
     admissions[kind].record(sender);
     const limits = student === null ? UNIDENTIFIED_UPLOAD_LIMITS : IDENTIFIED_UPLOAD_LIMITS;
     const declared = declaredLength(request);
-    if (declared !== null && declared > limits.compressedBytes)
+    if ((declared ?? 0) > limits.compressedBytes)
       return protocolError(413, "request.invalid", false);
     const claimed = request.headers.get(PROBLEM_REPORT_ID_HEADER);
     const retry = claimed !== null && options.reports.has(claimed);
