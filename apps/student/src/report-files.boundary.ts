@@ -22,9 +22,10 @@ export interface ReportFile {
 
 /**
  * Learns from a text, which `atEnd` says ends where its file does; false once nothing more can be
- * learned.
+ * learned. For a part of a larger file, `next` is where in the text what is read next starts: a
+ * value the text leaves unfinished must start there or later, to be read whole there.
  */
-export type LearnSecrets = (text: string, atEnd: boolean) => boolean;
+export type LearnSecrets = (text: string, atEnd: boolean, next?: number) => boolean;
 
 /** Read before the tail of a truncated file, so that its first line is redacted in context. */
 export const LEAD_IN_BYTES = 65_536;
@@ -125,7 +126,7 @@ export interface ScanSizes {
   readonly chunkBytes: number;
   /** ...each repeating the end of the previous one, so nothing shorter is ever split. */
   readonly overlapBytes: number;
-  /** Their last line, up to this size, is read again whole, for a value the end cuts off. */
+  /** Their last line is read again whole, for a value the end cuts off, up to this size. */
   readonly lineBytes: number;
 }
 
@@ -136,42 +137,32 @@ export const SCAN_SIZES: ScanSizes = {
   lineBytes: 1_048_576,
 };
 
-async function readText(handle: FileHandle, from: number, to: number): Promise<string> {
+async function readBytes(handle: FileHandle, from: number, to: number): Promise<Buffer> {
   const buffer = Buffer.alloc(to - from);
   await readRange(handle, buffer, buffer.length, from);
-  return buffer.toString("utf8");
+  return buffer;
 }
 
 /**
- * Where the last line of what has been read starts, and whether it ends inside a JSON string.
- * Quotes, backslashes and line breaks are single bytes in UTF-8, never part of another character.
+ * How many characters of the decoded part come before its byte `at`, counted from the first
+ * whole character there, so none of them is only the middle of one. Bytes that continue a
+ * character to the end of a part, which UTF-8 never has, are an error, as an unreadable file,
+ * unless all that follows is read again anyway.
  */
-interface LastLine {
-  read: number;
-  start: number;
-  inString: boolean;
-  escaped: boolean;
-}
-
-function followLastLine(line: LastLine, buffer: Buffer, length: number, position: number): void {
-  for (let at = line.read - position; at < length; at += 1) {
-    const byte = buffer[at];
-    if (byte === 10)
-      Object.assign(line, { start: position + at + 1, inString: false, escaped: false });
-    else if (line.escaped) line.escaped = false;
-    else if (byte === 34) line.inString = !line.inString;
-    else line.escaped = byte === 92 && line.inString;
-  }
-  line.read = position + length;
+function charactersBefore(buffer: Buffer, length: number, at: number, text: string): number {
+  let from = Math.max(0, at);
+  while ((buffer.readUInt8(from) & 0xc0) === 0x80) from += 1;
+  return text.length - buffer.toString("utf8", from, length).length;
 }
 
 /**
  * Shows `visit` the whole file as it is now, until `visit` answers false: a small one in one
- * piece, a larger one in overlapping parts and then its last line again whole, after what comes
- * before it, as the part that ends where the file does. A last line too long to read again that
- * ends inside a string is an error, since a value cut off there could not be learned. A file that
- * grew since `minimumBytes` was seen is read whole; one that shrank, or that ends before its
- * size, is an error.
+ * piece; a larger one in overlapping parts, each with where the next one, or the last line read
+ * again, starts in it; and then its last line again whole, after what comes before it, as the
+ * part that ends where the file does. A larger file whose last line is too long to read again is
+ * an error, since a value cut off there could not be learned. A file that grew since
+ * `minimumBytes` was seen is read whole; one that shrank, or that ends before its size, is an
+ * error.
  */
 export async function scanFile(
   path: string,
@@ -184,20 +175,27 @@ export async function scanFile(
     const { size } = await handle.stat();
     if (size < minimumBytes) throw new Error("The file shrank while it was being read.");
     if (size <= sizes.wholeBytes) {
-      visit(await readText(handle, 0, size), true);
+      visit((await readBytes(handle, 0, size)).toString("utf8"), true);
       return;
     }
+    // Up to one byte more than the longest last line read again, for the break before it.
+    const end = Math.max(0, size - sizes.lineBytes - 1);
+    const line = end + (await readBytes(handle, end, size)).lastIndexOf(10) + 1;
+    if (size - line > sizes.lineBytes)
+      throw new Error("The file ends in a line too long to read again.");
+    const again = Math.max(0, line - sizes.overlapBytes);
     const buffer = Buffer.alloc(sizes.chunkBytes);
-    const line: LastLine = { read: 0, start: 0, inString: false, escaped: false };
-    for (let position = 0; line.read < size; position += sizes.chunkBytes - sizes.overlapBytes) {
+    const step = sizes.chunkBytes - sizes.overlapBytes;
+    for (let position = 0; position + sizes.overlapBytes < size; position += step) {
       const length = Math.min(sizes.chunkBytes, size - position);
       await readRange(handle, buffer, length, position);
-      followLastLine(line, buffer, length, position);
-      if (!visit(buffer.toString("utf8", 0, length), false)) return;
+      const text = buffer.toString("utf8", 0, length);
+      // What starts there or later is read again whole; the last part has no next one, and the
+      // last line read again always starts within the part's own reach.
+      const next = charactersBefore(buffer, length, Math.min(step, again - position), text);
+      if (!visit(text, false, next)) return;
     }
-    if (size - line.start <= sizes.lineBytes)
-      visit(await readText(handle, Math.max(0, line.start - sizes.overlapBytes), size), true);
-    else if (line.inString) throw new Error("The file ends in a line too long to read again.");
+    visit((await readBytes(handle, again, size)).toString("utf8"), true);
   } finally {
     await handle.close();
   }

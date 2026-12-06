@@ -143,6 +143,8 @@ const LEVELS = [
   {
     open: new RegExp(String.raw`(?<![\w\\])"${JSON_NAME}"${WS}:${WS}(?<array>\[${WS})?"`, "gu"),
     next: new RegExp(String.raw`${WS},${WS}"`, "uy"),
+    // What may come between an array's strings, when the text ends before the next one.
+    rest: new RegExp(String.raw`${WS}(?:,${WS})?$`, "uy"),
     escaped: false,
   },
   {
@@ -151,6 +153,8 @@ const LEVELS = [
       "gu",
     ),
     next: new RegExp(String.raw`${ESCAPED_WS},${ESCAPED_WS}\\"`, "uy"),
+    // Also the first half of an escape, `\`, cut off from its second.
+    rest: new RegExp(String.raw`${ESCAPED_WS}(?:,${ESCAPED_WS})?\\?$`, "uy"),
     escaped: true,
   },
 ];
@@ -184,56 +188,71 @@ interface Reading {
   readonly atEnd: boolean;
 }
 
-/** Learns the string that starts at `from` and, in an array, each one after it. */
-function learnStrings(reading: Reading, from: number, level: Level, inArray: boolean): void {
+/**
+ * Learns the string that starts at `from` and, in an array, each one after it. True when the
+ * value runs on past the end of a text that is not the end of its file: a string not yet closed,
+ * or an array that may hold more strings.
+ */
+function learnStrings(reading: Reading, from: number, level: Level, inArray: boolean): boolean {
   const { text, into, atEnd } = reading;
   for (let start = from; ; start = level.next.lastIndex) {
     const end = stringEnd(text, start, level.escaped);
-    if (end === undefined || (end === -1 && !atEnd)) return;
-    const content = text.slice(start, end === -1 ? text.length : end);
-    if (content.includes("\n")) return;
+    if (end === undefined) return false;
+    if (end === -1) {
+      if (text.includes("\n", start)) return false;
+      if (!atEnd) return true;
+      addKnownSecret(into, text.slice(start));
+      return false;
+    }
+    const content = text.slice(start, end);
+    if (content.includes("\n")) return false;
     addKnownSecret(into, content);
-    if (end === -1 || !inArray) return;
-    level.next.lastIndex = end + (level.escaped ? 2 : 1);
-    if (level.next.exec(text) === null) return;
+    if (!inArray) return false;
+    const after = end + (level.escaped ? 2 : 1);
+    level.next.lastIndex = after;
+    if (level.next.exec(text) === null) {
+      level.rest.lastIndex = after;
+      return !atEnd && level.rest.test(text);
+    }
   }
 }
 
 /**
  * Adds the values a text stores in JSON fields with credential names, such as Marea's tokens,
  * every string of an array included; at the end of a file, also one cut off there,
- * `{"token":"abc…`. A string never spans a line break.
+ * `{"token":"abc…`. A string never spans a line break. Returns where the first such field still
+ * unfinished at the end of the text begins, or the text's length when none is.
  */
-export function learnSecrets(text: string, into: KnownSecrets, atEnd = false): void {
+export function learnSecrets(text: string, into: KnownSecrets, atEnd = false): number {
+  let unfinished = text.length;
   for (const level of LEVELS)
     for (const match of text.matchAll(level.open)) {
-      // Stryker disable next-line ConditionalExpression: after an overflow nothing more is kept
-      // either way; this only stops reading.
-      if (into.overflow) return;
+      // Stryker disable next-line ConditionalExpression: after an overflow nothing more is kept,
+      // and nothing more can be vouched for, either way; this only stops reading.
+      if (into.overflow) return unfinished;
       const { name, array } = partsOf(match);
-      if (secretName(name))
-        learnStrings(
-          { text, into, atEnd },
-          match.index + match[0].length,
-          level,
-          array !== undefined,
-        );
+      const from = match.index + match[0].length;
+      if (secretName(name) && learnStrings({ text, into, atEnd }, from, level, array !== undefined))
+        unfinished = Math.min(unfinished, match.index);
     }
+  return unfinished;
 }
 
 /**
  * A variable named for a place (`*_FILE`, `*_PATH`, `*_DIR`, `*_DIRECTORY`, `*_HOME`,
- * `*_CREDENTIALS`) that holds the absolute path, without spaces, of something that exists or of
- * a network share, such as `GOOGLE_APPLICATION_CREDENTIALS`: where a credential is, not the credential, and learning
- * it would blank every path under it. Any other value is learned, even one that starts with `/`,
- * as base64 may.
+ * `*_CREDENTIALS`) that holds the absolute path, without spaces, of something that exists (or,
+ * on Windows, of a network share), such as `GOOGLE_APPLICATION_CREDENTIALS`: where a credential
+ * is, not the credential, and learning it would blank every path under it. Any other value is
+ * learned, even one that starts with `/`, as base64 may.
  */
 const PLACE_NAME = /(?:^|_)(?:FILE|PATH|DIR|DIRECTORY|HOME|CREDENTIALS)$/iu;
 const ABSOLUTE_PATH = /^(?:\/|[A-Za-z]:\\|\\\\)\S*$/u;
+const NETWORK_SHARE = /^\\\\[^\\]+\\[^\\]+/u;
 
 function exists(path: string): boolean {
-  // A network path (`\\server\share`) is taken as a place unasked: asking could stall the report.
-  if (path.startsWith("\\\\")) return true;
+  // On Windows, a network path (`\\server\share\…`) is taken as a place unasked: asking could
+  // stall the report while the server does not answer.
+  if (process.platform === "win32" && NETWORK_SHARE.test(path)) return true;
   let found = false;
   try {
     statSync(path);

@@ -237,24 +237,27 @@ Precision comes first, and the report separates what it guarantees from what it 
   from ordinary text, so they are not guaranteed to go (Marea's tokens are far longer). A
   credential variable named for a place (its last part is `FILE`, `PATH`, `DIR`, `DIRECTORY`,
   `HOME` or `CREDENTIALS`, as in `GOOGLE_APPLICATION_CREDENTIALS` or `PASSWORD_STORE_DIR`) that
-  holds an absolute path without spaces (`/…`, `C:\…`) to something that exists on this
-  computer, or a network share (`\\server\…`, taken as one without asking the network, which
-  could stall the report), says where a credential is rather than holding one: its value is
-  still hidden in the environment section, but it is not removed elsewhere, where it would
-  blank every path under it. Any other value is learned, even one that starts with `/`, as
-  base64 may. Known secrets are learned only from the environment and from JSON string fields
-  with credential names (every saved `credential.json`, which is only listed with its size, and
-  every token field in the student's state, every string of an array included, of any length,
-  also one cut off where its file ends: `"token":"…`, `"token": ["…", "…` or `\"token\":\"…`),
-  from every byte of every collected file while it is read, including the parts a truncated file leaves
-  out; a file that grew in the meantime is read whole as it is now. Files over 20 MiB are read
-  in overlapping parts and then their last line again whole, up to 1 MiB, with what precedes
-  it. When a file cannot be read whole (an error, a file that shrinks or ends early while it is
-  read), or a file over 20 MiB ends inside a string on a last line over 1 MiB, where a value cut
-  off there could not be learned, the report keeps only the names and sizes of the files in
-  that project folder and of the top-level logs; an installation file loses only its own
-  content. A value too large to keep counts as past the limit below.
-  Marea's tokens have no shape of their own, so a state file that could not be read whole may
+  holds an absolute path without spaces (`/…`, `C:\…`, `\\server\…`) to something that exists
+  on this computer says where a credential is rather than holding one (on Windows, a network
+  share, `\\server\share\…`, is taken as one without asking the network, which could stall
+  the report): its value is still hidden in the environment section, but it is not removed
+  elsewhere, where it would blank every path under it. Any other value is learned, even one
+  that starts with `/`, as base64 may. Known secrets are learned only from the environment and
+  from JSON string fields with credential names, every string of an array included and of any
+  length (every saved `credential.json`, which is only listed with its size, and every token
+  field in the student's state, also one cut off where its file ends: `"token":"…`,
+  `"token": ["…", "…` or `\"token\":\"…`), from every byte of every collected file while it is
+  read, including the parts a truncated file leaves out; a file that grew in the meantime is
+  read whole as it is now. Files up to 20 MiB are searched whole. Larger ones are read in 4 MiB
+  parts that each repeat the last 64 KiB of the one before, and then their last line again
+  whole, with up to 64 KiB before it; such a file cannot be vouched for when its last line is
+  over 1 MiB, or when a credential value starts in one part and runs on past the start of what
+  is read next, so that no single read holds it whole. A value too large to keep counts as past
+  the limit below. When a file cannot be read whole (an error, a file that shrinks or ends
+  early while it is read) or cannot be vouched for, the report keeps only the names and sizes
+  of the files in that project folder and of the top-level logs; an installation file loses
+  only its own content.
+  Marea's tokens have no shape of their own, so a state file that could not be vouched for may
   hold one that is known nowhere else: the free text then becomes `[redacted]` as well (the
   message, every environment value, the current folder and the server's answer or error, but
   not Marea's own words such as `invalid server URL`), while the versions, the system and the

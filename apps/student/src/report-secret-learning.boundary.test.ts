@@ -106,6 +106,24 @@ describe("learnSecrets", () => {
     learnSecrets(`{"token":"${SECRET}"}`, secrets);
     expect(secrets.values.size).toBe(0);
   });
+
+  it("says where the first credential value left unfinished by the text begins", () => {
+    const unfinished = (text: string, atEnd = false) =>
+      learnSecrets(text, createKnownSecrets(), atEnd);
+    expect(unfinished(`x\n{"token":"abc`)).toBe(3);
+    const others = ['{"c":"{\\"token\\":\\"a"}', `{"token":"a\nb"}`];
+    for (const done of [`{"token":"abc"}`, `{"note":"abc`, `{"token":"abc\nx`, ...others])
+      expect(unfinished(done)).toBe(done.length);
+    expect(unfinished(`{"token":["a"]`)).toBe(14);
+    // At the end of a file a value cut off is learned, so nothing is left unfinished.
+    for (const cut of [`x\n{"token":"${SECRET}`, `{"token":["${SECRET}",`])
+      expect(unfinished(cut, true)).toBe(cut.length);
+    expect(unfinished(`{"token":["a",\n`)).toBe(1);
+    expect(unfinished(`{"token":["a" , "b`)).toBe(1);
+    expect(unfinished(`{"token":["a"`)).toBe(1);
+    expect(unfinished('{"c":"{\\"token\\":[\\"a\\",\\')).toBe(7);
+    expect(unfinished(String.raw`{"token":"{\"apiKey\":[\"a\",`)).toBe(1);
+  });
 });
 
 /** The paths that exist, as far as the place tests are concerned. */
@@ -159,7 +177,7 @@ describe("learnEnvironmentSecrets", () => {
     ]);
   });
 
-  it("only takes for a place a path that exists, or a network share it does not ask for", () => {
+  it("only takes for a place a path that exists", () => {
     const place = mkdtempSync(join(tmpdir(), "marea-place-"));
     const secrets = createKnownSecrets();
     learnEnvironmentSecrets(
@@ -167,7 +185,6 @@ describe("learnEnvironmentSecrets", () => {
         TOKEN_DIR: place,
         REGISTRY_CREDENTIALS: "/aB3dE5fG7hI9jK1lM3nO5pQ7rS9tU1vW3xY5zA7",
         SECRET_FILE: join(place, "missing-secret"),
-        CREDENTIALS_DIRECTORY: "\\\\nowhere.invalid\\share\\credentials",
       },
       secrets,
     );
@@ -175,5 +192,24 @@ describe("learnEnvironmentSecrets", () => {
       "/aB3dE5fG7hI9jK1lM3nO5pQ7rS9tU1vW3xY5zA7",
       join(place, "missing-secret"),
     ]);
+  });
+
+  it("takes a network share for a place without asking for it only on Windows", () => {
+    const share = "\\\\nowhere.invalid\\share\\credentials";
+    const server = "\\\\nowhere-invalid-server";
+    const learnedOn = (platform: string) => {
+      const original = process.platform;
+      Object.defineProperty(process, "platform", { value: platform });
+      try {
+        const secrets = createKnownSecrets();
+        learnEnvironmentSecrets({ CREDENTIALS_DIRECTORY: share, TOKEN_DIR: server }, secrets);
+        return [share, server].map((value) => secrets.values.has(value));
+      } finally {
+        Object.defineProperty(process, "platform", { value: original });
+      }
+    };
+    // Elsewhere the share is asked for, and is not found; a server alone is never a share.
+    expect(learnedOn("win32")).toEqual([false, true]);
+    expect(learnedOn("linux")).toEqual([true, true]);
   });
 });

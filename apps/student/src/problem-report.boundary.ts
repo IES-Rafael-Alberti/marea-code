@@ -227,8 +227,10 @@ export async function createProblemReport(
   // Secrets are learned from every file while it is collected, whatever the report keeps of it.
   const secrets = createKnownSecrets();
   learnEnvironmentSecrets(runtime.environment, secrets);
-  const learn = (text: string, atEnd: boolean) => {
-    learnSecrets(text, secrets, atEnd);
+  const learn = (text: string, atEnd: boolean, next = 0) => {
+    // A credential that runs on past what the next part repeats would reach it without its
+    // name, so the file is left unlearned, as one that cannot be read.
+    if (learnSecrets(text, secrets, atEnd) < next) throw new Error();
     return !secrets.overflow;
   };
   // Stryker disable ConditionalExpression,ArrowFunction: a missing installation folder has no

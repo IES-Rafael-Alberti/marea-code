@@ -101,19 +101,33 @@ describe("createProblemReport learning", () => {
     );
   });
 
-  it("leaves unchecked a large file whose too long last line ends inside a string", async () => {
-    const stateRoot = folder({
-      "notes.log": `{"note":"${"a".repeat(5_000)}`,
-      "plain.log": "a".repeat(5_000),
-    });
+  it("leaves unchecked a large file whose last line is too long to read again", async () => {
+    // A stray quote before the cut token does not hide it: the line is not trusted at all.
+    const line = (padding: number) => `x" ${"y".repeat(padding)} "token":"${"z".repeat(40)}`;
+    const large = (padding: number) => `{"pad":"${"p".repeat(5_000)}"}\n${line(padding)}`;
+    const stateRoot = folder({ "notes.log": large(600), "plain.log": "a".repeat(5_000) });
     const result = await report(stateRoot);
     expect(result.state.map(({ path, omitted }) => [path, omitted])).toEqual([
       ["notes.log", "unchecked"],
       ["plain.log", "unchecked"],
     ]);
     expect(result.message).toBe("[redacted]");
-    const plain = await report(folder({ "plain.log": "a".repeat(5_000) }));
-    expect(plain.state[0]?.text).toBe("a".repeat(4_096));
+    // A shorter one is read again and its cut token learned.
+    const shorter = folder({ "student/abc/credential.json": large(100), "a.log": "z".repeat(40) });
+    const learned = await report(shorter);
+    expect([learned.message, learned.state[0]?.text]).toEqual(["It froze", "[redacted]"]);
+  });
+
+  it("leaves unlearned a credential that runs on past what the next part repeats", async () => {
+    // Parts start every 128 bytes; a token opened at 127 or before is not whole in the next one.
+    const file = (before: number, length: number) =>
+      `${"x".repeat(before - 1)}\n"token":"${"t".repeat(length)}"\n${"n\n".repeat(600)}`;
+    const reported = (before: number, length: number) =>
+      report(folder({ "student/abc/credential.json": file(before, length) }));
+    expect((await reported(128, 200)).message).toBe("It froze");
+    expect((await reported(127, 200)).message).toBe("[redacted]");
+    // Longer than the parts repeat, the token never stands whole in one part.
+    expect((await reported(10, 300)).message).toBe("[redacted]");
   });
 
   it("keeps Marea's own words about the server when free text is withheld", async () => {

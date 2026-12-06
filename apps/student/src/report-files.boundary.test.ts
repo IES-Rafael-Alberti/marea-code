@@ -354,6 +354,7 @@ describe("collectReportFiles", () => {
 });
 
 describe("scanFile", () => {
+  const PARTS = { wholeBytes: 4, chunkBytes: 4, overlapBytes: 2 };
   const parts = async (content: string, sizes?: Parameters<typeof scanFile>[3], slow = false) => {
     const root = folder({ "f.txt": content });
     if (slow) trickling.add(join(root, "f.txt"));
@@ -385,7 +386,7 @@ describe("scanFile", () => {
   });
 
   it("reads a larger file in overlapping parts, then its last line again", async () => {
-    const sizes = { wholeBytes: 4, chunkBytes: 4, overlapBytes: 2, lineBytes: 10 };
+    const sizes = { ...PARTS, lineBytes: 10 };
     const chunks = ["abcd", "cdef", "efgh", "ghij"];
     expect(await parts("abcdefghij", sizes)).toEqual([...chunks, "abcdefghij$"]);
     const shorter = ["abcd", "cdef", "efgh", "ghi", "abcdefghi$"];
@@ -396,29 +397,34 @@ describe("scanFile", () => {
     expect(broken).toEqual(["ab\nc", "\ncde", "defg", "fghi", "b\ncdefghi$"]);
   });
 
-  it("skips a last line too long to read again, unless it ends inside a string", async () => {
-    const sizes = { wholeBytes: 4, chunkBytes: 4, overlapBytes: 2, lineBytes: 9 };
-    const scan = (content: string) => parts(content, sizes);
-    expect(await scan("abcdefghij")).toEqual(["abcd", "cdef", "efgh", "ghij"]);
-    for (const closed of ['"ab"cdefghij', '"a\\\\"bcdefgh', '"abc\ndefghijklm', 'a\\"b"cdefghij'])
-      await expect(scan(closed)).resolves.toBeDefined();
-    // Open strings, also across the repeated part of two reads or in a short last one, past an
-    // escaped quote, after a break that ends an escape, and after a backslash outside any string.
-    const quoted = ['ab"cdefghij', 'abcdefghi"k', '"a\\"bcdefgh', '"a\\\n"bcdefghij'];
-    for (const open of [...quoted, '\\"abcdefghij'])
-      await expect(scan(open)).rejects.toThrow("too long");
+  it("fails on a last line too long to read again", async () => {
+    const sizes = { ...PARTS, lineBytes: 9 };
+    await expect(parts("abcdefghij", sizes)).rejects.toThrow("too long");
+    // Only the last line counts.
+    const read = await parts("abcdefghi\nk", sizes);
+    expect(read).toEqual(["abcd", "cdef", "efgh", "ghi\n", "i\nk", "i\nk$"]);
+  });
+
+  it("tells where what is read next starts, at a whole character", async () => {
+    const root = folder({ "f.txt": "aébcdef\nij" });
+    const visit = vi.fn().mockReturnValue(true);
+    await scanFile(join(root, "f.txt"), 0, visit, { ...PARTS, lineBytes: 3 });
+    // The next part, and then the last line, read again from a part's repeat before it.
+    expect(visit.mock.calls).toEqual([
+      ["aéb", false, 2],
+      ["�bcd", false, 2],
+      ["cdef", false, 2],
+      ["ef\ni", false, 1],
+      ["\nij", false, 0],
+      ["f\nij", true],
+    ]);
   });
 
   it("stops when nothing more can be learned", async () => {
     const root = folder({ "f.txt": "abcdefghij" });
     const visit = vi.fn().mockReturnValue(false);
-    await scanFile(join(root, "f.txt"), 0, visit, {
-      wholeBytes: 4,
-      chunkBytes: 4,
-      overlapBytes: 2,
-      lineBytes: 10,
-    });
-    expect(visit.mock.calls).toEqual([["abcd", false]]);
+    await scanFile(join(root, "f.txt"), 0, visit, { ...PARTS, lineBytes: 10 });
+    expect(visit.mock.calls).toEqual([["abcd", false, 0]]);
   });
 
   it("reads all of a file that grew, and fails when it shrank, cannot open or ends early", async () => {
