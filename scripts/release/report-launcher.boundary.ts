@@ -19,11 +19,38 @@ function replaceFile(from: string, to: string, windows: boolean): void {
   }
 }
 
+/** Whether the file holds exactly `content`; one that cannot be read does not. */
+function holds(path: string, content: string): boolean {
+  let current: string | undefined;
+  try {
+    current = readFileSync(path, "utf8");
+  } catch {
+    // Missing, a folder or unreadable: written again.
+  }
+  return current === content;
+}
+
+/** Writes the launcher beside its place and renames it into it; a failure leaves nothing. */
+function writeLauncher(path: string, content: string, windows: boolean): void {
+  const temporary = `${path}.${String(process.pid)}.tmp`;
+  try {
+    writeFileSync(temporary, content, { mode: 0o700 });
+    chmodSync(temporary, windows ? 0o600 : 0o700);
+    replaceFile(temporary, path, windows);
+  } catch {
+    try {
+      rmSync(temporary);
+    } catch {
+      // Never written, or not removable now: the next run writes it again.
+    }
+  }
+}
+
 /**
  * Students installed before `marea-report` existed get it the next time they run Marea. The
  * launcher is written beside its place and renamed into it, so a running one is never seen half
- * written. A launcher that cannot be written changes nothing else: `marea report` still works,
- * and the next run tries again.
+ * written. This never fails: a launcher that cannot be written changes nothing else, `marea
+ * report` still works, and the next run tries again.
  */
 export function ensureReportLauncher(
   root: string,
@@ -34,15 +61,7 @@ export function ensureReportLauncher(
   const windows = platform === "win32";
   const path = join(bin, windows ? `${REPORT_LAUNCHER}.cmd` : REPORT_LAUNCHER);
   const content = windows ? windowsReportLauncher() : posixReportLauncher();
-  if (existsSync(path) && readFileSync(path, "utf8") === content) return;
-  const temporary = `${path}.${String(process.pid)}.tmp`;
-  try {
-    writeFileSync(temporary, content, { mode: 0o700 });
-    chmodSync(temporary, windows ? 0o600 : 0o700);
-    replaceFile(temporary, path, windows);
-  } catch {
-    rmSync(temporary, { force: true });
-  }
+  if (!holds(path, content)) writeLauncher(path, content, windows);
 }
 
 /** Options Marea reads before or after its command, as in `marea --lang en report`. */

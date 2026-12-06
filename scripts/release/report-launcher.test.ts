@@ -19,9 +19,16 @@ const managed = vi.hoisted(() => ({ runManagedReport: vi.fn() }));
 vi.mock("../../apps/student/src/managed-report.boundary.js", () => managed);
 /**
  * While set, writing any file fails, as in a read-only installation. Every write is recorded, and
- * the next `renames` renames fail, as Windows may refuse to rename over a file.
+ * the next `renames` renames fail, as Windows may refuse to rename over a file. `unreadable`
+ * makes reading a launcher fail, and `stuck` removing a temporary file.
  */
-const readOnly = vi.hoisted(() => ({ active: false, writes: [] as unknown[][], renames: 0 }));
+const readOnly = vi.hoisted(() => ({
+  active: false,
+  writes: [] as unknown[][],
+  renames: 0,
+  unreadable: false,
+  stuck: false,
+}));
 vi.mock("node:fs", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:fs")>();
   return {
@@ -30,6 +37,16 @@ vi.mock("node:fs", async (importOriginal) => {
       readOnly.writes.push(arguments_);
       if (readOnly.active) throw new Error("EROFS: read-only file system");
       actual.writeFileSync(...arguments_);
+    },
+    readFileSync: (...arguments_: Parameters<typeof actual.readFileSync>) => {
+      if (readOnly.unreadable && String(arguments_[0]).includes("marea-report"))
+        throw new Error("EACCES: permission denied, open");
+      return actual.readFileSync(...arguments_);
+    },
+    rmSync: (...arguments_: Parameters<typeof actual.rmSync>) => {
+      if (readOnly.stuck && String(arguments_[0]).endsWith(".tmp"))
+        throw new Error("EACCES: permission denied, unlink");
+      actual.rmSync(...arguments_);
     },
     renameSync: (...arguments_: Parameters<typeof actual.renameSync>) => {
       if (readOnly.renames > 0) {
@@ -54,6 +71,8 @@ import {
 
 const roots: string[] = [];
 afterEach(() => {
+  readOnly.unreadable = false;
+  readOnly.stuck = false;
   for (const root of roots.splice(0)) {
     if (existsSync(join(root, "bin"))) chmodSync(join(root, "bin"), 0o700);
     rmSync(root, { recursive: true, force: true });
@@ -174,6 +193,42 @@ describe("ensureReportLauncher", () => {
     writeFileSync(path, "old");
     ensureReportLauncher(root, "win32");
     expect(readdirSync(join(root, "bin"))).toEqual([]);
+  });
+
+  it.each(["linux", "win32"] as const)(
+    "leaves a folder where the %s launcher goes as it is",
+    (platform) => {
+      const root = installation();
+      const name = platform === "win32" ? "marea-report.cmd" : "marea-report";
+      mkdirSync(join(root, "bin", name));
+      expect(() => {
+        ensureReportLauncher(root, platform);
+      }).not.toThrow();
+      expect(readdirSync(join(root, "bin"))).toEqual([name]);
+      expect(statSync(join(root, "bin", name)).isDirectory()).toBe(true);
+    },
+  );
+
+  it("writes again a launcher it cannot read", () => {
+    const root = installation();
+    const path = join(root, "bin", "marea-report");
+    writeFileSync(path, posixReportLauncher());
+    readOnly.writes.length = 0;
+    readOnly.unreadable = true;
+    ensureReportLauncher(root, "linux");
+    expect(readOnly.writes).toHaveLength(1);
+    readOnly.unreadable = false;
+    expect(readFileSync(path, "utf8")).toBe(posixReportLauncher());
+  });
+
+  it("keeps going when a temporary file cannot be removed", () => {
+    const root = installation();
+    readOnly.renames = 1;
+    readOnly.stuck = true;
+    expect(() => {
+      ensureReportLauncher(root, "linux");
+    }).not.toThrow();
+    expect(readdirSync(join(root, "bin"))).toEqual([`marea-report.${String(process.pid)}.tmp`]);
   });
 
   it("uses the current platform by default", () => {
