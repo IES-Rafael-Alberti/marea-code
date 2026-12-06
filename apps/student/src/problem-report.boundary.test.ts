@@ -19,6 +19,7 @@ import {
   type ProblemReportRuntime,
 } from "./problem-report.boundary.js";
 import { reportFolders } from "./report-folders.fixture.js";
+import { MAX_KNOWN_SECRETS } from "./report-redaction.boundary.js";
 import { canonicalStateDirectory } from "./student-state-directory.boundary.js";
 
 /** How many more times the mocked file system opens a path before refusing; it still measures. */
@@ -203,14 +204,14 @@ describe("createProblemReport", () => {
   });
 
   it("learns secrets from whole files, even when the report keeps only their end", async () => {
-    const conversation = `${"x".repeat(REPORT_FILE_BYTES)} pasted ${RUN_TOKEN} end`;
+    const conversation = "x".repeat(REPORT_FILE_BYTES);
     const stateRoot = folder({
       "client-log.jsonl": `{"event":"start","detail":"run ${RUN_TOKEN}"}\n`,
-      "session.json": `{"runToken":"${RUN_TOKEN}","conversation":"${conversation}"}`,
+      "session.jsonl": `{"runToken":"${RUN_TOKEN}","conversation":"${conversation}"}\n{"note":"pasted ${RUN_TOKEN} end"}`,
     });
     const report = await createProblemReport(request({ stateRoot }), runtime());
     expect(report.state.map((file) => file.truncated)).toEqual([undefined, true]);
-    expect(report.state[1]?.text?.endsWith(' pasted [redacted] end"}')).toBe(true);
+    expect(report.state[1]?.text).toBe('{"note":"pasted [redacted] end"}');
     expect(JSON.stringify(report)).not.toContain(RUN_TOKEN);
   });
 
@@ -230,7 +231,61 @@ describe("createProblemReport", () => {
     const stateRoot = folder({ "session.json": `{"runToken":"${RUN_TOKEN}"}` });
     opensLeft.set(join(stateRoot, "session.json"), 1);
     const report = await createProblemReport(request({ stateRoot }), runtime());
-    expect(report.state).toEqual([{ path: "session.json", bytes: 55, omitted: "unreadable" }]);
+    expect(report.state).toEqual([{ path: "session.json", bytes: 55, omitted: "unchecked" }]);
+  });
+
+  it("leaves out the logs and the project of a credential it cannot read", async () => {
+    const stateRoot = folder({
+      "student/abc/credential.json": JSON.stringify({ token: SESSION_TOKEN }),
+      "student/abc/session.json": `{"note":"${SESSION_TOKEN}"}`,
+      "student/def/session.json": "other project",
+      "client-log.jsonl": `{"note":"${SESSION_TOKEN}"}`,
+    });
+    opensLeft.set(join(stateRoot, "student/abc/credential.json"), 0);
+    const report = await createProblemReport(request({ stateRoot }), runtime({ environment: {} }));
+    expect(report.state).toEqual([
+      { path: "client-log.jsonl", bytes: 51, omitted: "unchecked" },
+      { path: "student/abc/credential.json", bytes: 52, omitted: "excluded" },
+      { path: "student/abc/session.json", bytes: 51, omitted: "unchecked" },
+      { path: "student/def/session.json", bytes: 13, text: "other project" },
+    ]);
+    expect(JSON.stringify(report)).not.toContain(SESSION_TOKEN);
+  });
+
+  it("lists a file it could not open, and leaves out the logs that might hold its secrets", async () => {
+    const stateRoot = folder({ "client-log.jsonl": "log", "student/abc/session.json": "{}" });
+    opensLeft.set(join(stateRoot, "student/abc/session.json"), 0);
+    const report = await createProblemReport(request({ stateRoot }), runtime());
+    expect(report.state).toEqual([
+      { path: "client-log.jsonl", bytes: 3, omitted: "unchecked" },
+      { path: "student/abc/session.json", bytes: 0, omitted: "unreadable" },
+    ]);
+  });
+
+  it("leaves out an installation file it could not check, and only that one", async () => {
+    const installRoot = folder({ "a.json": "{}", "b.json": "[]" });
+    opensLeft.set(join(installRoot, "a.json"), 1);
+    const report = await createProblemReport(request({ installRoot }), runtime());
+    expect(report.installation).toEqual([
+      { path: "a.json", bytes: 2, omitted: "unchecked" },
+      { path: "b.json", bytes: 2, text: "[]" },
+    ]);
+  });
+
+  it("keeps no file content beyond the most secrets it can remove", async () => {
+    const lines = Array.from(
+      { length: MAX_KNOWN_SECRETS + 1 },
+      (_, index) => `token=${String(index).padStart(16, "t")}`,
+    );
+    const installRoot = folder({ "a.json": "{}" });
+    const stateRoot = folder({ "a.log": lines.join("\n"), "b.log": "later" });
+    const report = await createProblemReport(
+      request({ installRoot, stateRoot, message: `x ${String(0).padStart(16, "t")}` }),
+      runtime(),
+    );
+    expect(report.installation).toEqual([{ path: "a.json", bytes: 2, omitted: "unchecked" }]);
+    expect(report.state.map((file) => file.omitted)).toEqual(["unchecked", "unchecked"]);
+    expect(report.message).toBe("x [redacted]");
   });
 
   it("removes the values of credential variables wherever they were copied", async () => {

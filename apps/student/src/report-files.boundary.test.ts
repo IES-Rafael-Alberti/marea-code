@@ -20,6 +20,8 @@ import { reportFolders } from "./report-folders.fixture.js";
 /** Paths the mocked file system refuses, and files that shrink between measuring and reading. */
 const blocked = vi.hoisted(() => new Set<string>());
 const shrinking = vi.hoisted(() => new Set<string>());
+/** Files read one byte per call, as a slow file system may. */
+const trickling = vi.hoisted(() => new Set<string>());
 
 vi.mock("node:fs/promises", async (importOriginal) => {
   const actual = await importOriginal<typeof FileSystem>();
@@ -39,10 +41,12 @@ vi.mock("node:fs/promises", async (importOriginal) => {
     open: async (path: string, flags: string) => {
       refuse(path);
       const handle = await actual.open(path, flags);
-      if (!shrinking.has(path)) return handle;
+      if (!shrinking.has(path) && !trickling.has(path)) return handle;
+      const grown = shrinking.has(path) ? 3 : 0;
       return {
-        stat: async () => ({ size: (await handle.stat()).size + 3 }),
-        read: handle.read.bind(handle),
+        stat: async () => ({ size: (await handle.stat()).size + grown }),
+        read: (buffer: Buffer, offset: number, length: number, position: number) =>
+          handle.read(buffer, offset, trickling.has(path) ? Math.min(length, 1) : length, position),
         close: handle.close.bind(handle),
       };
     },
@@ -52,6 +56,7 @@ vi.mock("node:fs/promises", async (importOriginal) => {
 afterEach(() => {
   blocked.clear();
   shrinking.clear();
+  trickling.clear();
 });
 
 const folder = reportFolders("marea-report-files-");
@@ -105,11 +110,16 @@ describe("collectReportFiles", () => {
     ]);
   });
 
-  it("keeps the newest part of a file over the per-file limit", async () => {
-    const root = folder({ "exact.log": "12345", "long.log": "123456" });
-    expect(await collectReportFiles(root, select({ fileBytes: 5, totalBytes: 100 }))).toEqual([
-      { path: "exact.log", bytes: 5, text: "12345" },
-      { path: "long.log", bytes: 6, text: "23456", truncated: true },
+  it("keeps the newest whole lines of a file over the per-file limit", async () => {
+    const root = folder({
+      "exact.log": "1234567890",
+      "lines.log": "first\nsecond\nthird",
+      "one.log": "12345678901",
+    });
+    expect(await collectReportFiles(root, select({ fileBytes: 10, totalBytes: 100 }))).toEqual([
+      { path: "exact.log", bytes: 10, text: "1234567890" },
+      { path: "lines.log", bytes: 18, text: "third", truncated: true },
+      { path: "one.log", bytes: 11, text: "", truncated: true },
     ]);
   });
 
@@ -191,11 +201,13 @@ describe("collectReportFiles", () => {
 });
 
 describe("scanFile", () => {
-  const parts = async (content: string, sizes?: Parameters<typeof scanFile>[2]) => {
+  const parts = async (content: string, sizes?: Parameters<typeof scanFile>[3], slow = false) => {
     const root = folder({ "f.txt": content });
+    if (slow) trickling.add(join(root, "f.txt"));
     const seen: string[] = [];
     await scanFile(
       join(root, "f.txt"),
+      Buffer.byteLength(content),
       (text) => {
         seen.push(text);
       },
@@ -216,25 +228,34 @@ describe("scanFile", () => {
     const sizes = { wholeBytes: 4, chunkBytes: 4, overlapBytes: 2 };
     expect(await parts("abcdefghij", sizes)).toEqual(["abcd", "cdef", "efgh", "ghij"]);
     expect(await parts("abcdefghi", sizes)).toEqual(["abcd", "cdef", "efgh", "ghi"]);
+    expect(await parts("abcdefghi", sizes, true)).toEqual(["abcd", "cdef", "efgh", "ghi"]);
   });
 
-  it("fails when the file cannot be opened", async () => {
-    const root = folder({ "f.txt": "x" });
-    blocked.add(join(root, "f.txt"));
-    await expect(scanFile(join(root, "f.txt"), vi.fn())).rejects.toThrow("EACCES");
+  it("fails when the file cannot be opened, changed size or ended early", async () => {
+    const root = folder({ "f.txt": "abc" });
+    const path = join(root, "f.txt");
+    await expect(scanFile(path, 4, vi.fn())).rejects.toThrow("changed");
+    shrinking.add(path);
+    await expect(scanFile(path, 6, vi.fn())).rejects.toThrow("ended");
+    blocked.add(path);
+    await expect(scanFile(path, 3, vi.fn())).rejects.toThrow("EACCES");
   });
 });
 
 describe("readTail", () => {
-  it("keeps only the bytes actually read when a file shrinks while it is read", async () => {
+  it("reads until every byte is in, however the reads are split", async () => {
+    const root = folder({ "log.txt": "abcdef" });
+    trickling.add(join(root, "log.txt"));
+    const tail = await readTail(join(root, "log.txt"), 4);
+    expect(tail).toEqual({ bytes: 6, content: Buffer.from("cdef"), truncated: true });
+  });
+
+  it("treats a file that ends while it is read as unreadable", async () => {
     const root = folder({ "log.txt": "abc" });
     shrinking.add(join(root, "log.txt"));
-    const tail = await readTail(join(root, "log.txt"), 100);
-    expect(tail.content.toString()).toBe("abc");
-    expect(tail.bytes).toBe(6);
-    expect(tail.truncated).toBe(false);
+    await expect(readTail(join(root, "log.txt"), 100)).rejects.toThrow("ended");
     expect(await collectReportFiles(root, roomy)).toEqual([
-      { path: "log.txt", bytes: 6, text: "abc" },
+      { path: "log.txt", bytes: 0, omitted: "unreadable" },
     ]);
   });
 });

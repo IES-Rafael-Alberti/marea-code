@@ -9,7 +9,8 @@ export interface ReportFile {
   /** The newest part of the file when it is larger than the per-file limit. */
   readonly text?: string;
   readonly truncated?: true;
-  readonly omitted?: "binary" | "budget" | "excluded" | "unreadable";
+  /** `unchecked`: its secrets could not all be learned, so its content is left out. */
+  readonly omitted?: "binary" | "budget" | "excluded" | "unreadable" | "unchecked";
 }
 
 interface ReportFileLimits {
@@ -59,6 +60,22 @@ async function walkFolder(root: string, path: string): Promise<Found[]> {
   }
 }
 
+type FileHandle = Awaited<ReturnType<typeof open>>;
+
+/** Fills `length` bytes from `position`, read after read; a file that ends sooner is an error. */
+async function readRange(
+  handle: FileHandle,
+  buffer: Buffer,
+  length: number,
+  position: number,
+): Promise<void> {
+  for (let filled = 0; filled < length;) {
+    const { bytesRead } = await handle.read(buffer, filled, length - filled, position + filled);
+    if (bytesRead === 0) throw new Error("The file ended while it was being read.");
+    filled += bytesRead;
+  }
+}
+
 /** Reads the last `limit` bytes, where logs keep their newest records. */
 export async function readTail(
   path: string,
@@ -68,8 +85,9 @@ export async function readTail(
   try {
     const { size } = await handle.stat();
     const length = Math.min(size, limit);
-    const { bytesRead, buffer } = await handle.read(Buffer.alloc(length), 0, length, size - length);
-    return { bytes: size, content: buffer.subarray(0, bytesRead), truncated: size > limit };
+    const content = Buffer.alloc(length);
+    await readRange(handle, content, length, size - length);
+    return { bytes: size, content, truncated: size > limit };
   } finally {
     await handle.close();
   }
@@ -90,20 +108,26 @@ const SCAN_SIZES: ScanSizes = {
   overlapBytes: 65_536,
 };
 
-/** Shows `visit` the whole file, in one piece or in overlapping parts, keeping one in memory. */
+/**
+ * Shows `visit` the whole file, in one piece or in overlapping parts, keeping one in memory. It
+ * fails unless the file still has `expectedBytes` and every byte of it could be read.
+ */
 export async function scanFile(
   path: string,
+  expectedBytes: number,
   visit: (text: string) => void,
   sizes: ScanSizes = SCAN_SIZES,
 ): Promise<void> {
   const handle = await open(path, "r");
   try {
     const { size } = await handle.stat();
+    if (size !== expectedBytes) throw new Error("The file changed while it was being read.");
     const length = size <= sizes.wholeBytes ? size : sizes.chunkBytes;
     const buffer = Buffer.alloc(length);
     for (let position = 0; ; position += length - sizes.overlapBytes) {
-      const { bytesRead } = await handle.read(buffer, 0, length, position);
-      visit(buffer.toString("utf8", 0, bytesRead));
+      const part = Math.min(length, size - position);
+      await readRange(handle, buffer, part, position);
+      visit(buffer.toString("utf8", 0, part));
       if (position + length >= size) return;
     }
   } finally {
@@ -128,7 +152,10 @@ async function readEntry(
   }
   const { bytes, content, truncated } = tail;
   if (content.includes(0)) return { path, bytes, omitted: "binary" };
-  const text = content.toString("utf8");
+  const whole = content.toString("utf8");
+  // A tail starts in the middle of a record: only whole lines go in.
+  const newline = whole.indexOf("\n");
+  const text = !truncated ? whole : newline === -1 ? "" : whole.slice(newline + 1);
   if (encodedBytes(text) > available) return { path, bytes, omitted: "budget" };
   return { path, bytes, text, ...(truncated ? { truncated } : {}) };
 }
