@@ -214,7 +214,7 @@ failures (spawn failure, timeout, or an antivirus sharing violation during
 `Set-Acl`) are retried once; owner, ACE, volume and reparse-point failures are
 rejected immediately.
 
-## Problem reports
+## Problem report contents
 
 `marea report` collects everything Marea keeps on the student's computer so that a problem can
 be debugged without screenshots: the session and conversation files, the outbox, every log in
@@ -229,12 +229,15 @@ Before the report is saved, Marea removes:
 
 - every saved credential (`credential.json` is only listed, with its size) and that token
   wherever else it appears;
-- values stored under secret-looking names (`"runToken": "…"`, also escaped inside another
-  JSON string), and those values wherever else they appear. They are learned from each whole
-  file, up to 20 MiB, even when the report keeps only the end of it, and such fields are
-  removed whatever their length;
-- `Bearer …` values, `sk-…` keys and assignments such as `API_KEY=…`, `token="…"` or
-  `?access_token=…`, in any case, whose name contains `KEY`, `TOKEN`, `SECRET` or `PASSWORD`;
+- values stored under secret-looking names (`"runToken": "…"`, `"OPENROUTER_KEY": "…"`, also
+  escaped inside another JSON string), and those values wherever else they appear, as written,
+  decoded or escaped. They are learned from each whole file, read in overlapping parts however
+  large it is, even when the report keeps only the end of it; a file that cannot be read to the
+  end goes without content. Such fields are removed whatever their length;
+- `Bearer …` and `Authorization: Basic …` values, `sk-…` keys, headers such as `x-api-key: …`
+  and assignments such as `API_KEY=…`, `api_key = "…"`, `token='…'` or `?access_token=…`, also
+  inside JSON strings (`API_KEY=\"…\"`), whose name looks like a credential. JSON files and
+  JSON lines are redacted value by value after decoding, then written again;
 - the values of environment variables whose names look like credentials (`*_KEY`, `*TOKEN*`,
   `*SECRET*`, `*PASSWORD*`, `*CREDENTIAL*`, `*AUTHORIZATION*`), there and wherever they were
   copied.
@@ -246,8 +249,11 @@ report goes to the current folder instead, and Marea warns not to commit or shar
 it contains the conversation. It is uploaded only to the student's own teacher server, under the
 same rules as every other request (HTTP or HTTPS origin, no credentials in the URL, no
 redirects), and only when that server announces `marea.reports`; with a valid session token
-the server attaches it to the student. Answers are read up to a small limit, and a receipt
-counts only when it names the report that was sent.
+the server attaches it to the student. Every upload fits the limits of a student without a
+session (4 MiB compressed, 16 MiB decompressed), leaving out the content of the least useful
+files, so an expired token never makes it too large and a saved report is always sent as the
+same bytes. Answers are read up to a small limit, and a receipt counts only when it names the
+report that was sent.
 
 ## Preview baseline CodeQL review
 

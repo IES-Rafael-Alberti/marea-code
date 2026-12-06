@@ -142,9 +142,9 @@ Marea then:
    sees it is yours («Informe enviado al profesor junto con tu sesión»); otherwise it arrives
    without your name.
 
-Without a signed-in session the server accepts smaller reports; when a report does not fit,
-Marea leaves out the content of the least useful files from what it sends (the saved file
-stays complete) and says so. When the report cannot be sent, because the server is not
+When a report is larger than what the server accepts from anyone, Marea leaves out the
+content of the least useful files from what it sends (the saved file stays complete) and says
+so. When the report cannot be sent, because the server is not
 reachable, is an older version, is busy, has received too many reports, the connection is too
 slow or the server refuses it, Marea says why and how to send the saved file again later. It
 never retries on its own:
