@@ -3,11 +3,13 @@ import {
   type InferenceCancellation,
   type InferenceProvider,
   type InferenceProviderEvent,
+  type InferenceProviderReference,
   type InferenceProviderRequest,
 } from "@marea/plugin-api";
 import * as z from "zod";
 
 import {
+  failureReference,
   inferenceFailure,
   InferenceFailure,
   reportInference,
@@ -16,6 +18,7 @@ import {
   type ToolCallRepairDiagnostic,
 } from "./inference-failure.boundary.js";
 import { AnswerRecord } from "./answer-record.js";
+import { ProviderCallRecord } from "./provider-call.js";
 import type { ModelGatewayClock } from "./contracts.js";
 import { streamWithinDeadline } from "./inference-deadline.boundary.js";
 import type {
@@ -36,6 +39,8 @@ export interface BudgetedProviderOptions {
   readonly account: UsageAccount;
   readonly ledger: UsageLedger;
   readonly provider: InferenceProvider;
+  /** The provider plugin the calls go to, recorded with each attempt. */
+  readonly providerId: string;
   readonly clock: ModelGatewayClock;
   readonly createReservationId: () => string;
   readonly requestId: string;
@@ -145,6 +150,15 @@ export class BudgetedInferenceProvider implements InferenceProvider {
     let usage: TokenUsage | null = null;
     const answer = new AnswerRecord();
     const repairs: ToolCallRepairDiagnostic[] = [];
+    const call = new ProviderCallRecord(this.options.ledger, reservation.reservationId, {
+      providerId: this.options.providerId,
+      model: request.upstreamModel,
+    });
+    // How the attempt ended, for its provider call; a consumer that stops early cancelled it.
+    let ended: {
+      readonly message: string;
+      readonly reference: InferenceProviderReference | undefined;
+    } = { message: "The inference request was cancelled.", reference: undefined };
     try {
       if (
         reservation.policy.unlimited !== true &&
@@ -153,16 +167,18 @@ export class BudgetedInferenceProvider implements InferenceProvider {
         settle({ inputTokens: 0, outputTokens: 0 });
         throw limitFailure();
       }
-      for await (const event of streamWithinDeadline(
-        this.options.provider,
-        {
-          ...(reservation.policy.unlimited === true
-            ? request
-            : limitedRequest(request, reservation.policy.maxOutputTokens)),
-          onOrigin: answer.from,
-        },
-        cancellation,
-        requestDuration(reservation.policy),
+      for await (const event of call.recorded(
+        streamWithinDeadline(
+          this.options.provider,
+          {
+            ...(reservation.policy.unlimited === true
+              ? request
+              : limitedRequest(request, reservation.policy.maxOutputTokens)),
+            onOrigin: answer.from,
+          },
+          cancellation,
+          requestDuration(reservation.policy),
+        ),
       )) {
         if (event.type === "usage") {
           usage = this.observeUsage(usage, event, reservation.policy, settle);
@@ -180,6 +196,7 @@ export class BudgetedInferenceProvider implements InferenceProvider {
       throw invalidUsage();
     } catch (error) {
       const failure = inferenceFailure(error);
+      ended = { message: failure.message, reference: failureReference(error) };
       if (!settlement.done) {
         settle(failureUsage(failure.code, emitted, usage));
       }
@@ -198,6 +215,7 @@ export class BudgetedInferenceProvider implements InferenceProvider {
         code = "aborted";
       }
       answer.save(this.options.ledger, reservation.reservationId);
+      call.finish(code, ended.message, ended.reference);
       this.report(
         startedAt,
         requestDuration(reservation.policy),

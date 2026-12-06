@@ -1,6 +1,7 @@
 import {
   InferenceProviderError,
   type InferenceConnectionFailure,
+  type InferenceProviderReference,
   type InferenceToolCallRepairCause,
 } from "@marea/plugin-api";
 
@@ -22,6 +23,11 @@ export function inferenceFailure(error: unknown): InferenceFailure {
   if (error instanceof InferenceProviderError)
     return new InferenceFailure(error.code, error.message, error.retryable, error.connection);
   return new InferenceFailure("inference-failed", "The inference request failed.");
+}
+
+/** The provider's identifier of a failed call, when the provider named it before failing. */
+export function failureReference(error: unknown): InferenceProviderReference | undefined {
+  return error instanceof InferenceProviderError ? error.reference : undefined;
 }
 
 export interface InferenceDiagnostic {

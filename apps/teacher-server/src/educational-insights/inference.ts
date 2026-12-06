@@ -74,6 +74,7 @@ export class EducationalInference {
       account,
       ledger: this.ledger,
       provider,
+      providerId: route.providerId,
       clock: this.clock,
       createReservationId: randomUUID,
       requestId,

@@ -9,6 +9,7 @@ import type {
   UsageReservation,
   UsageSettlement,
 } from "../../model-gateway/usage-ledger.js";
+import { ProviderCallSchema, type ProviderCall } from "../../model-gateway/provider-call.js";
 import {
   admissionDenial,
   chargeForUsage,
@@ -152,6 +153,13 @@ export class SqliteUsageLedger implements UsageLedger {
     this.database.execute("UPDATE marea_usage_attempts SET response_json = ?2 WHERE id = ?1", [
       reservationId,
       JSON.stringify(ModelAnswerSchema.parse(answer)),
+    ]);
+  }
+
+  public recordProviderCall(reservationId: string, call: ProviderCall): void {
+    this.database.execute("UPDATE marea_usage_attempts SET provider_call_json = ?2 WHERE id = ?1", [
+      reservationId,
+      JSON.stringify(ProviderCallSchema.parse(call)),
     ]);
   }
 

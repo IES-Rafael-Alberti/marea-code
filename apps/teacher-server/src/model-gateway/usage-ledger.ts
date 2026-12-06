@@ -1,5 +1,6 @@
 import type { ModelAnswer } from "@marea/protocol";
 
+import type { ProviderCallLedger } from "./provider-call.js";
 import type { AdmissionDenial, TokenUsage, UsagePolicy, UsageTotals } from "./usage-policy.js";
 
 export interface UsageAccount {
@@ -20,7 +21,7 @@ export type UsageReservation =
 
 export type UsageSettlement = "settled" | "unknown" | "breached";
 
-export interface UsageLedger {
+export interface UsageLedger extends ProviderCallLedger {
   configure(account: UsageAccount, policy: UsagePolicy, now: string): void;
   reserve(input: ReserveUsageInput): UsageReservation;
   settle(reservationId: string, usage: TokenUsage | null, now: string): UsageSettlement;

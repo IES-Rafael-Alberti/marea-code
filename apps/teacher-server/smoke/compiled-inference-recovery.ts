@@ -56,6 +56,7 @@ async function exercise(root: string): Promise<void> {
         account,
         ledger,
         provider,
+        providerId: "smoke",
         clock,
         createReservationId: () => `attempt:${String(++reservation)}`,
         requestId: request.requestId,
