@@ -112,3 +112,38 @@ it("accepts exact payload bounds and scopes size queries to the queued turn", ()
     f.database.close();
   }
 });
+it("names each attempt by the provider's own identifiers of its call", () => {
+  const f = observabilityFixture();
+  try {
+    completeTurn(f.database, 4);
+    f.database.execute("ALTER TABLE marea_usage_attempts ADD COLUMN response_json TEXT", []);
+    f.database.execute("ALTER TABLE marea_usage_attempts ADD COLUMN provider_call_json TEXT", []);
+    f.database.execute("INSERT INTO marea_usage_accounts VALUES('run:a','tutoring',?1,?2)", [
+      JSON.stringify(USAGE_POLICY),
+      NOW,
+    ]);
+    const call = {
+      providerId: "openrouter",
+      model: "vendor/model",
+      outcome: "failed",
+      failure: { code: "unavailable", message: "Down." },
+      references: [
+        { provider: "openrouter", id: "gen-1" },
+        { provider: "openrouter", id: "gen-2" },
+      ],
+    };
+    f.database.execute(
+      `INSERT INTO marea_usage_attempts VALUES
+      ('a1','run:a','tutoring','request:4',1,'unknown',0,0,0,?1,?1,NULL,?2),
+      ('a2','run:a','tutoring','request:4',2,'settled',1,1,1,?1,?1,NULL,NULL)`,
+      [NOW, JSON.stringify(call)],
+    );
+    const turn = readTraceTurn(f.database, { runId: "run:a", through: 8, attempts: 0 });
+    expect(turn?.usage.map((attempt) => attempt.providerReferences)).toEqual([
+      ["openrouter:gen-1", "openrouter:gen-2"],
+      [],
+    ]);
+  } finally {
+    f.database.close();
+  }
+});

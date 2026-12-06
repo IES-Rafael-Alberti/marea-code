@@ -1,4 +1,5 @@
 import type { AdmittedRequest } from "./context-preflight.js";
+import { CallReferences } from "./call-references.js";
 import type {
   InferenceCancellation,
   InferenceFinishReason,
@@ -150,6 +151,7 @@ function originReporter(onOrigin: InferenceProviderRequest["onOrigin"]) {
 async function* translateStream(
   response: OpenRouterHttpResponse,
   { contextWindowTokens, onOrigin, requestId }: AdmittedRequest,
+  references: CallReferences,
 ): AsyncIterable<InferenceProviderEvent> {
   if (response.body === null) {
     throw providerError(
@@ -171,6 +173,7 @@ async function* translateStream(
     }
     const chunk = parseOpenRouterData(data);
     reportOrigin(chunk.origin);
+    yield* references.observe(chunk.reference);
     if (chunk.errorCode !== undefined) {
       throw providerError(
         "unavailable",
@@ -244,6 +247,7 @@ export function createOpenRouterProviderWith(
         const admitted: AdmittedRequest =
           preflight === undefined ? request : await preflight(request, controller.signal);
         let response: OpenRouterHttpResponse;
+        request.onDispatch?.();
         try {
           response = await http.send({
             apiKey: configuration.apiKey,
@@ -254,15 +258,17 @@ export function createOpenRouterProviderWith(
         } catch (error) {
           throw controller.signal.aborted ? aborted() : sendFailure(error);
         }
+        const references = new CallReferences();
+        const named = references.fromHeaders(response.headers);
         if (!response.ok) {
-          throw await httpError(response);
+          throw references.name(await httpError(response));
         }
         try {
-          yield* translateStream(response, admitted);
+          yield* named;
+          yield* translateStream(response, admitted, references);
         } catch (error) {
-          if (controller.signal.aborted) throw aborted();
-          if (error instanceof InferenceProviderError) throw error;
-          throw streamFailure();
+          if (controller.signal.aborted) throw references.name(aborted());
+          throw references.name(error instanceof InferenceProviderError ? error : streamFailure());
         }
       } finally {
         unsubscribe();

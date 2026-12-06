@@ -188,6 +188,34 @@ describe("automatic provider retries", () => {
     ]);
   });
 
+  it("retries a response that failed after only naming itself", async () => {
+    const reference: InferenceProviderEvent = {
+      type: "provider-reference",
+      provider: "openrouter",
+      id: "gen-1",
+    };
+    let calls = 0;
+    const provider: InferenceProvider = {
+      async *stream(): AsyncIterable<InferenceProviderEvent> {
+        calls += 1;
+        await Promise.resolve();
+        if (calls > 1) {
+          yield { text: "ok", type: "text-delta" };
+          return;
+        }
+        yield reference;
+        throw invalid();
+      },
+    };
+    const waits: string[] = [];
+    const results = await run(provider, waits);
+    expect(waits).toEqual(["invalid-response#1"]);
+    expect(results).toEqual([
+      { event: reference, type: "event" },
+      { event: { text: "ok", type: "text-delta" }, type: "event" },
+    ]);
+  });
+
   it.each(["credit-exhausted", "request-rejected", "model-unavailable"] as const)(
     "never retries a %s refusal",
     async (code) => {

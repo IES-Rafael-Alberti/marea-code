@@ -83,7 +83,11 @@ function splitDelta(text: string): readonly string[] {
   return pieces;
 }
 
-type StreamedEvent = Exclude<InferenceProviderEvent, { readonly type: "completed" }>;
+/** What reaches the student: a provider reference is recorded by the ledger, never streamed. */
+type StreamedEvent = Exclude<
+  InferenceProviderEvent,
+  { readonly type: "completed" } | { readonly type: "provider-reference" }
+>;
 
 function splitEvent(event: StreamedEvent): readonly StreamedEvent[] {
   if (event.type !== "text-delta") return [event];
@@ -103,7 +107,7 @@ function eventChunk(
   request: ModelGatewayRequest,
   clock: ModelGatewayClock,
   sequence: number,
-  event: Exclude<InferenceProviderEvent, { readonly type: "completed" }>,
+  event: StreamedEvent,
   state: StreamState,
 ): { readonly chunk: ModelGatewayStreamChunk | null; readonly state: StreamState } {
   const base = {
@@ -212,6 +216,7 @@ export class ModelGatewayService implements ModelGateway {
         return;
       }
       const event = result.event;
+      if (event.type === "provider-reference") continue;
       if (event.type === "completed") {
         if (state.usage === null) {
           yield failedChunk(request, this.#options.clock, state.sequence, {

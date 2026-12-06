@@ -8,3 +8,4 @@ export { SqliteUsageLedger } from "./sqlite-usage-ledger.js";
 export { SqliteRunSessionRepository } from "./sqlite-run-session-repository.js";
 export { SqliteRunSkillRepository } from "./sqlite-run-skill-repository.js";
 export { SqliteTeachingConfigurationRepository } from "./sqlite-teaching-configuration-repository.js";
+export { SqliteProviderAttemptRepository } from "./sqlite-provider-attempts.js";

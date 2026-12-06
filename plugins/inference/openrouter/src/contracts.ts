@@ -37,6 +37,8 @@ export interface OpenRouterChunk {
   readonly finishReason?: string | null | undefined;
   /** The company serving the request and the exact model version, when the chunk names them. */
   readonly origin?: InferenceOrigin;
+  /** OpenRouter's generation id of the response (`gen-…`), when the chunk carries one; unchecked. */
+  readonly reference?: string;
   readonly usage?: OpenRouterUsage | undefined;
 }
 

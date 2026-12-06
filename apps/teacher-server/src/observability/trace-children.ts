@@ -164,6 +164,9 @@ function generationSpans(
         servedBy: attempt.servedBy ?? "unknown",
         servedModel: attempt.servedModel ?? "unknown",
         finishReason: attempt.finishReason ?? "unknown",
+        ...(attempt.providerReferences === undefined || attempt.providerReferences.length === 0
+          ? {}
+          : { providerReferences: attempt.providerReferences.join(" ") }),
       },
       ...(attempt.inputTokens === null || attempt.outputTokens === null
         ? {}

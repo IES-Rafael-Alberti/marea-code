@@ -91,7 +91,7 @@ describe("OpenRouter mid-stream failures", () => {
     expect(seen).toEqual([{ text: "Hola", type: "text-delta" }]);
   });
 
-  it("ignores a chunk without choices that reports nothing", async () => {
+  it("only names the call from a chunk without choices that reports nothing else", async () => {
     await expect(
       collect(
         provider(
@@ -107,6 +107,7 @@ describe("OpenRouter mid-stream failures", () => {
         ).stream(REQUEST, new TestCancellation()),
       ),
     ).resolves.toEqual([
+      { type: "provider-reference", provider: "openrouter", id: "gen-1" },
       { text: "Hola", type: "text-delta" },
       { finishReason: "stop", type: "completed" },
     ]);

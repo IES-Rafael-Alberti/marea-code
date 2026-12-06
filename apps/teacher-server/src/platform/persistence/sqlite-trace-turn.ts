@@ -5,6 +5,7 @@ import type { TraceTurn } from "../../observability/contracts.js";
 import type { QueuedTrace } from "./sqlite-trace-queue.js";
 import { requiredRow, rowInteger, rowJson, rowText } from "./row-parser.boundary.js";
 import { exportUsage } from "./sqlite-session-export.js";
+import { providerReferencesOf } from "./sqlite-provider-attempts.js";
 
 /** Reads one completed turn, bounded before parsing content; no configuration/credentials. */
 export function readTraceTurn(
@@ -56,7 +57,10 @@ export function readTraceTurn(
       model: route.model,
       provider: route.providerId,
       events,
-      usage: usage.map(exportUsage),
+      usage: usage.map((attempt) => ({
+        ...exportUsage(attempt),
+        providerReferences: providerReferencesOf(attempt),
+      })),
     };
   });
 }

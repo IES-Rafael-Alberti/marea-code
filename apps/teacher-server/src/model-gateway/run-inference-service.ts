@@ -30,6 +30,7 @@ export class RunInferenceService {
       diagnostic: this.options.diagnostic,
       ledger: this.options.ledger,
       provider,
+      providerId: lease.providerRoute.providerId,
       clock: this.options.clock,
       createReservationId: this.options.createReservationId,
       requestId,

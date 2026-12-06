@@ -58,6 +58,7 @@ export function fixture(configuredPolicy = policy) {
     account,
     ledger,
     provider,
+    providerId: "openrouter",
     clock: { now: () => NOW },
     createReservationId: () => `attempt:${String(++index)}`,
     requestId: request.requestId,

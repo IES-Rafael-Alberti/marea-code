@@ -100,6 +100,7 @@ export class EvaluationDraftGenerator {
       account,
       ledger: this.options.ledger,
       provider,
+      providerId: selection.providerId,
       clock: this.options.clock,
       createReservationId: () => (reservationId = this.options.createReservationId()),
       // A resumed evaluation is the same request, so its attempts continue the recorded ones.

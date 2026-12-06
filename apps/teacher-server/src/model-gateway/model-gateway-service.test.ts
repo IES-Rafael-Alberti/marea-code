@@ -142,6 +142,27 @@ describe("model gateway service", () => {
     expect(deltas).toEqual(["a".repeat(16_383), "\u{1F600}tail"]);
   });
 
+  it("never streams a provider reference to the student", async () => {
+    const provider = new ScriptedProvider([
+      {
+        events: [
+          { type: "provider-reference", provider: "openrouter", id: "gen-1" },
+          { type: "text-delta", text: "Hi." },
+          { type: "provider-reference", provider: "openrouter", id: "gen-2" },
+          { type: "usage", inputTokens: 1, outputTokens: 1 },
+          { type: "completed", finishReason: "stop" },
+        ],
+      },
+    ]);
+    const chunks = await collect(createService(provider));
+    expect(chunks.map((chunk) => [chunk.event, chunk.sequence])).toEqual([
+      ["started", 0],
+      ["text-delta", 1],
+      ["completed", 2],
+    ]);
+    expect(JSON.stringify(chunks)).not.toContain("gen-");
+  });
+
   it("translates the private provider stream into public marea chunks", async () => {
     const provider = new ScriptedProvider([
       {

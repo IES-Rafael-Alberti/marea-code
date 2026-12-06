@@ -286,7 +286,7 @@ export function createOperationsApplication(
         },
         installations.profileUpgradeDurable,
       );
-      activeSchema = "problem-reports";
+      activeSchema = "provider-calls";
       return result;
     },
     async preview(input: PreviewInput) {
