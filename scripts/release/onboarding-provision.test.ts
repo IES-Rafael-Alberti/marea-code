@@ -136,7 +136,7 @@ it.each([false, true])(
     );
     expect(p.initializeSqliteStorage).toHaveBeenCalledWith({
       databasePath: "/stage/marea.sqlite",
-      schema: "problem-reports",
+      schema: "provider-calls",
     });
     expect(p.repository).toHaveBeenCalledWith("database");
     if (example) {

@@ -39,19 +39,22 @@ afterEach(cleanupTeacherHostInstallations);
 // up to 40 seconds for one case.
 vi.setConfig({ testTimeout: 120_000 });
 
-/** Every activated release schema a host may find, with its version. */
-const RELEASE_SCHEMAS = [
-  ["dashboard-profiles", 10],
-  ["educational-insights", 11],
-  ["student-identities", 12],
-  ["observability", 13],
-  ["skill-assignments", 14],
-  ["run-closure", 15],
-  ["learning-notes", 16],
-  ["model-responses", 17],
-  ["criterion-levels", 18],
-  ["problem-reports", 19],
-] as const;
+/** Every activated release schema a host may find, in order from version 10. */
+const RELEASE_SCHEMAS = (
+  [
+    "dashboard-profiles",
+    "educational-insights",
+    "student-identities",
+    "observability",
+    "skill-assignments",
+    "run-closure",
+    "learning-notes",
+    "model-responses",
+    "criterion-levels",
+    "problem-reports",
+    "provider-calls",
+  ] as const
+).map((schema, index) => [schema, 10 + index] as const);
 
 it.each(RELEASE_SCHEMAS)(
   "starts the production host on %s, migrates to the current schema, persists, reopens and restores profiles",

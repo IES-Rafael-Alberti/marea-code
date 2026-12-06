@@ -11,3 +11,4 @@ export { createLearningNotesMigrationCatalog } from "./learning-notes-migration-
 export { createModelResponseMigrationCatalog } from "./model-response-migration-catalog.js";
 export { createCriterionLevelsMigrationCatalog } from "./criterion-levels-migration-catalog.js";
 export { createProblemReportsMigrationCatalog } from "./problem-reports-migration-catalog.js";
+export { createProviderCallMigrationCatalog } from "./provider-call-migration-catalog.js";
