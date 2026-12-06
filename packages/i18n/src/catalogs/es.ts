@@ -86,12 +86,16 @@ const spanishCatalog = {
     'Escribe qué ha pasado entre comillas: marea report "no he podido iniciar". Para preparar el informe sin mensaje, usa: marea report --no-message',
   "student.report.collecting": "Preparando el informe con los registros de Marea…",
   "student.report.saved": "Informe guardado en {{path}}",
+  "student.report.saved-here-warning":
+    "No se ha podido guardar en la carpeta de Marea, así que el informe está en la carpeta actual. Contiene tu conversación: no lo subas a Git ni lo compartas públicamente.",
   "student.report.failed":
     "No se ha podido preparar el informe. Vuelve a intentarlo o avisa al profesor.",
   "student.report.sending": "Enviando el informe al servidor del profesor…",
   "student.report.sent": "Informe enviado al profesor junto con tu sesión ({{reportId}}).",
   "student.report.sent-unidentified":
     "Informe enviado al profesor sin identificarte, porque no hay una sesión iniciada en este proyecto ({{reportId}}).",
+  "student.report.sent-trimmed":
+    "Para que cupiera, el informe enviado no incluye el contenido de algunos archivos. El archivo guardado sí está completo.",
   "student.report.not-sent-no-server":
     "El informe no se ha enviado porque no hay ningún servidor configurado.",
   "student.report.not-sent-unreachable":
@@ -102,6 +106,14 @@ const spanishCatalog = {
     "El informe no se ha enviado porque el servidor lo ha rechazado (código {{status}}).",
   "student.report.not-sent-too-large":
     "El informe es demasiado grande para enviarlo. Entrega a tu profesor el archivo {{path}}",
+  "student.report.not-sent-rate-limited":
+    "El servidor del profesor ha recibido demasiados informes seguidos y no ha aceptado este. Puede que ya le haya llegado; espera unos minutos antes de reenviarlo.",
+  "student.report.not-sent-too-slow":
+    "El informe no se ha enviado porque la conexión ha sido demasiado lenta.",
+  "student.report.not-sent-busy":
+    "El informe no se ha enviado porque el servidor del profesor está ocupado o lleno en este momento.",
+  "student.report.not-sent-conflict":
+    "El servidor ya tiene un informe distinto con el mismo identificador, así que no ha aceptado este. Entrega el archivo a tu profesor.",
   "student.report.resend-hint":
     "Puedes reenviarlo más tarde con: {{command}}. También puedes entregar ese archivo a tu profesor.",
   "student.report.send-invalid": "{{path}} no es un informe de Marea que se pueda enviar.",

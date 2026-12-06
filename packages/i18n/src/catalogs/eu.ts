@@ -82,11 +82,15 @@ const basqueCatalog = {
     'Idatzi zer gertatu den komatxo artean: marea report "ezin izan dut hasi". Txostena mezurik gabe prestatzeko, erabili: marea report --no-message',
   "student.report.collecting": "Txostena prestatzen Mareako erregistroekin…",
   "student.report.saved": "Txostena hemen gorde da: {{path}}",
+  "student.report.saved-here-warning":
+    "Ezin izan da Mareako karpetan gorde, beraz txostena uneko karpetan dago. Zure elkarrizketa dauka: ez igo Gitera eta ez partekatu publikoki.",
   "student.report.failed": "Ezin izan da txostena prestatu. Saiatu berriro edo esan irakasleari.",
   "student.report.sending": "Txostena irakaslearen zerbitzarira bidaltzen…",
   "student.report.sent": "Txostena irakasleari bidali zaio zure saioarekin batera ({{reportId}}).",
   "student.report.sent-unidentified":
     "Txostena irakasleari bidali zaio zu identifikatu gabe, proiektu honetan ez dagoelako saiorik hasita ({{reportId}}).",
+  "student.report.sent-trimmed":
+    "Sartu zedin, bidalitako txostenak ez du fitxategi batzuen edukia. Gordetako fitxategia osorik dago.",
   "student.report.not-sent-no-server":
     "Txostena ez da bidali, ez dagoelako zerbitzaririk konfiguratuta.",
   "student.report.not-sent-unreachable":
@@ -97,6 +101,13 @@ const basqueCatalog = {
     "Txostena ez da bidali, zerbitzariak baztertu duelako ({{status}} kodea).",
   "student.report.not-sent-too-large":
     "Txostena handiegia da bidaltzeko. Eman irakasleari fitxategi hau: {{path}}",
+  "student.report.not-sent-rate-limited":
+    "Irakaslearen zerbitzariak txosten gehiegi jaso ditu jarraian eta ez du hau onartu. Agian iritsi zaio jada; itxaron minutu batzuk berriro bidali aurretik.",
+  "student.report.not-sent-too-slow": "Txostena ez da bidali, konexioa motelegia izan delako.",
+  "student.report.not-sent-busy":
+    "Txostena ez da bidali, irakaslearen zerbitzaria lanpetuta edo beteta dagoelako une honetan.",
+  "student.report.not-sent-conflict":
+    "Zerbitzariak identifikatzaile bera duen beste txosten bat dauka jada, beraz ez du hau onartu. Eman fitxategia irakasleari.",
   "student.report.resend-hint":
     "Geroago berriro bidal dezakezu honekin: {{command}}. Fitxategi hori irakasleari ere eman diezaiokezu.",
   "student.report.send-invalid": "{{path}} ez da bidal daitekeen Marea txosten bat.",

@@ -84,11 +84,15 @@ const englishCatalog = {
     'Write what happened in quotes: marea report "I could not start". To prepare the report without a message, use: marea report --no-message',
   "student.report.collecting": "Preparing the report with Marea's logs…",
   "student.report.saved": "Report saved in {{path}}",
+  "student.report.saved-here-warning":
+    "The report could not be saved in Marea's folder, so it is in the current folder. It contains your conversation: do not commit it to Git or share it publicly.",
   "student.report.failed": "The report could not be prepared. Try again or tell your teacher.",
   "student.report.sending": "Sending the report to the teacher's server…",
   "student.report.sent": "Report sent to your teacher with your session ({{reportId}}).",
   "student.report.sent-unidentified":
     "Report sent to your teacher without identifying you, because no session is signed in for this project ({{reportId}}).",
+  "student.report.sent-trimmed":
+    "To make it fit, the report sent leaves out the content of some files. The saved file is complete.",
   "student.report.not-sent-no-server": "The report was not sent because no server is configured.",
   "student.report.not-sent-unreachable":
     "The report was not sent because the teacher's server could not be reached.",
@@ -98,6 +102,14 @@ const englishCatalog = {
     "The report was not sent because the server rejected it (code {{status}}).",
   "student.report.not-sent-too-large":
     "The report is too large to send. Give your teacher the file {{path}}",
+  "student.report.not-sent-rate-limited":
+    "The teacher's server received too many reports in a row and did not accept this one. It may already have arrived; wait a few minutes before sending it again.",
+  "student.report.not-sent-too-slow":
+    "The report was not sent because the connection was too slow.",
+  "student.report.not-sent-busy":
+    "The report was not sent because the teacher's server is busy or full right now.",
+  "student.report.not-sent-conflict":
+    "The server already has a different report with the same identifier, so it did not accept this one. Give the file to your teacher.",
   "student.report.resend-hint":
     "You can send it again later with: {{command}}. You can also give that file to your teacher.",
   "student.report.send-invalid": "{{path}} is not a Marea report that can be sent.",
