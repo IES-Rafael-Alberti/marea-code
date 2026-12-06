@@ -6,8 +6,11 @@ import {
 } from "../../problem-reports/contracts.js";
 import {
   closeStores,
+  EARLY,
   full,
   id,
+  LATER,
+  localTime,
   numbered,
   S1,
   setup,
@@ -21,8 +24,6 @@ import {
 import { SqliteProblemReportStore } from "./sqlite-problem-report-store.js";
 
 afterEach(closeStores);
-
-const DAY_MS = 86_400_000;
 
 describe("SqliteProblemReportStore storage limits", () => {
   it("defaults to the documented storage limits", () => {
@@ -147,36 +148,35 @@ describe("SqliteProblemReportStore storage limits", () => {
   });
 
   it("protects every report since the previous server-local day began", () => {
-    const local = (day: number, hour: number, milliseconds = 0) =>
-      new Date(2026, 11, day, hour, 0, 0, milliseconds).toISOString();
     const f = setup({ studentBytes: 2 * SIZE, storedBytes: 6 * SIZE });
     const S2 = { userId: "s2", classId: null };
     for (const [index, student, at] of [
-      [1, null, local(5, 12)],
-      [2, S1, local(5, 23, 3_599_999)],
-      [3, S2, local(6, 1)],
-      [4, S1, local(6, 0)],
+      [1, null, localTime(5, 12)],
+      [2, S1, localTime(5, 23, 3_599_999)],
+      [3, S2, localTime(6, 1)],
+      [4, S1, localTime(6, 0)],
     ] as const) {
       f.at(at);
       f.store.receive(sized(index, 100, { student }));
     }
     // Late on day 7, day 6 is still protected; a 24-hour window would have exposed report 4.
-    f.at(local(7, 12));
+    f.at(localTime(7, 12));
     expect(f.store.receive(sized(5, 100, { student: S1 }))).toMatchObject({
       state: "stored",
       evicted: [{ reportId: id(2), reason: "student-share" }],
     });
     expect(f.store.receive(sized(6, 100, { student: S1 }))).toEqual(full("student-share"));
     expect(stored(f)).toEqual([id(1), id(4), id(3), id(5)]);
-    f.at(local(8, 0));
+    f.at(localTime(8, 0));
     expect(f.store.receive(sized(6, 100, { student: S1 })).state).toBe("stored");
     expect(stored(f)).toEqual([id(1), id(3), id(5), id(6)]);
   });
 
   it("keeps each student to a number of stored reports the same way", () => {
     const f = setup({ studentReports: 2 });
+    f.at(EARLY);
     f.store.receive(sized(1, 100, { student: S1 }));
-    f.at(shift(2 * DAY_MS));
+    f.at(LATER);
     f.store.receive(sized(2, 100, { student: S1 }));
     expect(f.store.receive(sized(3, 100, { student: S1 }))).toMatchObject({
       evicted: [{ reportId: id(1), reason: "student-share" }],
@@ -187,8 +187,9 @@ describe("SqliteProblemReportStore storage limits", () => {
 
   it("refuses a report larger than a student's share, deleting nothing", () => {
     const f = setup({ studentBytes: 2 * SIZE });
+    f.at(EARLY);
     f.store.receive(sized(1, 100, { student: S1 }));
-    f.at(shift(2 * DAY_MS));
+    f.at(LATER);
     expect(f.store.receive(sized(2, 101 + SIZE, { student: S1 }))).toEqual(full("student-share"));
     expect(f.store.receive(sized(3, 100 + SIZE, { student: S1 })).state).toBe("stored");
     expect(stored(f)).toEqual([id(3)]);
@@ -196,18 +197,20 @@ describe("SqliteProblemReportStore storage limits", () => {
 
   it("lets an unidentified report replace unprotected unidentified ones only", () => {
     const share = setup({ unidentifiedReports: 2 });
+    share.at(EARLY);
     share.store.receive(sized(1, 100));
     share.store.receive(sized(2, 100));
     expect(share.store.receive(sized(3, 100))).toEqual(full("unidentified-share"));
-    share.at(shift(2 * DAY_MS));
+    share.at(LATER);
     expect(share.store.receive(sized(3, 100))).toMatchObject({
       evicted: [{ reportId: id(1), reason: "unidentified-share" }],
     });
     expect(stored(share)).toEqual([id(2), id(3)]);
     const total = setup({ storedReports: 2 });
+    total.at(EARLY);
     total.store.receive(sized(1, 100, { student: S1 }));
     total.store.receive(sized(2, 100));
-    total.at(shift(2 * DAY_MS));
+    total.at(LATER);
     expect(total.store.receive(sized(3, 100))).toMatchObject({
       evicted: [{ reportId: id(2), reason: "stored" }],
     });

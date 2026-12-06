@@ -10,7 +10,7 @@ export interface ProblemReportRefusal {
 export type ProblemReportEventSink = (record: object) => void;
 
 /**
- * Writes at most one refusal per reason per `intervalMs`. The next line written says how
+ * Writes at most one refusal per reason and kind of sender per `intervalMs`. The next line written says how
  * many were suppressed since the previous one, so a flood of refusals cannot flood the log.
  */
 export class ThrottledLog {
@@ -23,7 +23,7 @@ export class ThrottledLog {
   ) {}
 
   public record(record: ProblemReportRefusal): void {
-    const key = record.reason;
+    const key = `${record.reason} ${String(record.identified)}`;
     const now = this.now();
     const previous = this.last.get(key);
     if (previous !== undefined && now - previous.at < this.intervalMs) {

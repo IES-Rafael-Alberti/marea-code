@@ -58,6 +58,14 @@ export function numbered(
   );
 }
 
+/** A server-local time in December 2026, so day boundaries hold in any time zone. */
+export function localTime(day: number, hour: number, milliseconds = 0): string {
+  return new Date(2026, 11, day, hour, 0, 0, milliseconds).toISOString();
+}
+/** Before and after the protection window that starts on the previous local day. */
+export const EARLY = localTime(6, 12);
+export const LATER = localTime(8, 0);
+
 export function shift(milliseconds: number): string {
   return new Date(Date.parse(NOW) + milliseconds).toISOString();
 }

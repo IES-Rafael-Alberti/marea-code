@@ -12,7 +12,9 @@ import {
 } from "../../problem-reports/problem-reports.fixture.js";
 import {
   closeStores,
+  EARLY,
   id,
+  LATER,
   NOW,
   numbered,
   S1,
@@ -27,7 +29,6 @@ import { SqliteProblemReportStore } from "./sqlite-problem-report-store.js";
 afterEach(closeStores);
 
 const { retentionMs } = PROBLEM_REPORT_STORAGE_LIMITS;
-const DAY_MS = 86_400_000;
 
 describe("SqliteProblemReportStore", () => {
   it("stores an unidentified report with its metadata and returns it unchanged", async () => {
@@ -203,6 +204,7 @@ describe("SqliteProblemReportStore", () => {
 
   it("tells whether an unidentified report of a given size could be stored", () => {
     const f = setup({ unidentifiedReports: 2, unidentifiedBytes: 2 * SIZE + 1_024 });
+    f.at(EARLY);
     expect(f.store.hasUnidentifiedRoom(1_024)).toBe(true);
     f.store.receive(sized(1, 100));
     f.store.receive(sized(2, 100, { student: S1 }));
@@ -212,17 +214,18 @@ describe("SqliteProblemReportStore", () => {
     f.store.receive(sized(3, 100));
     expect(f.store.hasUnidentifiedRoom(1_024)).toBe(false);
     // Unidentified reports from before the previous local day may be deleted to make room.
-    f.at(shift(2 * DAY_MS));
+    f.at(LATER);
     expect(f.store.hasUnidentifiedRoom(1_024)).toBe(true);
   });
 
   it("counts what stays in the store, and leaves out what may be deleted", () => {
     const f = setup({ storedReports: 2 });
+    f.at(EARLY);
     f.store.receive(sized(1, 100));
     f.store.receive(sized(2, 100, { student: S1 }));
     expect(f.store.hasUnidentifiedRoom(1_024)).toBe(false);
     // The old unidentified report may go; the student's report stays until it expires.
-    f.at(shift(2 * DAY_MS));
+    f.at(LATER);
     expect(f.store.hasUnidentifiedRoom(1_024)).toBe(true);
     const student = setup({ storedReports: 1 });
     student.store.receive(sized(1, 100, { student: S1 }));
@@ -234,6 +237,7 @@ describe("SqliteProblemReportStore", () => {
 
   it("counts database pages, less what deletable reports occupy", () => {
     const f = setup();
+    f.at(EARLY);
     f.store.receive(sized(1, 100));
     const used = usedDatabaseBytes(f);
     const limited = (databaseBytes: number, now: string) =>
@@ -242,9 +246,9 @@ describe("SqliteProblemReportStore", () => {
         { now: () => now },
         { ...PROBLEM_REPORT_STORAGE_LIMITS, databaseBytes },
       );
-    expect(limited(used + 1_024, NOW).hasUnidentifiedRoom(1_024)).toBe(true);
-    expect(limited(used + 1_024, NOW).hasUnidentifiedRoom(1_025)).toBe(false);
-    const later = shift(2 * DAY_MS);
+    expect(limited(used + 1_024, EARLY).hasUnidentifiedRoom(1_024)).toBe(true);
+    expect(limited(used + 1_024, EARLY).hasUnidentifiedRoom(1_025)).toBe(false);
+    const later = LATER;
     expect(limited(used - SIZE + 1_024, later).hasUnidentifiedRoom(1_024)).toBe(true);
     expect(limited(used - SIZE + 1_024, later).hasUnidentifiedRoom(1_025)).toBe(false);
   });

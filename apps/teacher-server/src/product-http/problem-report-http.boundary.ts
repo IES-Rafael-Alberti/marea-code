@@ -11,6 +11,7 @@ import {
   UNIDENTIFIED_UPLOAD_LIMITS,
   type ProblemReportReceiver,
   type ProblemReportStudent,
+  type ProblemReportUploadLimits,
 } from "../problem-reports/contracts.js";
 import { type ProblemReportEventSink, ThrottledLog } from "../problem-reports/throttled-log.js";
 import { declaredLength, readProblemReportUpload } from "../problem-reports/upload.boundary.js";
@@ -49,14 +50,12 @@ async function accept(
   reports: ProblemReportReceiver,
   log: ThrottledLog,
   request: Request,
+  limits: ProblemReportUploadLimits,
   student: ProblemReportStudent,
   remoteAddress: string | null,
   claimed: string | null,
 ): Promise<Response> {
-  const parsed = await readProblemReportUpload(
-    request,
-    student === null ? UNIDENTIFIED_UPLOAD_LIMITS : IDENTIFIED_UPLOAD_LIMITS,
-  );
+  const parsed = await readProblemReportUpload(request, limits);
   if (!parsed.ok) return protocolError(parsed.status, "request.invalid", parsed.status === 408);
   if (claimed !== null && claimed !== parsed.upload.envelope.reportId)
     return protocolError(400, "request.invalid", false);
@@ -84,20 +83,13 @@ async function accept(
   return "receipt" in outcome ? jsonResponse(outcome.receipt) : REJECTIONS[outcome.state]();
 }
 
-/** Bytes an unidentified report would at least take: its declared body and the row allowance. */
-function declaredBytes(request: Request): number {
-  const declared = declaredLength(request) ?? 0;
-  // An invalid length is answered with 400, and one over the upload limit with 413, unread.
-  const body = Number.isNaN(declared) ? 0 : declared;
-  return PROBLEM_REPORT_ROW_BYTES + Math.min(body, UNIDENTIFIED_UPLOAD_LIMITS.compressedBytes);
-}
-
 /**
  * Identified and unidentified uploads have separate slots, so anonymous senders cannot keep a
  * student from reporting; one address, or one student, holds at most one slot. Every upload
- * whose body is read counts against its sender, whatever its outcome; a sender over its count is
- * refused before anything else is looked up. An unidentified upload that could not fit is
- * refused unread too, unless it names a report already stored, whose receipt is then returned.
+ * the server starts to consider counts against its sender, whatever its outcome; a sender over
+ * its count is refused before anything is looked up. A declared length over the upload limit is
+ * refused next, and an unidentified upload that could not fit after that, unless it names a
+ * report already stored, whose receipt is then returned. None of these bodies is read.
  */
 export function registerProblemReportRoute(options: {
   readonly app: Hono;
@@ -135,21 +127,24 @@ export function registerProblemReportRoute(options: {
       refused(refusal);
       return protocolError(429, "request.invalid", true);
     }
+    // Charged now, so refusals below cannot be repeated for free.
+    admissions[kind].record(sender);
+    const limits = student === null ? UNIDENTIFIED_UPLOAD_LIMITS : IDENTIFIED_UPLOAD_LIMITS;
+    const declared = declaredLength(request);
+    if (declared !== null && declared > limits.compressedBytes)
+      return protocolError(413, "request.invalid", false);
     const claimed = request.headers.get(PROBLEM_REPORT_ID_HEADER);
     const retry = claimed !== null && options.reports.has(claimed);
-    if (
-      student === null &&
-      !retry &&
-      !options.reports.hasUnidentifiedRoom(declaredBytes(request))
-    ) {
+    // An invalid length is answered with 400 once the upload is read.
+    const bytes = PROBLEM_REPORT_ROW_BYTES + (Number.isNaN(declared) ? 0 : (declared ?? 0));
+    if (student === null && !retry && !options.reports.hasUnidentifiedRoom(bytes)) {
       refused("unidentified-share");
       return busy();
     }
-    admissions[kind].record(sender);
     uploads[kind] += 1;
     sending.add(sender);
     try {
-      return await accept(options.reports, log, request, student, remoteAddress, claimed);
+      return await accept(options.reports, log, request, limits, student, remoteAddress, claimed);
     } finally {
       uploads[kind] -= 1;
       sending.delete(sender);
