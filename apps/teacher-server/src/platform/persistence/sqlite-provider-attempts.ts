@@ -69,8 +69,8 @@ function where(filter: z.output<typeof ProviderAttemptQuerySchema>) {
 
 function storedJson<T>(row: SqliteRow, key: string, schema: z.ZodType<T>): T | null {
   try {
-    // Null before the server kept the note, and absent on a schema that cannot hold it: both
-    // fail to parse like a damaged note, which must not hide the attempt itself.
+    // Null before the server kept the note, and absent from a trace's `attempts.*` row on a
+    // schema below 20: both fail to parse like a damaged note, which must not hide the attempt.
     return schema.parse(JSON.parse(row[key] as string));
   } catch {
     return null;
@@ -111,7 +111,11 @@ function attemptOf(row: SqliteRow): ProviderAttempt {
 export class SqliteProviderAttemptRepository {
   public constructor(private readonly database: Pick<SqliteApplicationDatabase, "readAll">) {}
 
-  /** Attempts in start order; `truncated` says that more than the bound matched. */
+  /**
+   * Attempts in start order; `truncated` says that more than the bound matched. Needs schema 20
+   * (`provider-calls`): on an older database it throws instead of passing off its attempts as
+   * calls never recorded.
+   */
   public find(
     query: ProviderAttemptQuery,
     limit = MAX_PROVIDER_ATTEMPTS,

@@ -234,4 +234,17 @@ describe("provider attempts", () => {
       truncated: false,
     });
   });
+
+  it("refuses a database older than schema 20 instead of reporting no calls", () => {
+    const old = setup().database;
+    for (const migration of createProviderCallMigrationCatalog().slice(8, -1))
+      for (const sql of migration.statements) old.executeScript(sql);
+    try {
+      expect(() => new SqliteProviderAttemptRepository(old).find({ runId: "run:a" })).toThrow(
+        /provider_call_json/u,
+      );
+    } finally {
+      old.close();
+    }
+  });
 });
