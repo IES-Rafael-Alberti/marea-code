@@ -88,3 +88,20 @@ export function createRequest(
     signal,
   });
 }
+
+/** A request whose body is already encoded, such as a compressed problem report. */
+export function createBinaryRequest(
+  baseUrl: URL,
+  path: string,
+  body: Uint8Array,
+  headers: Readonly<Record<string, string>>,
+  signal: AbortSignal,
+): Request {
+  return new Request(endpointUrl(baseUrl, path), {
+    body: new Uint8Array(body),
+    headers: new Headers({ ...headers, accept: "application/json", connection: "close" }),
+    method: "POST",
+    redirect: "error",
+    signal,
+  });
+}

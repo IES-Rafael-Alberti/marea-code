@@ -39,10 +39,12 @@ function setup(
     ask: vi.fn().mockResolvedValue("It froze"),
     probe: vi.fn().mockResolvedValue(probe),
     create: vi.fn().mockResolvedValue(report),
-    save: vi.fn().mockResolvedValue(PATH),
-    read: vi.fn().mockResolvedValue(report),
+    save: vi.fn().mockResolvedValue({ path: PATH, fallback: false }),
+    read: vi.fn().mockResolvedValue({ kind: "report", report }),
     token: vi.fn().mockResolvedValue("token"),
-    upload: vi.fn().mockResolvedValue({ kind: "sent", reportId: REPORT_ID, identified: true }),
+    upload: vi
+      .fn()
+      .mockResolvedValue({ kind: "sent", reportId: REPORT_ID, identified: true, trimmed: false }),
     ...runtimeOverrides,
   } satisfies ReportCommandRuntime;
   const options: ReportCommandOptions = {
@@ -118,7 +120,12 @@ describe("runReportCommand", () => {
     const { run, writes } = setup(
       { translator: createTranslator("en") },
       {
-        upload: vi.fn().mockResolvedValue({ kind: "sent", reportId: REPORT_ID, identified: false }),
+        upload: vi.fn().mockResolvedValue({
+          kind: "sent",
+          reportId: REPORT_ID,
+          identified: false,
+          trimmed: false,
+        }),
       },
     );
     expect(await run()).toBe(0);
@@ -133,7 +140,7 @@ describe("runReportCommand", () => {
     expect(runtime.probe).not.toHaveBeenCalled();
     expect(runtime.upload).not.toHaveBeenCalled();
     expect(runtime.create).toHaveBeenCalledWith(
-      expect.objectContaining({ server: { origin: null } }),
+      expect.objectContaining({ server: { origin: null }, serverUrl: undefined }),
     );
     expect(writes).toEqual([
       "Preparando el informe con los registros de Marea…\n",
@@ -154,14 +161,59 @@ describe("runReportCommand", () => {
       "El informe no se ha enviado porque el servidor del profesor es de una versión que todavía no recibe informes.",
     ],
     [
-      { kind: "rejected", status: 413 },
-      "El informe no se ha enviado porque el servidor lo ha rechazado (código 413).",
+      { kind: "rejected", status: 500 },
+      "El informe no se ha enviado porque el servidor lo ha rechazado (código 500).",
+    ],
+    [
+      { kind: "rate-limited" },
+      "El servidor del profesor ha recibido demasiados informes seguidos y no ha aceptado este. Puede que ya le haya llegado; espera unos minutos antes de reenviarlo.",
+    ],
+    [
+      { kind: "too-slow" },
+      "El informe no se ha enviado porque la conexión ha sido demasiado lenta.",
+    ],
+    [
+      { kind: "busy" },
+      "El informe no se ha enviado porque el servidor del profesor está ocupado o lleno en este momento.",
+    ],
+    [
+      { kind: "conflict" },
+      "El servidor ya tiene un informe distinto con el mismo identificador, así que no ha aceptado este. Entrega el archivo a tu profesor.",
     ],
   ] as const)("explains how to send it again when %j", async (outcome, reason) => {
     const { run, errors } = setup({}, { upload: vi.fn().mockResolvedValue(outcome) });
     expect(await run()).toBe(1);
     expect(errors).toEqual([
       `${reason}\nPuedes reenviarlo más tarde con: marea report --send "${PATH}". También puedes entregar ese archivo a tu profesor.\n`,
+    ]);
+  });
+
+  it("says when only part of the report fitted in the upload", async () => {
+    const { run, writes } = setup(
+      {},
+      {
+        upload: vi.fn().mockResolvedValue({
+          ...{ kind: "sent", reportId: REPORT_ID, identified: true, trimmed: false },
+          trimmed: true,
+        }),
+      },
+    );
+    expect(await run()).toBe(0);
+    expect(writes.slice(-2)).toEqual([
+      `Informe enviado al profesor junto con tu sesión (${REPORT_ID}).\n`,
+      "Para que cupiera, el informe enviado no incluye el contenido de algunos archivos. El archivo guardado sí está completo.\n",
+    ]);
+  });
+
+  it("warns not to share a report saved in the current folder", async () => {
+    const { run, writes, errors } = setup(
+      { translator: createTranslator("en") },
+      { save: vi.fn().mockResolvedValue({ path: "/courses/project/r.json", fallback: true }) },
+    );
+    expect(await run()).toBe(0);
+    expect(writes[1]).toBe("Report saved in /courses/project/r.json\n");
+    expect(errors).toEqual([
+      "The report could not be saved in Marea's folder, so it is in the current folder. It contains your conversation: do not commit it to Git or share it publicly.\n",
     ]);
   });
 
@@ -317,11 +369,23 @@ describe("runReportCommand", () => {
     it("refuses a file that is not a Marea report", async () => {
       const { run, runtime, errors } = setup(
         { arguments: ["--send", "photo.png"] },
-        { read: vi.fn().mockResolvedValue(undefined) },
+        { read: vi.fn().mockResolvedValue({ kind: "invalid" }) },
       );
       expect(await run()).toBe(1);
       expect(runtime.upload).not.toHaveBeenCalled();
       expect(errors).toEqual(["photo.png no es un informe de Marea que se pueda enviar.\n"]);
+    });
+
+    it("says a file too large to be a report is too large, not something else", async () => {
+      const { run, runtime, errors } = setup(
+        { arguments: ["--send", "big.json"] },
+        { read: vi.fn().mockResolvedValue({ kind: "too-large" }) },
+      );
+      expect(await run()).toBe(1);
+      expect(runtime.upload).not.toHaveBeenCalled();
+      expect(errors).toEqual([
+        "El informe es demasiado grande para enviarlo. Entrega a tu profesor el archivo big.json\n",
+      ]);
     });
 
     it("keeps pointing to the same file when it still cannot be sent", async () => {

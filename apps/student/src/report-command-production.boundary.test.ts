@@ -50,12 +50,13 @@ it("asks with the terminal prompts and uses the real report modules", async () =
   ports.input.mockResolvedValue("It froze");
   ports.probeReportServer.mockResolvedValue(probe);
   ports.createProblemReport.mockResolvedValue(report);
-  ports.saveProblemReport.mockResolvedValue("/state/reports/r.json");
+  ports.saveProblemReport.mockResolvedValue({ path: "/state/reports/r.json", fallback: false });
   ports.savedSessionToken.mockResolvedValue(undefined);
   ports.uploadProblemReport.mockResolvedValue({
     kind: "sent",
     reportId: "report:1",
     identified: false,
+    trimmed: false,
   });
   const { value } = options([]);
   expect(await runReportCommand(value)).toBe(0);
@@ -91,7 +92,7 @@ it("asks with the terminal prompts and uses the real report modules", async () =
 });
 
 it("reads saved reports with the storage module", async () => {
-  ports.readSavedReport.mockResolvedValue(report);
+  ports.readSavedReport.mockResolvedValue({ kind: "report", report });
   ports.probeReportServer.mockResolvedValue(probe);
   ports.uploadProblemReport.mockResolvedValue({ kind: "unsupported" });
   const { value } = options(["--send", "r.json"]);

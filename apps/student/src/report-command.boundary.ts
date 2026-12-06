@@ -7,7 +7,12 @@ import {
   type ProblemReport,
   type ProblemReportRequest,
 } from "./problem-report.boundary.js";
-import { readSavedReport, saveProblemReport } from "./report-storage.boundary.js";
+import {
+  readSavedReport,
+  saveProblemReport,
+  type SavedReport,
+  type SavedReportLocation,
+} from "./report-storage.boundary.js";
 import {
   probeReportServer,
   savedSessionToken,
@@ -41,8 +46,8 @@ export interface ReportCommandRuntime {
   readonly save: (
     report: ProblemReport,
     folders: { readonly stateRoot: string; readonly currentDirectory: string },
-  ) => Promise<string>;
-  readonly read: (path: string) => Promise<unknown>;
+  ) => Promise<SavedReportLocation>;
+  readonly read: (path: string) => Promise<SavedReport>;
   readonly token: (
     stateRoot: string,
     serverUrl: string,
@@ -119,9 +124,23 @@ async function askForMessage(
 
 const resendCommand = (path: string) => `marea report --send "${path}"`;
 
-/** Sends a saved report and tells the student what happened; 0 only when the server has it. */
+/** Why a report was not sent, for every outcome but `sent` and `too-large`. */
+function notSentReason(
+  i18n: Translator,
+  outcome: Exclude<UploadOutcome, { kind: "sent" | "too-large" }> | undefined,
+): string {
+  if (outcome === undefined) return i18n.t("student.report.not-sent-no-server");
+  if (outcome.kind === "rejected")
+    return i18n.t("student.report.not-sent-rejected", { status: String(outcome.status) });
+  return i18n.t(`student.report.not-sent-${outcome.kind}`);
+}
+
+/**
+ * Sends a saved report once and tells the student what happened; 0 only when the server has it.
+ * The saved file stays either way, ready to send again or to hand over.
+ */
 async function deliver(
-  report: unknown,
+  report: UploadRequest["report"],
   path: string,
   options: ReportCommandOptions,
   runtime: ReportCommandRuntime,
@@ -141,20 +160,15 @@ async function deliver(
   if (outcome?.kind === "sent") {
     const key = outcome.identified ? "student.report.sent" : "student.report.sent-unidentified";
     output.write(`${i18n.t(key, { reportId: outcome.reportId })}\n`);
+    if (outcome.trimmed) output.write(`${i18n.t("student.report.sent-trimmed")}\n`);
     return 0;
   }
   if (outcome?.kind === "too-large") {
     output.error(`${i18n.t("student.report.not-sent-too-large", { path })}\n`);
     return 1;
   }
-  const reason =
-    outcome === undefined
-      ? i18n.t("student.report.not-sent-no-server")
-      : outcome.kind === "rejected"
-        ? i18n.t("student.report.not-sent-rejected", { status: String(outcome.status) })
-        : i18n.t(`student.report.not-sent-${outcome.kind}`);
   output.error(
-    `${reason}\n${i18n.t("student.report.resend-hint", { command: resendCommand(path) })}\n`,
+    `${notSentReason(i18n, outcome)}\n${i18n.t("student.report.resend-hint", { command: resendCommand(path) })}\n`,
   );
   return 1;
 }
@@ -178,11 +192,12 @@ async function createAndDeliver(
     serverUrl,
     server: probe?.description ?? { origin: null },
   });
-  const path = await runtime.save(report, {
+  const { path, fallback } = await runtime.save(report, {
     stateRoot: options.stateRoot,
     currentDirectory: options.currentDirectory,
   });
   output.write(`${i18n.t("student.report.saved", { path })}\n`);
+  if (fallback) output.error(`${i18n.t("student.report.saved-here-warning")}\n`);
   return deliver(report, path, options, runtime, probe);
 }
 
@@ -193,9 +208,13 @@ async function runParsed(
 ): Promise<number> {
   const { output, translator: i18n } = options;
   if (parsed.kind === "send") {
-    const report = await runtime.read(parsed.path);
-    if (report !== undefined) return deliver(report, parsed.path, options, runtime);
-    output.error(`${i18n.t("student.report.send-invalid", { path: parsed.path })}\n`);
+    const saved = await runtime.read(parsed.path);
+    if (saved.kind === "report") return deliver(saved.report, parsed.path, options, runtime);
+    const key =
+      saved.kind === "too-large"
+        ? "student.report.not-sent-too-large"
+        : "student.report.send-invalid";
+    output.error(`${i18n.t(key, { path: parsed.path })}\n`);
     return 1;
   }
   const message =
