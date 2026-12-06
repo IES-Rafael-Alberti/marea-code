@@ -122,8 +122,34 @@ export interface InferenceToolCallRepair {
   readonly rawArguments: string;
 }
 
+/**
+ * The provider's own identifier for one call (OpenRouter's generation id `gen-…`, a request id),
+ * so an operator can find the same call in the provider's logs. `provider` names who issued it.
+ * Purely informative: hosts record it and never show it to students as output.
+ */
+export interface InferenceProviderReference {
+  readonly provider: string;
+  readonly id: string;
+}
+
+/** Bounded to characters that cannot carry text from the conversation. */
+const REFERENCE_PROVIDER = /^[a-z0-9][a-z0-9-]{0,63}$/u;
+const REFERENCE_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/u;
+
+/** A reference when both parts have a safe identifier shape; anything else is dropped. */
+export function inferenceProviderReference(
+  provider: string,
+  id: string | null | undefined,
+): InferenceProviderReference | undefined {
+  return typeof id === "string" && REFERENCE_PROVIDER.test(provider) && REFERENCE_ID.test(id)
+    ? Object.freeze({ provider, id })
+    : undefined;
+}
+
 export type InferenceProviderEvent =
   | { readonly type: "text-delta"; readonly text: string }
+  /** Sent as soon as the provider identifies the call; it may come again with another id. */
+  | ({ readonly type: "provider-reference" } & InferenceProviderReference)
   | {
       readonly type: "tool-call";
       readonly arguments: Readonly<Record<string, string>>;
@@ -193,20 +219,37 @@ export class InferenceProviderError extends Error {
   public readonly connection: InferenceConnectionFailure | undefined;
   public readonly retryAfterMs: number | undefined;
   public readonly retryable: boolean;
+  /** The provider's identifier of the failed call, when it gave one before failing. */
+  public readonly reference: InferenceProviderReference | undefined;
 
   public constructor(options: {
     readonly code: InferenceProviderErrorCode;
-    readonly connection?: InferenceConnectionFailure;
+    readonly connection?: InferenceConnectionFailure | undefined;
     readonly message: string;
-    readonly retryAfterMs?: number;
+    readonly reference?: InferenceProviderReference | undefined;
+    readonly retryAfterMs?: number | undefined;
     readonly retryable: boolean;
   }) {
     super(options.message);
     this.name = "InferenceProviderError";
     this.code = options.code;
     this.connection = options.connection;
+    this.reference = options.reference;
     this.retryable = options.retryable;
     this.retryAfterMs = options.retryAfterMs;
+  }
+
+  /** The same failure naming the call the provider identified; a reference it has is kept. */
+  public withReference(reference: InferenceProviderReference | undefined): InferenceProviderError {
+    if (reference === undefined || this.reference !== undefined) return this;
+    return new InferenceProviderError({
+      code: this.code,
+      connection: this.connection,
+      message: this.message,
+      reference,
+      retryAfterMs: this.retryAfterMs,
+      retryable: this.retryable,
+    });
   }
 }
 

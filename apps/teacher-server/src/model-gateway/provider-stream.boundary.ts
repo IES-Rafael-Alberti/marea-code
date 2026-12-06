@@ -53,8 +53,9 @@ export async function* providerStream(
     let emitted = false;
     try {
       for await (const event of route.provider.stream(request, cancellationFor(signal))) {
-        // Usage is accounting, not output: a response that failed after it can still be retried.
-        if (event.type !== "usage") emitted = true;
+        // Usage and references are bookkeeping, not output: a response that failed after them can
+        // still be retried.
+        if (event.type !== "usage" && event.type !== "provider-reference") emitted = true;
         yield { event, type: "event" };
       }
       return;
