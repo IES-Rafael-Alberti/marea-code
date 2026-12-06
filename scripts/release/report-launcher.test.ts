@@ -16,13 +16,14 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 const managed = vi.hoisted(() => ({ runManagedReport: vi.fn() }));
 vi.mock("../../apps/student/src/managed-report.boundary.js", () => managed);
-/** While set, writing any file fails, as in a read-only installation. */
-const readOnly = vi.hoisted(() => ({ active: false }));
+/** While set, writing any file fails, as in a read-only installation. Every write is recorded. */
+const readOnly = vi.hoisted(() => ({ active: false, writes: [] as unknown[][] }));
 vi.mock("node:fs", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:fs")>();
   return {
     ...actual,
     writeFileSync: (...arguments_: Parameters<typeof actual.writeFileSync>) => {
+      readOnly.writes.push(arguments_);
       if (readOnly.active) throw new Error("EROFS: read-only file system");
       actual.writeFileSync(...arguments_);
     },
@@ -49,6 +50,7 @@ afterEach(() => {
   vi.unstubAllEnvs();
   managed.runManagedReport.mockReset();
   readOnly.active = false;
+  readOnly.writes.length = 0;
 });
 
 function installation(withBin = true): string {
@@ -87,6 +89,7 @@ describe("ensureReportLauncher", () => {
     const root = installation();
     ensureReportLauncher(root, "linux");
     const path = join(root, "bin", "marea-report");
+    expect(readOnly.writes).toEqual([[path, posixReportLauncher(), { mode: 0o700 }]]);
     expect(readFileSync(path, "utf8")).toBe(posixReportLauncher());
     if (process.platform !== "win32") expect(statSync(path).mode & 0o777).toBe(0o700);
     expect(existsSync(join(root, "bin", "marea-report.cmd"))).toBe(false);
@@ -108,7 +111,9 @@ describe("ensureReportLauncher", () => {
     ensureReportLauncher(root, "linux");
     expect(readFileSync(path, "utf8")).toBe(posixReportLauncher());
     chmodSync(path, 0o500);
+    readOnly.writes.length = 0;
     ensureReportLauncher(root, "linux");
+    expect(readOnly.writes).toEqual([]);
     if (process.platform !== "win32") expect(statSync(path).mode & 0o777).toBe(0o500);
   });
 
@@ -116,6 +121,7 @@ describe("ensureReportLauncher", () => {
     const root = installation(false);
     ensureReportLauncher(root, "linux");
     expect(existsSync(join(root, "bin"))).toBe(false);
+    expect(readOnly.writes).toEqual([]);
   });
 
   it("keeps going when the launcher cannot be written", () => {
@@ -224,6 +230,16 @@ describe("runInstalledReport", () => {
     await runInstalledReport({ root, stateRoot: "/state", arguments: [] });
     expect(managed.runManagedReport).toHaveBeenCalledWith(
       expect.objectContaining({ serverUrl: "https://environment.test" }),
+    );
+  });
+
+  it("falls back to the installation's server when MAREA_SERVER_URL is blank", async () => {
+    vi.stubEnv("MAREA_SERVER_URL", "  ");
+    const root = installation();
+    writeFileSync(join(root, "preview.json"), settings("https://school.test"));
+    await runInstalledReport({ root, stateRoot: "/state", arguments: [] });
+    expect(managed.runManagedReport).toHaveBeenCalledWith(
+      expect.objectContaining({ serverUrl: "https://school.test" }),
     );
   });
 

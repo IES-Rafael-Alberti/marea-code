@@ -36,6 +36,8 @@ const GLOBAL_OPTIONS = ["--lang", "--server"];
 /** Where the command is: the first argument that is not a global option or its value. */
 function commandIndex(forwarded: readonly string[]): number {
   let index = 0;
+  // Stryker disable next-line EqualityOperator: one step past the end reads "undefined", which is
+  // no global option, so the loop stops at the same index.
   while (index < forwarded.length) {
     const argument = String(forwarded[index]);
     if (GLOBAL_OPTIONS.includes(argument)) index += 2;
@@ -60,9 +62,12 @@ export function reportArguments(request: {
   return [...request.forwarded.slice(0, index), ...request.forwarded.slice(index + 1)];
 }
 
+// Stryker disable BlockStatement: emptying either catch block below still returns undefined.
 /** The installation's server origin, or undefined when preview.json cannot be read. */
 function installedServer(root: string): string | undefined {
   try {
+    // Stryker disable next-line StringLiteral: without an encoding JSON.parse reads the same bytes
+    // from a Buffer.
     return previewSettingsSchema.parse(JSON.parse(readFileSync(join(root, "preview.json"), "utf8")))
       .serverUrl;
   } catch {
@@ -75,11 +80,14 @@ function installedServer(root: string): string | undefined {
 function fallbackServer(root: string): string | undefined {
   const url = (process.env.MAREA_SERVER_URL ?? "").trim() || installedServer(root);
   try {
+    // Stryker disable next-line ConditionalExpression: serverOrigin(undefined) throws, which also
+    // ends in undefined; the check keeps the types honest.
     return url === undefined ? undefined : serverOrigin(url);
   } catch {
     return undefined;
   }
 }
+// Stryker restore BlockStatement
 
 /**
  * `marea report` reads as little as it can before collecting, without checking for updates or
