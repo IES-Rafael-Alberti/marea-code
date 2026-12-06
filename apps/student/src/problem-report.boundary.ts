@@ -228,8 +228,7 @@ export async function createProblemReport(
   const secrets = createKnownSecrets();
   learnEnvironmentSecrets(runtime.environment, secrets);
   const learn = (text: string, atEnd: boolean) => {
-    // A file whose end cannot be searched is left unlearned, as one that cannot be read.
-    if (!learnSecrets(text, secrets, atEnd)) throw new Error();
+    learnSecrets(text, secrets, atEnd);
     return !secrets.overflow;
   };
   // Stryker disable ConditionalExpression,ArrowFunction: a missing installation folder has no

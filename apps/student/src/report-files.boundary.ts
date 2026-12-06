@@ -20,8 +20,10 @@ export interface ReportFile {
   readonly unlearned?: true;
 }
 
-/** Shows a text to whatever learns secrets; false once nothing more can be learned. */
-/** Learns from a text, which `atEnd` says ends where its file does; false once it cannot. */
+/**
+ * Learns from a text, which `atEnd` says ends where its file does; false once nothing more can be
+ * learned.
+ */
 export type LearnSecrets = (text: string, atEnd: boolean) => boolean;
 
 /** Read before the tail of a truncated file, so that its first line is redacted in context. */
@@ -123,18 +125,53 @@ export interface ScanSizes {
   readonly chunkBytes: number;
   /** ...each repeating the end of the previous one, so nothing shorter is ever split. */
   readonly overlapBytes: number;
+  /** Their last line, up to this size, is read again whole, for a value the end cuts off. */
+  readonly lineBytes: number;
 }
 
 export const SCAN_SIZES: ScanSizes = {
   wholeBytes: 20 * 1_048_576,
   chunkBytes: 4 * 1_048_576,
   overlapBytes: 65_536,
+  lineBytes: 1_048_576,
 };
 
+async function readText(handle: FileHandle, from: number, to: number): Promise<string> {
+  const buffer = Buffer.alloc(to - from);
+  await readRange(handle, buffer, buffer.length, from);
+  return buffer.toString("utf8");
+}
+
 /**
- * Shows `visit` the whole file as it is now, in one piece or in overlapping parts, keeping one in
- * memory, until `visit` answers false. A file that grew since `minimumBytes` was seen is read
- * whole; one that shrank, or that ends before its size, is an error.
+ * Where the last line of what has been read starts, and whether it ends inside a JSON string.
+ * Quotes, backslashes and line breaks are single bytes in UTF-8, never part of another character.
+ */
+interface LastLine {
+  read: number;
+  start: number;
+  inString: boolean;
+  escaped: boolean;
+}
+
+function followLastLine(line: LastLine, buffer: Buffer, length: number, position: number): void {
+  for (let at = line.read - position; at < length; at += 1) {
+    const byte = buffer[at];
+    if (byte === 10)
+      Object.assign(line, { start: position + at + 1, inString: false, escaped: false });
+    else if (line.escaped) line.escaped = false;
+    else if (byte === 34) line.inString = !line.inString;
+    else line.escaped = byte === 92 && line.inString;
+  }
+  line.read = position + length;
+}
+
+/**
+ * Shows `visit` the whole file as it is now, until `visit` answers false: a small one in one
+ * piece, a larger one in overlapping parts and then its last line again whole, after what comes
+ * before it, as the part that ends where the file does. A last line too long to read again that
+ * ends inside a string is an error, since a value cut off there could not be learned. A file that
+ * grew since `minimumBytes` was seen is read whole; one that shrank, or that ends before its
+ * size, is an error.
  */
 export async function scanFile(
   path: string,
@@ -146,14 +183,21 @@ export async function scanFile(
   try {
     const { size } = await handle.stat();
     if (size < minimumBytes) throw new Error("The file shrank while it was being read.");
-    const length = size <= sizes.wholeBytes ? size : sizes.chunkBytes;
-    const buffer = Buffer.alloc(length);
-    for (let position = 0; ; position += length - sizes.overlapBytes) {
-      const part = Math.min(length, size - position);
-      await readRange(handle, buffer, part, position);
-      const last = position + length >= size;
-      if (!visit(buffer.toString("utf8", 0, part), last) || last) return;
+    if (size <= sizes.wholeBytes) {
+      visit(await readText(handle, 0, size), true);
+      return;
     }
+    const buffer = Buffer.alloc(sizes.chunkBytes);
+    const line: LastLine = { read: 0, start: 0, inString: false, escaped: false };
+    for (let position = 0; line.read < size; position += sizes.chunkBytes - sizes.overlapBytes) {
+      const length = Math.min(sizes.chunkBytes, size - position);
+      await readRange(handle, buffer, length, position);
+      followLastLine(line, buffer, length, position);
+      if (!visit(buffer.toString("utf8", 0, length), false)) return;
+    }
+    if (size - line.start <= sizes.lineBytes)
+      visit(await readText(handle, Math.max(0, line.start - sizes.overlapBytes), size), true);
+    else if (line.inString) throw new Error("The file ends in a line too long to read again.");
   } finally {
     await handle.close();
   }

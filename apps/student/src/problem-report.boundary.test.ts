@@ -17,6 +17,7 @@ import {
   type ProblemReportRequest,
   type ProblemReportRuntime,
 } from "./problem-report.boundary.js";
+import { SCAN_SIZES } from "./report-files.boundary.js";
 import { reportFolders } from "./report-folders.fixture.js";
 import { MAX_KNOWN_SECRETS } from "./report-known-secrets.js";
 import { canonicalStateDirectory } from "./student-state-directory.boundary.js";
@@ -51,7 +52,7 @@ const ENV_TOKEN = "E".repeat(24);
 const LIMITS = {
   fileBytes: 4_096,
   totalBytes: 65_536,
-  scan: { wholeBytes: 1_024, chunkBytes: 256, overlapBytes: 128 },
+  scan: { wholeBytes: 1_024, chunkBytes: 256, overlapBytes: 128, lineBytes: 512 },
 };
 
 const runtime = (overrides: Partial<ProblemReportRuntime> = {}): ProblemReportRuntime => ({
@@ -440,12 +441,11 @@ describe("createProblemReport", () => {
   });
 
   it("shares one content budget between the installation and the state", async () => {
-    expect(REPORT_FILE_BYTES).toBe(4 * 1_048_576);
-    expect(REPORT_TOTAL_BYTES).toBe(24 * 1_048_576);
+    expect([REPORT_FILE_BYTES, REPORT_TOTAL_BYTES]).toEqual([4 * 1_048_576, 24 * 1_048_576]);
     expect(REPORT_LIMITS).toEqual({
       fileBytes: REPORT_FILE_BYTES,
       totalBytes: REPORT_TOTAL_BYTES,
-      scan: { wholeBytes: 20 * 1_048_576, chunkBytes: 4 * 1_048_576, overlapBytes: 65_536 },
+      scan: SCAN_SIZES,
     });
     // Each file, written as a JSON string with its quotes, takes exactly a sixth of the budget.
     const limits = { ...LIMITS, totalBytes: 6 * LIMITS.fileBytes };

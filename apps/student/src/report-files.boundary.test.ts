@@ -12,6 +12,7 @@ import {
   encodedBytes,
   LEAD_IN_BYTES,
   readTail,
+  SCAN_SIZES,
   scanFile,
   type ReportFile,
   type ReportFileSelection,
@@ -367,19 +368,45 @@ describe("scanFile", () => {
     return seen;
   };
 
+  it("reads files of up to 20 MiB whole, and the last line of larger ones up to 1 MiB", () => {
+    expect(SCAN_SIZES).toEqual({
+      wholeBytes: 20 * 1_048_576,
+      chunkBytes: 4 * 1_048_576,
+      overlapBytes: 65_536,
+      lineBytes: 1_048_576,
+    });
+  });
+
   it("reads a small file in one piece", async () => {
     expect(await parts("abcdef")).toEqual(["abcdef$"]);
     expect(await parts("")).toEqual(["$"]);
-    expect(await parts("abcd", { wholeBytes: 4, chunkBytes: 2, overlapBytes: 1 })).toEqual([
-      "abcd$",
-    ]);
+    const sizes = { wholeBytes: 4, chunkBytes: 2, overlapBytes: 1, lineBytes: 1 };
+    expect(await parts("abcd", sizes)).toEqual(["abcd$"]);
   });
 
-  it("reads a larger file in overlapping parts, to the end", async () => {
-    const sizes = { wholeBytes: 4, chunkBytes: 4, overlapBytes: 2 };
-    expect(await parts("abcdefghij", sizes)).toEqual(["abcd", "cdef", "efgh", "ghij$"]);
-    expect(await parts("abcdefghi", sizes)).toEqual(["abcd", "cdef", "efgh", "ghi$"]);
-    expect(await parts("abcdefghi", sizes, true)).toEqual(["abcd", "cdef", "efgh", "ghi$"]);
+  it("reads a larger file in overlapping parts, then its last line again", async () => {
+    const sizes = { wholeBytes: 4, chunkBytes: 4, overlapBytes: 2, lineBytes: 10 };
+    const chunks = ["abcd", "cdef", "efgh", "ghij"];
+    expect(await parts("abcdefghij", sizes)).toEqual([...chunks, "abcdefghij$"]);
+    const shorter = ["abcd", "cdef", "efgh", "ghi", "abcdefghi$"];
+    expect(await parts("abcdefghi", sizes)).toEqual(shorter);
+    expect(await parts("abcdefghi", sizes, true)).toEqual(shorter);
+    // The last line comes after as much of what precedes it as the parts repeat.
+    const broken = await parts("ab\ncdefghi", { ...sizes, lineBytes: 7 });
+    expect(broken).toEqual(["ab\nc", "\ncde", "defg", "fghi", "b\ncdefghi$"]);
+  });
+
+  it("skips a last line too long to read again, unless it ends inside a string", async () => {
+    const sizes = { wholeBytes: 4, chunkBytes: 4, overlapBytes: 2, lineBytes: 9 };
+    const scan = (content: string) => parts(content, sizes);
+    expect(await scan("abcdefghij")).toEqual(["abcd", "cdef", "efgh", "ghij"]);
+    for (const closed of ['"ab"cdefghij', '"a\\\\"bcdefgh', '"abc\ndefghijklm', 'a\\"b"cdefghij'])
+      await expect(scan(closed)).resolves.toBeDefined();
+    // Open strings, also across the repeated part of two reads or in a short last one, past an
+    // escaped quote, after a break that ends an escape, and after a backslash outside any string.
+    const quoted = ['ab"cdefghij', 'abcdefghi"k', '"a\\"bcdefgh', '"a\\\n"bcdefghij'];
+    for (const open of [...quoted, '\\"abcdefghij'])
+      await expect(scan(open)).rejects.toThrow("too long");
   });
 
   it("stops when nothing more can be learned", async () => {
@@ -389,6 +416,7 @@ describe("scanFile", () => {
       wholeBytes: 4,
       chunkBytes: 4,
       overlapBytes: 2,
+      lineBytes: 10,
     });
     expect(visit.mock.calls).toEqual([["abcd", false]]);
   });

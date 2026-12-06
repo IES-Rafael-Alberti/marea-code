@@ -115,20 +115,14 @@ interface Parts {
   readonly prefix: string;
   readonly name: string;
   readonly value: string;
+  /** Where a value opens: the start of an array around it. */
+  readonly array?: string;
 }
 
 const partsOf = (match: RegExpExecArray) => match.groups as unknown as Parts;
 // Stryker disable next-line Regex: every quoted value starts with its quote, and an unquoted one
 // holds none.
 const openingQuote = (value: string) => /^(?:\\"|["'])/u.exec(value)?.[0] ?? "";
-
-/** The secret texts of a value: each string of an array, or the value without its quotes. */
-function contents(value: string): string[] {
-  if (value.startsWith("["))
-    return [...value.matchAll(ARRAY_STRING)].map(([text]) => text.slice(1, -1));
-  const quote = openingQuote(value);
-  return [value.slice(quote.length, value.length - quote.length)];
-}
 
 /** The value with its text replaced and its quotes kept; empty strings stay as they are. */
 function hidden(value: string): string {
@@ -139,19 +133,28 @@ function hidden(value: string): string {
 }
 
 /**
- * What stands before a value cut off at the end of a file: `"name": "`, `"name": ["`, or the
- * same escaped inside another JSON string, `\"name\":\"`, with JSON whitespace around the colon.
+ * Where a string value with a credential name opens, `"name": "` or `"name": ["`, and the same
+ * written inside another JSON string, `\"name\": \"`. Only the opening is a regular expression;
+ * the string itself is read with plain searches, so a value of many megabytes costs one pass and
+ * is never missed for its size.
  */
 const ESCAPED_WS = String.raw`(?:[ \t]|\\[nrt])*`;
-const CUT_PLAIN = new RegExp(String.raw`(?<![\w\\])"${JSON_NAME}"${WS}:${WS}(?:\[${WS})?$`, "u");
-const CUT_ESCAPED = new RegExp(
-  String.raw`(?<!\\)\\"${JSON_NAME}\\"${ESCAPED_WS}:${ESCAPED_WS}(?:\[${ESCAPED_WS})?\\$`,
-  "u",
-);
-/** How far before its value the name of a cut value is looked for. */
-const CUT_NAME_WINDOW = 4_096;
-/** A last line longer than this is not searched for a cut value, and cannot be vouched for. */
-export const CUT_LINE_LIMIT = 1_048_576;
+const LEVELS = [
+  {
+    open: new RegExp(String.raw`(?<![\w\\])"${JSON_NAME}"${WS}:${WS}(?<array>\[${WS})?"`, "gu"),
+    next: new RegExp(String.raw`${WS},${WS}"`, "uy"),
+    escaped: false,
+  },
+  {
+    open: new RegExp(
+      String.raw`(?<!\\)\\"${JSON_NAME}\\"${ESCAPED_WS}:${ESCAPED_WS}(?<array>\[${ESCAPED_WS})?\\"`,
+      "gu",
+    ),
+    next: new RegExp(String.raw`${ESCAPED_WS},${ESCAPED_WS}\\"`, "uy"),
+    escaped: true,
+  },
+];
+type Level = (typeof LEVELS)[number];
 
 /** How many backslashes stand right before `at`. */
 function backslashesBefore(text: string, at: number): number {
@@ -161,54 +164,67 @@ function backslashesBefore(text: string, at: number): number {
 }
 
 /**
- * The opening quotes of the values that run to the end of the text, on its last line, with what
- * must come before each: the last quote that a JSON string can open, and after it the last one
- * that a JSON string written inside it can open. Found with string searches, not a regular
- * expression, so a value of many megabytes costs one pass.
+ * Where the content of the string that starts at `from` ends: before its closing quote, at `-1`
+ * when it runs to the end of the text, or undefined when it is not a string. One written inside
+ * another JSON string ends at `\"`, and never outlasts the quote that ends the one around it.
  */
-function cutValues(text: string, line: number): [number, RegExp][] {
-  const found: [number, RegExp][] = [];
-  // A quote at the very start has no backslash before it, so the search never goes below it.
-  for (let at = text.lastIndexOf('"'); at >= line; at = text.lastIndexOf('"', at - 1)) {
+function stringEnd(text: string, from: number, escaped: boolean): number | undefined {
+  for (let at = text.indexOf('"', from); at !== -1; at = text.indexOf('"', at + 1)) {
     const backslashes = backslashesBefore(text, at);
-    if (backslashes % 2 === 0) {
-      found.push([at, CUT_PLAIN]);
-      break;
-    }
-    if (backslashes % 4 === 1 && found.length === 0) found.push([at, CUT_ESCAPED]);
+    if (!escaped && backslashes % 2 === 0) return at;
+    if (escaped && backslashes % 4 === 1) return at - 1;
+    if (escaped && backslashes % 2 === 0) return undefined;
   }
-  return found;
+  return -1;
+}
+
+interface Reading {
+  readonly text: string;
+  readonly into: KnownSecrets;
+  readonly atEnd: boolean;
+}
+
+/** Learns the string that starts at `from` and, in an array, each one after it. */
+function learnStrings(reading: Reading, from: number, level: Level, inArray: boolean): void {
+  const { text, into, atEnd } = reading;
+  for (let start = from; ; start = level.next.lastIndex) {
+    const end = stringEnd(text, start, level.escaped);
+    if (end === undefined || (end === -1 && !atEnd)) return;
+    const content = text.slice(start, end === -1 ? text.length : end);
+    if (content.includes("\n")) return;
+    addKnownSecret(into, content);
+    if (end === -1 || !inArray) return;
+    level.next.lastIndex = end + (level.escaped ? 2 : 1);
+    if (level.next.exec(text) === null) return;
+  }
 }
 
 /**
- * Adds the values a text stores in JSON fields with credential names, such as Marea's tokens;
- * at the end of a file, also one cut off there, `{"token":"abc…`. False when the end of the file
- * is a line too long to search for one, so the file cannot be vouched for.
+ * Adds the values a text stores in JSON fields with credential names, such as Marea's tokens,
+ * every string of an array included; at the end of a file, also one cut off there,
+ * `{"token":"abc…`. A string never spans a line break.
  */
-export function learnSecrets(text: string, into: KnownSecrets, atEnd = false): boolean {
-  for (const pattern of STRUCTURAL)
-    for (const match of text.matchAll(pattern)) {
+export function learnSecrets(text: string, into: KnownSecrets, atEnd = false): void {
+  for (const level of LEVELS)
+    for (const match of text.matchAll(level.open)) {
       // Stryker disable next-line ConditionalExpression: after an overflow nothing more is kept
       // either way; this only stops reading.
-      if (into.overflow) return true;
-      const { name, value } = partsOf(match);
-      if (secretName(name)) for (const content of contents(value)) addKnownSecret(into, content);
+      if (into.overflow) return;
+      const { name, array } = partsOf(match);
+      if (secretName(name))
+        learnStrings(
+          { text, into, atEnd },
+          match.index + match[0].length,
+          level,
+          array !== undefined,
+        );
     }
-  if (!atEnd) return true;
-  const line = text.lastIndexOf("\n") + 1;
-  if (text.length - line > CUT_LINE_LIMIT) return false;
-  for (const [quote, before] of cutValues(text, line)) {
-    const match = before.exec(text.slice(Math.max(0, quote - CUT_NAME_WINDOW), quote));
-    if (match !== null && secretName(partsOf(match).name))
-      addKnownSecret(into, text.slice(quote + 1));
-  }
-  return true;
 }
 
 /**
  * A variable named for a place (`*_FILE`, `*_PATH`, `*_DIR`, `*_DIRECTORY`, `*_HOME`,
- * `*_CREDENTIALS`) that holds the absolute path, without spaces, of something that exists, such
- * as `GOOGLE_APPLICATION_CREDENTIALS`: where a credential is, not the credential, and learning
+ * `*_CREDENTIALS`) that holds the absolute path, without spaces, of something that exists or of
+ * a network share, such as `GOOGLE_APPLICATION_CREDENTIALS`: where a credential is, not the credential, and learning
  * it would blank every path under it. Any other value is learned, even one that starts with `/`,
  * as base64 may.
  */
@@ -216,6 +232,8 @@ const PLACE_NAME = /(?:^|_)(?:FILE|PATH|DIR|DIRECTORY|HOME|CREDENTIALS)$/iu;
 const ABSOLUTE_PATH = /^(?:\/|[A-Za-z]:\\|\\\\)\S*$/u;
 
 function exists(path: string): boolean {
+  // A network path (`\\server\share`) is taken as a place unasked: asking could stall the report.
+  if (path.startsWith("\\\\")) return true;
   let found = false;
   try {
     statSync(path);

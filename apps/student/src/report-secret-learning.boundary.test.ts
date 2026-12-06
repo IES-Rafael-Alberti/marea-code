@@ -5,11 +5,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { createKnownSecrets, MIN_SECRET_LENGTH } from "./report-known-secrets.js";
-import {
-  CUT_LINE_LIMIT,
-  learnEnvironmentSecrets,
-  learnSecrets,
-} from "./report-redaction.boundary.js";
+import { learnEnvironmentSecrets, learnSecrets } from "./report-redaction.boundary.js";
 
 const SECRET = "s".repeat(MIN_SECRET_LENGTH);
 const LONG = "L".repeat(MIN_SECRET_LENGTH);
@@ -67,26 +63,47 @@ describe("learnSecrets", () => {
       `${SECRET}\\\\`,
       `${SECRET}\\\\\\\\`,
     ]);
-    expect(end(`{"token":${" ".repeat(4_096)}"${SECRET}`)).toEqual([]);
-    expect(end(`{"token":${" ".repeat(4_085)}"${SECRET}`)).toEqual([SECRET]);
+    expect(end(`{"token":${" ".repeat(10_000)}"${SECRET}`)).toEqual([SECRET]);
     expect(end(`{"token":"${SECRET}"}`)).toEqual([SECRET]);
     // Only at the end of a file: elsewhere the text may just stop inside a value.
     expect(learned(`{"token":"${SECRET}`)).toEqual([]);
     expect(learned(`{"token":"${SECRET}`, false)).toEqual([]);
   });
 
-  it("cannot vouch for a file that ends in a line too long to search", () => {
-    expect(CUT_LINE_LIMIT).toBe(1_048_576);
+  it("learns every string of an array, the one cut off at the end included", () => {
+    const [first, second] = [SECRET, LONG];
+    expect(learned(`{"token": ["${first}", "${second}`, true)).toEqual([LONG, SECRET]);
+    expect(learned(`{"token": ["${first}", "${second}`)).toEqual([SECRET]);
+    expect(learned(`{"token":["${first}"\n,\n"${second}"]}`)).toEqual([LONG, SECRET]);
+    expect(learned(String.raw`{"c":"{\"token\":[\"${first}\", \"${second}\"]}"}`)).toEqual([
+      LONG,
+      SECRET,
+    ]);
+    // Only strings of the array itself: not what follows it, nor what follows a single value.
+    expect(learned(`{"token":["${first}"], "${second}"}`)).toEqual([SECRET]);
+    expect(learned(`{"token":"${first}", "${second}"}`)).toEqual([SECRET]);
+    // Nor anything once a string runs to the end.
+    expect(learned(`,"${LONG}" {"token":["${SECRET}`, true)).toEqual([SECRET]);
+  });
+
+  it("learns no string that crosses a line or the string it is written in", () => {
+    expect(learned(`{"token":"${SECRET}\n${LONG}"}`)).toEqual([]);
+    expect(learned(String.raw`{"c":"{\"token\":\"${SECRET}", "e":"\"}`, true)).toEqual([]);
+    expect(learned(String.raw`{"c":"{\"token\":\"${SECRET}\\"\"}`, true)).toEqual([]);
+  });
+
+  it("learns a value of any size, or overflows when it cannot be kept", () => {
+    const fits = "v".repeat(1_048_576);
+    expect(learned(`{"token":"${fits}"}`)).toEqual([fits]);
     const secrets = createKnownSecrets();
-    expect(learnSecrets(`x\n${"a".repeat(CUT_LINE_LIMIT)}`, secrets, true)).toBe(true);
-    expect(learnSecrets(`x\n${"a".repeat(CUT_LINE_LIMIT + 1)}`, secrets, true)).toBe(false);
-    expect(learnSecrets("a".repeat(CUT_LINE_LIMIT + 1), secrets)).toBe(true);
+    learnSecrets(`{"token":"${"v".repeat(3 * 1_048_576)}`, secrets, true);
+    expect(secrets.overflow).toBe(true);
   });
 
   it("stops once the secrets overflow", () => {
     const secrets = createKnownSecrets();
     secrets.overflow = true;
-    expect(learnSecrets(`{"token":"${SECRET}"}`, secrets)).toBe(true);
+    learnSecrets(`{"token":"${SECRET}"}`, secrets);
     expect(secrets.values.size).toBe(0);
   });
 });
@@ -142,7 +159,7 @@ describe("learnEnvironmentSecrets", () => {
     ]);
   });
 
-  it("only takes for a place a path that exists", () => {
+  it("only takes for a place a path that exists, or a network share it does not ask for", () => {
     const place = mkdtempSync(join(tmpdir(), "marea-place-"));
     const secrets = createKnownSecrets();
     learnEnvironmentSecrets(
@@ -150,6 +167,7 @@ describe("learnEnvironmentSecrets", () => {
         TOKEN_DIR: place,
         REGISTRY_CREDENTIALS: "/aB3dE5fG7hI9jK1lM3nO5pQ7rS9tU1vW3xY5zA7",
         SECRET_FILE: join(place, "missing-secret"),
+        CREDENTIALS_DIRECTORY: "\\\\nowhere.invalid\\share\\credentials",
       },
       secrets,
     );
