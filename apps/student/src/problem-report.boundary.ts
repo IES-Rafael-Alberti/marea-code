@@ -7,7 +7,7 @@ import { CURRENT_PROTOCOL_VERSION, PROBLEM_REPORT_FORMAT } from "@marea/protocol
 import {
   collectReportFiles,
   contentBytes,
-  readTail,
+  scanFile,
   type ReportFile,
   type ReportFileFilter,
 } from "./report-files.boundary.js";
@@ -16,9 +16,11 @@ import {
   learnEnvironmentSecrets,
   learnSecrets,
   redactEnvironment,
+  redactFileText,
   redactValue,
+  type Redactor,
 } from "./report-redaction.boundary.js";
-import { canonicalStateDirectory } from "./student-state-directory.boundary.js";
+import { existingStateDirectory } from "./student-state-directory.boundary.js";
 
 /** Saved reports live here, inside the state root, and are never part of a later report. */
 export const REPORT_DIRECTORY = "reports";
@@ -26,8 +28,6 @@ const CREDENTIAL_FILE = "credential.json";
 export const REPORT_FILE_BYTES = 4 * 1_048_576;
 /** Shared by the installation and the state, encoded as JSON, below what a server accepts. */
 export const REPORT_TOTAL_BYTES = 24 * 1_048_576;
-/** Secrets are learned from whole files, however much of them the report keeps. */
-const SECRET_SCAN_BYTES = 20 * 1_048_576;
 /** The longest message a server accepts. */
 export const MAX_REPORT_MESSAGE = 16_384;
 
@@ -99,26 +99,45 @@ export function stateRank(current: string | undefined): (path: string) => number
 /** The current project's state folder, relative to the state root, without moving anything. */
 function currentStateFolder(request: ProblemReportRequest, stateRoot: string): string | undefined {
   if (request.serverUrl === undefined) return undefined;
-  const directory = canonicalStateDirectory(stateRoot, request.serverUrl, request.currentDirectory);
+  const directory = existingStateDirectory(stateRoot, request.serverUrl, request.currentDirectory);
   return relative(stateRoot, directory).split(sep).join("/");
 }
 
-/** Every secret in the collected files, read whole up to a bound, whatever the report keeps. */
+/**
+ * Learns every secret in the collected files, each read whole, whatever the report keeps of it.
+ * Returns the files that could not be read to the end: their content is left out, since a
+ * secret in the unread part would not be known.
+ */
 async function learnFileSecrets(
   root: string,
   files: readonly ReportFile[],
   into: Set<string>,
-): Promise<void> {
+): Promise<ReadonlySet<string>> {
+  const unscanned = new Set<string>();
   for (const file of files) {
     try {
-      learnSecrets(
-        (await readTail(join(root, file.path), SECRET_SCAN_BYTES)).content.toString(),
-        into,
-      );
+      await scanFile(join(root, file.path), (text) => {
+        learnSecrets(text, into);
+      });
     } catch {
-      // A file that cannot be read cannot leak either.
+      unscanned.add(file.path);
     }
   }
+  return unscanned;
+}
+
+/** The files as they go into the report: redacted, or without content when it was not scanned. */
+function redactedFiles(
+  files: readonly ReportFile[],
+  unscanned: ReadonlySet<string>,
+  redact: Redactor,
+): ReportFile[] {
+  return files.map((file) => {
+    if (file.text === undefined) return file;
+    if (unscanned.has(file.path))
+      return { path: file.path, bytes: file.bytes, omitted: "unreadable" };
+    return { ...file, text: redactFileText(file.text, redact) };
+  });
 }
 
 function currentUser(runtime: ProblemReportRuntime): string | null {
@@ -177,12 +196,13 @@ export async function createProblemReport(
     },
   });
   const secrets = new Set<string>();
-  if (installRoot !== null) await learnFileSecrets(installRoot, installation, secrets);
-  await learnFileSecrets(stateRoot, state, secrets);
+  const unscannedInstallation =
+    installRoot === null
+      ? new Set<string>()
+      : await learnFileSecrets(installRoot, installation, secrets);
+  const unscannedState = await learnFileSecrets(stateRoot, state, secrets);
   learnEnvironmentSecrets(runtime.environment, secrets);
   const redact = createRedactor(secrets);
-  const redactFiles = (files: readonly ReportFile[]) =>
-    files.map((file) => (file.text === undefined ? file : { ...file, text: redact(file.text) }));
   return {
     format: PROBLEM_REPORT_FORMAT,
     formatVersion: 1,
@@ -195,7 +215,7 @@ export async function createProblemReport(
     ) as Record<string, unknown>,
     server: redactValue(request.server, redact) as Record<string, unknown>,
     environment: redactEnvironment(runtime.environment, redact),
-    installation: redactFiles(installation),
-    state: redactFiles(state),
+    installation: redactedFiles(installation, unscannedInstallation, redact),
+    state: redactedFiles(state, unscannedState, redact),
   };
 }

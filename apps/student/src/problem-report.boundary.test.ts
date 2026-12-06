@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, symlinkSync } from "node:fs";
 import type * as FileSystem from "node:fs/promises";
 import { arch, hostname, platform, release, version } from "node:os";
 import { join, relative, sep } from "node:path";
@@ -19,22 +21,24 @@ import {
 import { reportFolders } from "./report-folders.fixture.js";
 import { canonicalStateDirectory } from "./student-state-directory.boundary.js";
 
-/** Files the mocked file system refuses to open, though it still measures them. */
-const unopenable = vi.hoisted(() => new Set<string>());
+/** How many more times the mocked file system opens a path before refusing; it still measures. */
+const opensLeft = vi.hoisted(() => new Map<string, number>());
 
 vi.mock("node:fs/promises", async (importOriginal) => {
   const actual = await importOriginal<typeof FileSystem>();
   return {
     ...actual,
     open: async (path: string, flags: string) => {
-      if (unopenable.has(path)) throw new Error(`EACCES: ${path}`);
+      const left = opensLeft.get(path);
+      if (left === 0) throw new Error(`EACCES: ${path}`);
+      if (left !== undefined) opensLeft.set(path, left - 1);
       return actual.open(path, flags);
     },
   };
 });
 
 afterEach(() => {
-  unopenable.clear();
+  opensLeft.clear();
 });
 
 const folder = reportFolders("marea-problem-report-");
@@ -193,7 +197,7 @@ describe("createProblemReport", () => {
 
   it("keeps going when a credential cannot be read", async () => {
     const stateRoot = folder({ "credential.json": JSON.stringify({ token: SESSION_TOKEN }) });
-    unopenable.add(join(stateRoot, "credential.json"));
+    opensLeft.set(join(stateRoot, "credential.json"), 0);
     const report = await createProblemReport(request({ stateRoot }), runtime());
     expect(report.state).toEqual([{ path: "credential.json", bytes: 52, omitted: "excluded" }]);
   });
@@ -208,6 +212,25 @@ describe("createProblemReport", () => {
     expect(report.state.map((file) => file.truncated)).toEqual([undefined, true]);
     expect(report.state[1]?.text?.endsWith(' pasted [redacted] end"}')).toBe(true);
     expect(JSON.stringify(report)).not.toContain(RUN_TOKEN);
+  });
+
+  it("learns a secret declared anywhere in a file larger than one read", async () => {
+    const declaration = `{"runToken":"${RUN_TOKEN}"}\n`;
+    const filler = `${JSON.stringify({ text: "y".repeat(1_000) })}\n`.repeat(22_000);
+    const stateRoot = folder({
+      "events.jsonl": `${declaration}${filler}{"note":"copied ${RUN_TOKEN}"}\n`,
+    });
+    const report = await createProblemReport(request({ stateRoot }), runtime());
+    expect(report.state[0]?.bytes).toBeGreaterThan(20 * 1_048_576);
+    expect(report.state[0]?.text?.endsWith(`{"note":"copied [redacted]"}\n`)).toBe(true);
+    expect(JSON.stringify(report)).not.toContain(RUN_TOKEN);
+  });
+
+  it("leaves out the content of a file it could not read to the end", async () => {
+    const stateRoot = folder({ "session.json": `{"runToken":"${RUN_TOKEN}"}` });
+    opensLeft.set(join(stateRoot, "session.json"), 1);
+    const report = await createProblemReport(request({ stateRoot }), runtime());
+    expect(report.state).toEqual([{ path: "session.json", bytes: 55, omitted: "unreadable" }]);
   });
 
   it("removes the values of credential variables wherever they were copied", async () => {
@@ -242,6 +265,26 @@ describe("createProblemReport", () => {
     expect(current.startsWith("student/")).toBe(true);
     expect(await ordered(undefined)).toEqual(["log", "other", "current"]);
     expect(await ordered(serverUrl)).toEqual(["log", "current", "other"]);
+  });
+
+  it("puts the current project's legacy folder first, without moving it", async () => {
+    const serverUrl = "https://teacher.example";
+    const projects = folder();
+    mkdirSync(join(projects, "real"));
+    const project = join(projects, "link");
+    symlinkSync(join(projects, "real"), project, "junction");
+    const legacy = createHash("sha256").update(serverUrl).update("\0").update(project);
+    const name = `student/${legacy.digest("hex")}`;
+    const stateRoot = folder({
+      "student/0/session.json": "other",
+      [`${name}/session.json`]: "current",
+    });
+    const report = await createProblemReport(
+      request({ stateRoot, serverUrl, currentDirectory: project }),
+      runtime(),
+    );
+    expect(report.state.map((file) => file.text)).toEqual(["current", "other"]);
+    expect(existsSync(join(stateRoot, name))).toBe(true);
   });
 
   it("ranks state paths", () => {

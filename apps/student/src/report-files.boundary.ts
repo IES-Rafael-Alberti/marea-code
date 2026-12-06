@@ -75,6 +75,42 @@ export async function readTail(
   }
 }
 
+export interface ScanSizes {
+  /** Files up to this size are read in one piece. */
+  readonly wholeBytes: number;
+  /** Larger files are read in parts of this size... */
+  readonly chunkBytes: number;
+  /** ...each repeating the end of the previous one, so nothing shorter is ever split. */
+  readonly overlapBytes: number;
+}
+
+const SCAN_SIZES: ScanSizes = {
+  wholeBytes: 20 * 1_048_576,
+  chunkBytes: 4 * 1_048_576,
+  overlapBytes: 65_536,
+};
+
+/** Shows `visit` the whole file, in one piece or in overlapping parts, keeping one in memory. */
+export async function scanFile(
+  path: string,
+  visit: (text: string) => void,
+  sizes: ScanSizes = SCAN_SIZES,
+): Promise<void> {
+  const handle = await open(path, "r");
+  try {
+    const { size } = await handle.stat();
+    const length = size <= sizes.wholeBytes ? size : sizes.chunkBytes;
+    const buffer = Buffer.alloc(length);
+    for (let position = 0; ; position += length - sizes.overlapBytes) {
+      const { bytesRead } = await handle.read(buffer, 0, length, position);
+      visit(buffer.toString("utf8", 0, bytesRead));
+      if (position + length >= size) return;
+    }
+  } finally {
+    await handle.close();
+  }
+}
+
 /** What a text adds to the report once written as a JSON string. */
 export const encodedBytes = (text: string): number => Buffer.byteLength(JSON.stringify(text));
 

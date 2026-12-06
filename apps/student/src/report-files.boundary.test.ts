@@ -11,6 +11,7 @@ import {
   contentBytes,
   encodedBytes,
   readTail,
+  scanFile,
   type ReportFile,
   type ReportFileSelection,
 } from "./report-files.boundary.js";
@@ -186,6 +187,41 @@ describe("collectReportFiles", () => {
         select(roomy.limits, () => "list"),
       ),
     ).toEqual([{ path: "dir/listed.json", bytes: 0, omitted: "unreadable" }]);
+  });
+});
+
+describe("scanFile", () => {
+  const parts = async (content: string, sizes?: Parameters<typeof scanFile>[2]) => {
+    const root = folder({ "f.txt": content });
+    const seen: string[] = [];
+    await scanFile(
+      join(root, "f.txt"),
+      (text) => {
+        seen.push(text);
+      },
+      sizes,
+    );
+    return seen;
+  };
+
+  it("reads a small file in one piece", async () => {
+    expect(await parts("abcdef")).toEqual(["abcdef"]);
+    expect(await parts("")).toEqual([""]);
+    expect(await parts("abcd", { wholeBytes: 4, chunkBytes: 2, overlapBytes: 1 })).toEqual([
+      "abcd",
+    ]);
+  });
+
+  it("reads a larger file in overlapping parts, to the end", async () => {
+    const sizes = { wholeBytes: 4, chunkBytes: 4, overlapBytes: 2 };
+    expect(await parts("abcdefghij", sizes)).toEqual(["abcd", "cdef", "efgh", "ghij"]);
+    expect(await parts("abcdefghi", sizes)).toEqual(["abcd", "cdef", "efgh", "ghi"]);
+  });
+
+  it("fails when the file cannot be opened", async () => {
+    const root = folder({ "f.txt": "x" });
+    blocked.add(join(root, "f.txt"));
+    await expect(scanFile(join(root, "f.txt"), vi.fn())).rejects.toThrow("EACCES");
   });
 });
 

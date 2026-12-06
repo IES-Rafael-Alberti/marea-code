@@ -7,7 +7,9 @@ import {
   MIN_SECRET_LENGTH,
   REDACTED,
   redactEnvironment,
+  redactFileText,
   redactValue,
+  secretName,
 } from "./report-redaction.boundary.js";
 
 const SECRET = "s".repeat(MIN_SECRET_LENGTH);
@@ -75,6 +77,8 @@ describe("learnSecrets", () => {
     expect(learned(tail)).toEqual([runToken]);
     expect(learned(`"password" : "${'q\\"'.repeat(8)}" "note": "${SECRET}"`)).toEqual([
       'q\\"'.repeat(8),
+      'q\\\\\\"'.repeat(8),
+      'q"'.repeat(8),
     ]);
   });
 
@@ -83,6 +87,41 @@ describe("learnSecrets", () => {
     const line = JSON.stringify({ event: "start", detail: inner });
     expect(learned(line)).toEqual([SECRET]);
     expect(learned(`\\"token\\": \\"${"t".repeat(15)}\\"`)).toEqual([]);
+  });
+
+  it("learns every credential form, as written, as decoded and as escaped in JSON", () => {
+    const quoted = "abc\\def-0123456789";
+    const command = `OPENAI_API_KEY="${quoted}" run`;
+    const secrets = learned(JSON.stringify({ command }));
+    expect(secrets).toContain(quoted);
+    expect(secrets).toContain(JSON.stringify(quoted).slice(1, -1));
+    expect(
+      learned(
+        [
+          `x-api-key: ${"h".repeat(16)}`,
+          `Authorization: Basic ${"b".repeat(16)}`,
+          `Bearer ${"e".repeat(16)}`,
+          `api_key = '${"q".repeat(16)}'`,
+          `sk-${"k".repeat(16)}`,
+        ].join("\n"),
+      ),
+    ).toEqual([
+      "q".repeat(16),
+      "h".repeat(16),
+      "b".repeat(16),
+      "e".repeat(16),
+      `sk-${"k".repeat(16)}`,
+    ]);
+  });
+
+  it("treats JSON field names like variable names", () => {
+    expect(learned(JSON.stringify({ OPENROUTER_KEY: SECRET, MY_KEY: "m".repeat(16) }))).toEqual([
+      SECRET,
+      "m".repeat(16),
+    ]);
+    expect(
+      ["key", "x-api-key", "MY_KEY", "monkey", "keyboard", "inputTokens"].map(secretName),
+    ).toEqual([true, true, true, false, false, false]);
   });
 
   it("finds nothing in plain text", () => {
@@ -166,6 +205,36 @@ describe("createRedactor", () => {
     );
   });
 
+  it("removes credentials escaped inside JSON strings, without reading past their end", () => {
+    const line = JSON.stringify({ command: `API_KEY="${SECRET}" TOKEN='x y' ok=1`, next: "v" });
+    expect(plain(line)).toBe(
+      JSON.stringify({ command: `API_KEY=${REDACTED} TOKEN=${REDACTED} ok=1`, next: "v" }),
+    );
+    const empty = JSON.stringify({ command: "API_KEY=", next: "v" });
+    expect(plain(empty)).toBe(empty);
+    expect(plain(`run TOKEN=\\'abc\\' done`)).toBe(`run TOKEN=${REDACTED} done`);
+  });
+
+  it("removes assignments with spaces and credential headers", () => {
+    expect(plain(`api_key = "two words" and secret= x`)).toBe(
+      `api_key = ${REDACTED} and secret= ${REDACTED}`,
+    );
+    expect(plain("Authorization: Basic dXNlcjpwYXNz\nx-api-key: abc\nhost: example")).toBe(
+      `Authorization: Basic ${REDACTED}\nx-api-key: ${REDACTED}\nhost: example`,
+    );
+    expect(plain("basic usage: fine")).toBe("basic usage: fine");
+  });
+
+  it("removes many known secrets, escaped for patterns, in one pass", () => {
+    const secrets = Array.from({ length: 500 }, (_, index) =>
+      `secret.${String(index)}+(x)*`.padEnd(16, "z"),
+    );
+    const redact = redactor(...secrets);
+    expect(redact(`${secrets[0] ?? ""} ${secrets[499] ?? ""} secret.0+(x)*`)).toBe(
+      `${REDACTED} ${REDACTED} secret.0+(x)*`,
+    );
+  });
+
   it("keeps words that only resemble credentials", () => {
     expect(plain("xBearer abc bearer abc ask-aaaaaaaaaaaaaaaaaa monkey=banana")).toBe(
       "xBearer abc bearer abc ask-aaaaaaaaaaaaaaaaaa monkey=banana",
@@ -183,6 +252,40 @@ describe("redactValue", () => {
     ).toEqual({ a: [`x ${REDACTED}`, 1, true, null], b: { c: REDACTED }, d: undefined });
     expect(redactValue(7, plain)).toBe(7);
     expect(redactValue(null, plain)).toBeNull();
+  });
+});
+
+describe("redactFileText", () => {
+  const redact = redactor(SECRET);
+
+  it("redacts a JSON document decoded, keeping its layout", () => {
+    const document = { command: `API_KEY="${"v".repeat(4)}"`, MY_KEY: "short", note: SECRET };
+    const expected = { command: `API_KEY=${REDACTED}`, MY_KEY: REDACTED, note: REDACTED };
+    expect(redactFileText(`${JSON.stringify(document, null, 2)}\n`, redact)).toBe(
+      `${JSON.stringify(expected, null, 2)}\n`,
+    );
+    expect(redactFileText(JSON.stringify({ a: 1 }, null, "\t"), redact)).toBe(
+      JSON.stringify({ a: 1 }, null, "\t"),
+    );
+    expect(redactFileText('{"a":1}', redact)).toBe('{"a":1}');
+  });
+
+  it("redacts JSON lines one by one and any other line as text", () => {
+    const lines = [
+      JSON.stringify({ command: 'TOKEN="abc def"' }),
+      `partial":"TOKEN=\\"xyz\\"","runToken":"short"}`,
+      "",
+      `plain ${SECRET}`,
+    ].join("\n");
+    expect(redactFileText(lines, redact)).toBe(
+      [
+        JSON.stringify({ command: `TOKEN=${REDACTED}` }),
+        `partial":"TOKEN=${REDACTED}","runToken":"${REDACTED}"}`,
+        "",
+        `plain ${REDACTED}`,
+      ].join("\n"),
+    );
+    expect(redactFileText("  ", redact)).toBe("  ");
   });
 });
 
