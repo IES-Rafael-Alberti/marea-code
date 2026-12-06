@@ -5,6 +5,7 @@ import {
   MAX_PROBLEM_REPORT_UPLOAD_BYTES,
   PROBLEM_REPORT_CONTENT_TYPE,
   PROBLEM_REPORT_FORMAT,
+  PROBLEM_REPORT_ID_HEADER,
   PROBLEM_REPORT_PATH,
   PROBLEM_REPORTS_CAPABILITY,
   ProblemReportEnvelopeSchema,
@@ -25,6 +26,7 @@ describe("problem reports", () => {
   it("names the capability, route, format and limits", () => {
     expect(PROBLEM_REPORTS_CAPABILITY).toBe("marea.reports");
     expect(PROBLEM_REPORT_PATH).toBe("/v1/reports");
+    expect(PROBLEM_REPORT_ID_HEADER).toBe("x-marea-report-id");
     expect(PROBLEM_REPORT_FORMAT).toBe("marea-problem-report");
     expect(PROBLEM_REPORT_CONTENT_TYPE).toBe("application/gzip");
     expect(MAX_PROBLEM_REPORT_UPLOAD_BYTES).toBe(16_777_216);

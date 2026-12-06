@@ -5,6 +5,11 @@ import { UtcTimestampSchema } from "./runs.js";
 /** Servers announcing it accept problem reports at `PROBLEM_REPORT_PATH`. */
 export const PROBLEM_REPORTS_CAPABILITY = "marea.reports";
 export const PROBLEM_REPORT_PATH = "/v1/reports";
+/**
+ * Optional request header naming the body's `reportId`. A server that already stores that report
+ * answers a retry with the original receipt even when the sender is over its rate limit.
+ */
+export const PROBLEM_REPORT_ID_HEADER = "x-marea-report-id";
 export const PROBLEM_REPORT_FORMAT = "marea-problem-report";
 /** The request body is the report as gzip-compressed JSON, with this content type. */
 export const PROBLEM_REPORT_CONTENT_TYPE = "application/gzip";
