@@ -6,7 +6,6 @@ import {
   knownSecretMatcher,
   MAX_KNOWN_SECRET_CHARACTERS,
   MAX_KNOWN_SECRETS,
-  MAX_SECRET_LENGTH,
   MIN_SECRET_LENGTH,
 } from "./report-known-secrets.js";
 
@@ -28,12 +27,11 @@ describe("addKnownSecret", () => {
     expect(secrets.characters).toBe(20 + 22 + 19 + 20 + 21);
   });
 
-  it("skips values too short or too long to be kept, without overflowing", () => {
+  it("skips values too short to be kept, and keeps long ones whole", () => {
     const secrets = createKnownSecrets();
     addKnownSecret(secrets, "s".repeat(MIN_SECRET_LENGTH - 1));
-    addKnownSecret(secrets, "s".repeat(MAX_SECRET_LENGTH + 1));
-    addKnownSecret(secrets, "s".repeat(MAX_SECRET_LENGTH));
-    expect(secrets.values.size).toBe(1);
+    addKnownSecret(secrets, "s".repeat(100_000));
+    expect([...secrets.values]).toEqual(["s".repeat(100_000)]);
     expect(secrets.overflow).toBe(false);
   });
 
@@ -50,8 +48,8 @@ describe("addKnownSecret", () => {
 
   it("overflows at the most characters it keeps", () => {
     const secrets = createKnownSecrets();
-    const count = MAX_KNOWN_SECRET_CHARACTERS / MAX_SECRET_LENGTH;
-    for (const secret of filled(count, MAX_SECRET_LENGTH)) addKnownSecret(secrets, secret);
+    for (const secret of filled(2, MAX_KNOWN_SECRET_CHARACTERS / 2))
+      addKnownSecret(secrets, secret);
     expect(secrets.overflow).toBe(false);
     addKnownSecret(secrets, "x".repeat(MIN_SECRET_LENGTH));
     expect(secrets.characters).toBe(MAX_KNOWN_SECRET_CHARACTERS);

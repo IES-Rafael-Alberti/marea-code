@@ -5,10 +5,11 @@
  * expression, which V8 runs far too slowly once it holds thousands of alternatives.
  */
 
-/** Shorter values are too likely to match ordinary text elsewhere, and no token is that short. */
+/**
+ * Shorter values are too likely to match ordinary text elsewhere, so they are not guaranteed to
+ * go; Marea's tokens are far longer. There is no upper bound: only the totals below.
+ */
 export const MIN_SECRET_LENGTH = 16;
-/** Longer values are left to the rule that found them, which removes them where they stand. */
-export const MAX_SECRET_LENGTH = 1_024;
 /** Beyond this many known secrets, or this many characters in all, they are not all kept. */
 export const MAX_KNOWN_SECRETS = 10_000;
 export const MAX_KNOWN_SECRET_CHARACTERS = 2 * 1_048_576;
@@ -27,8 +28,7 @@ export const createKnownSecrets = (): KnownSecrets => ({
 });
 
 function addVariant(into: KnownSecrets, value: string): void {
-  if (value.length < MIN_SECRET_LENGTH || value.length > MAX_SECRET_LENGTH) return;
-  if (into.overflow || into.values.has(value)) return;
+  if (value.length < MIN_SECRET_LENGTH || into.overflow || into.values.has(value)) return;
   if (
     into.values.size >= MAX_KNOWN_SECRETS ||
     into.characters + value.length > MAX_KNOWN_SECRET_CHARACTERS

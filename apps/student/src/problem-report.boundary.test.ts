@@ -287,20 +287,23 @@ describe("createProblemReport", () => {
     ]);
   });
 
-  it("keeps no file content beyond the most secrets it can remove", async () => {
+  it("keeps no text it cannot trust beyond the most secrets it can remove", async () => {
     const lines = Array.from(
       { length: MAX_KNOWN_SECRETS + 1 },
-      (_, index) => `TOKEN=${String(index).padStart(16, "t")}`,
+      (_, index) => `{"token":"${String(index).padStart(16, "t")}"}`,
     );
     const installRoot = folder({ "a.json": "{}" });
     const stateRoot = folder({ "a.log": lines.join("\n"), "b.log": "later" });
     const report = await createProblemReport(
-      request({ installRoot, stateRoot, message: `x ${String(0).padStart(16, "t")}` }),
-      runtime(),
+      request({ installRoot, stateRoot, message: "it froze", server: { origin: "o", n: 1 } }),
+      runtime({ environment: { HOME: "/home/student", EMPTY: "" } }),
     );
     expect(report.installation).toEqual([{ path: "a.json", bytes: 2, omitted: "unchecked" }]);
     expect(report.state.map((file) => file.omitted)).toEqual(["unchecked", "unchecked"]);
-    expect(report.message).toBe("x [redacted]");
+    expect(report.message).toBe("[redacted]");
+    expect(report.environment).toEqual({ EMPTY: "", HOME: "[redacted]" });
+    expect(report.server).toEqual({ origin: "[redacted]", n: 1 });
+    expect(report.client.version).toBe("[redacted]");
   });
 
   it("removes the values of credential variables wherever they were copied", async () => {

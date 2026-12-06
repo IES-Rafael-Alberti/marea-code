@@ -145,6 +145,14 @@ describe("collectReportFiles", () => {
     expect(contentBytes(files)).toBe(12 + 15 + 12);
   });
 
+  it("never cuts the lead-in inside a character", async () => {
+    const root = folder({ "a.log": "abécdef" });
+    const files = await collectReportFiles(root, select({ fileBytes: 5, totalBytes: 100 }));
+    expect(files).toEqual([
+      { path: "a.log", bytes: 8, text: "abécdef", truncated: true, leadIn: 3 },
+    ]);
+  });
+
   it("reads at most the lead-in before the tail", async () => {
     const root = folder({ "big.log": `${"x".repeat(LEAD_IN_BYTES + 5)}\nend` });
     const [file] = await collectReportFiles(root, select({ fileBytes: 4, totalBytes: 100 }));

@@ -230,27 +230,38 @@ structure.
 
 Precision comes first, and the report separates what it guarantees from what it tries:
 
-- **Guaranteed:** Marea's own tokens (every saved `credential.json`, which is only listed with its
-  size, and every token field in the student's state) and the values of environment variables
-  with credential names are removed everywhere they appear, keys included, as written, escaped
-  inside a JSON string or decoded from one. They are learned from every byte of every collected
-  file while it is read, including the parts a truncated file leaves out; a file that grew in the
-  meantime is read whole as it is now. When a file cannot be read whole (an error, a file that
-  shrinks or ends early while it is read), the report keeps only the names and sizes of the files
-  in that project folder and of the top-level logs; an installation file loses only its own
-  content. Up to 10,000 secrets of 16 to 1,024 characters, 2 MiB in all, are kept; past that, no
-  file keeps its content. The report itself is always created.
-- **Best effort, for other credentials:** a JSON string under a credential name (also inside an
-  array, or escaped inside another JSON string; never `null`, numbers, booleans or objects), an
-  `UPPER_CASE` variable assignment, a quoted value assigned in code (`name = "…"`, `name: '…'`,
-  `name := "…"`, `'name' => '…'`, `["name"] = "…"`), `Authorization`, `Proxy-Authorization` and
-  `X-Api-Key` header values to the end of the line, `sk-…` keys, `Bearer`, `Basic` and `Token`
-  followed by at least 16 credential characters, the user and password of
-  `scheme://user:pass@host` URLs, and PEM private key blocks. A credential name contains `token`
-  (not `tokens`), `secret`, `password`, `passwd`, `pwd`, `apikey`, `authorization`, `credential`,
-  `private_key` or `access_key`, or is an upper-case `*_KEY` variable; Marea's own ids and counts
-  (`key`, `eventKeys`, `idempotencyKey`, `tokenBasis`, `authorizationUrl`, token counts) are
-  not. Credentials written in other shapes, such as a lower-case unquoted `api_key=…`, may stay.
+- **Guaranteed:** Marea's own tokens and the values of environment variables with credential
+  names, when they are at least 16 characters long, are removed everywhere they appear, keys
+  included, as written, escaped inside a JSON string or decoded from one. Shorter values cannot
+  be told apart from ordinary text, so they are not guaranteed to go (Marea's tokens are far
+  longer). Known secrets are learned only from the environment and from JSON string fields with
+  credential names (every saved `credential.json`, which is only listed with its size, and every
+  token field in the student's state), from every byte of every collected file while it is read,
+  including the parts a truncated file leaves out; a file that grew in the meantime is read
+  whole as it is now. When a file cannot be read whole (an error, a file that shrinks or ends
+  early while it is read), the report keeps only the names and sizes of the files in that
+  project folder and of the top-level logs; an installation file loses only its own content.
+  Up to 10,000 secrets, 2 MiB in all, are kept; past that, nothing free-form is trusted: no file
+  keeps its content, and the message, every environment value and every text in the client and
+  server sections become `[redacted]`. The report itself is always created.
+- **Best effort, for other credentials, removed only where they stand:** a JSON string under a
+  credential name (also inside an array, or escaped inside another JSON string; never `null`,
+  numbers, booleans or objects); an `UPPER_CASE` variable assignment, whose bare value stops at
+  whitespace, quotes, a backslash or `, ; & | ) } ] < >` and a backtick, so `TOKEN=abc;echo x`
+  keeps `;echo x`; a quoted value of up to 1,024 characters assigned in code (`name = "…"`,
+  `name: '…'`, `name := "…"`, `'name' => '…'`, `["name"] = "…"`); the scheme and credential of
+  an `Authorization`, `Proxy-Authorization` or `X-Api-Key` header line (at the start of a line
+  or of a quoted string); `Bearer`, `Basic` and `Token` followed by 16 or more credential
+  characters including a digit; `sk-…`, GitHub (`ghp_`, `gho_`, `ghu_`, `ghs_`, `ghr_`,
+  `github_pat_`), Google (`AIza…`), Hugging Face (`hf_…`) and Slack (`xoxa-`, `xoxb-`, `xoxp-`,
+  `xoxr-`) tokens and JWTs; URL credentials in `scheme://user:pass@`, `scheme://:pass@` and
+  `scheme://<token>@` with a token of 16 or more characters; and PEM private key blocks. A
+  credential name contains `token` (not `tokens`), `secret`, `password`, `passwd`, `pwd` as a
+  separate part (`DB_PWD`, `PWD_FILE`), `apikey`, `authorization`, `credential`, `private_key` or
+  `access_key`, or is an upper-case `*_KEY` variable. Marea's own ids and counts (`key`,
+  `eventKeys`, `idempotencyKey`, `tokenBasis`, `authorizationUrl`, token counts) and the working
+  directory (`PWD`, `OLDPWD`) are not. Credentials written in other shapes, such as a lower-case
+  unquoted `api_key=…`, may stay.
 
 Everything else stays, including the conversation and paths, because the report exists to
 reproduce the problem. The saved file is private (`0600` in a `0700` folder on macOS and

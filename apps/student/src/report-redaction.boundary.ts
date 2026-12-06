@@ -9,19 +9,21 @@ import {
  * A problem report carries everything the student's computer knows about Marea, including the
  * conversation, so precision comes first. Marea's own tokens and the values of credential
  * variables are guaranteed to go, wherever and however they are written (see
- * `report-known-secrets.ts`). Other credentials go on a best-effort basis, through rules that
- * only replace a value's text and never change the structure around it:
+ * `report-known-secrets.ts`): they are learned only from the environment and from JSON fields
+ * under credential names. Other credentials go on a best-effort basis, where they stand, through
+ * rules that only replace a value's text and never change the structure around it:
  *
  * - JSON string fields under a credential name, also escaped inside another JSON string;
  * - `UPPER_CASE_NAME=value` assignments, and quoted values in code (`name = "…"`, `name: '…'`);
- * - `Authorization`, `Proxy-Authorization` and `X-Api-Key` header values;
- * - `sk-…` keys, credential-shaped `Bearer`/`Basic`/`Token` values, URL passwords, PEM keys.
+ * - `Authorization`, `Proxy-Authorization` and `X-Api-Key` header lines;
+ * - well-known token shapes, credential-shaped `Bearer`/`Basic`/`Token` values, URL
+ *   credentials and PEM keys.
  */
 export const REDACTED = "[redacted]";
 
 const SECRET_WORD =
-  /token(?!s)|secret|passw(?:or)?d|pwd|api[_-]?key|authorization|credential|private[_-]?key|access[_-]?key/iu;
-/** Fields of Marea's own state whose names look like credentials but hold ids, URLs or counts. */
+  /token(?!s)|secret|passw(?:or)?d|(?<![a-z0-9])pwd(?![a-z0-9])|api[_-]?key|authorization|credential|private[_-]?key|access[_-]?key/iu;
+/** Names that look like credentials but hold ids, URLs, counts or the working directory. */
 const NOT_SECRET = new Set([
   "key",
   "eventKeys",
@@ -31,6 +33,8 @@ const NOT_SECRET = new Set([
   "inputTokenCeiling",
   "inputCostUnitsPerToken",
   "outputCostUnitsPerToken",
+  "PWD",
+  "pwd",
 ]);
 
 /** A credential name: one with a credential word, or an upper-case `*_KEY` variable. */
@@ -51,33 +55,46 @@ const JSON_NAME = String.raw`(?<name>${hint(String.raw`[^"\\\n]`)}[^"\\\n]{1,64}
 const WS = String.raw`[ \t\r\n]*`;
 const JSON_STRING = String.raw`"(?:[^"\\\n]|\\.)*"`;
 /** A JSON string written inside another one: `\"…\"`, where `\\\"` is an escaped quote. */
-const ESCAPED_STRING = String.raw`\\"(?:[^\\"\n]|\\[^\\"\n]|\\\\(?:\\"|\\\\|[^\\"\n]))*\\"`;
+const escapedString = (most: string) =>
+  String.raw`\\"(?:[^\\"\n]|\\[^\\"\n]|\\\\(?:\\"|\\\\|[^\\"\n]))${most}\\"`;
+/**
+ * A double-quoted value of at most 1,024 characters that is not just the comma or colon between
+ * two JSON strings, as in `["API_KEY=", " x"]`.
+ */
+const QUOTED = String.raw`"(?![ \t]*[,:][ \t]*")(?:[^"\\\n]|\\.){0,1024}"`;
+/** A single-quoted value, never across a double quote or backslash of the text around it. */
+const SINGLE_QUOTED = String.raw`'[^'"\\\n]{0,1024}'`;
 
-/** Each rule names its parts: everything kept before the value, the name and the value. */
-const ASSIGNMENTS = [
+/** Rules that read JSON, whose values are learned as secrets wherever else they appear. */
+const STRUCTURAL = [
   // "name": "value" or "name": ["value", …], whatever JSON whitespace surrounds the colon.
   new RegExp(
-    String.raw`(?<prefix>(?<![\w\\])"${JSON_NAME}"${WS}:${WS})(?<value>${JSON_STRING}|\[${WS}(?:${JSON_STRING}(?:${WS},${WS}${JSON_STRING})*)?${WS}\])`,
+    String.raw`(?<prefix>(?<![\w\\])"${JSON_NAME}"${WS}:${WS})(?<value>${JSON_STRING}|\[${WS}(?:${JSON_STRING}(?:${WS},${WS}${JSON_STRING})*${WS})?\])`,
     "gu",
   ),
   // \"name\": \"value\" inside another JSON string.
   new RegExp(
-    String.raw`(?<prefix>(?<!\\)\\"${JSON_NAME}\\"[ \t]*:[ \t]*)(?<value>${ESCAPED_STRING})`,
+    String.raw`(?<prefix>(?<!\\)\\"${JSON_NAME}\\"[ \t]*:[ \t]*)(?<value>${escapedString("*")})`,
     "gu",
   ),
-  // UPPER_NAME=value; a double quote counts only when it ends the assignment, so a quote that
-  // closes the JSON string around `NAME=` is never taken for the value.
+];
+
+/** Rules that remove a value where it stands, and nowhere else. */
+const IN_PLACE = [
+  // UPPER_NAME=value; a quoted value ends the assignment, a bare one stops before punctuation
+  // that shells and JSON give a meaning, so `TOKEN=abc;echo x` keeps `;echo x`.
   new RegExp(
-    String.raw`(?<prefix>(?<![\w$.-])(?<name>${hint("[A-Z0-9_]")}[A-Z][A-Z0-9_]{0,63})=)(?<value>${ESCAPED_STRING}|"(?:[^"\\\n]|\\.)*"(?=[\s;&|)]|$)|'[^'\n]*'|[^\s"'\\]+)`,
+    String.raw`(?<prefix>(?<![\w$.-])(?<name>${hint("[A-Z0-9_]")}[A-Z][A-Z0-9_]{0,63})=)(?<value>${escapedString("{0,1024}")}|${QUOTED}(?=[\s;&|)]|$)|${SINGLE_QUOTED}|[^\s"'\\,;&|)}\]<>\x60]{1,1024})`,
     "gu",
   ),
   // name = "…", name: '…', name := "…", 'name' => '…', ["name"] = "…": quoted values only.
   new RegExp(
-    String.raw`(?<prefix>(?<![\w$.-])(?<quote>["']?)(?<name>${hint(String.raw`[\w$.-]`)}[A-Za-z_$][\w$.-]{0,63})\k<quote>\]?[ \t]*(?::=|=>|=|:)[ \t]*)(?<value>${ESCAPED_STRING}|"(?:[^"\\\n]|\\.)*"(?=[\s,;.)\]}>']|$)|'(?:[^'\\\n]|\\.)*'(?=[\s,;.)\]}>"]|$))`,
+    String.raw`(?<prefix>(?<![\w$.-])(?<quote>["']?)(?<name>${hint(String.raw`[\w$.-]`)}[A-Za-z_$][\w$.-]{0,63})\k<quote>\]?[ \t]*(?::=|=>|=|:)[ \t]*)(?<value>${escapedString("{0,1024}")}|${QUOTED}(?=[\s,;.)\]}>']|$)|${SINGLE_QUOTED}(?=[\s,;.)\]}>"]|$))`,
     "gu",
   ),
-  // Headers whose whole value is a credential, whatever its scheme, to the end of the line.
-  /(?<prefix>(?<![\w-])(?<name>(?:proxy-)?authorization|x-api-key)[ \t]*:[ \t]*)(?<value>[^\r\n"'\\]*[^\s"'\\])/giu,
+  // Header lines, at the start of a line or a quoted string: the scheme and one credential. The
+  // line start is checked only after the name, so ordinary text costs no look back.
+  /(?<prefix>(?<name>(?:proxy-)?authorization|x-api-key)(?<=(?:^|[\r\n"']|\\[nr])[ \t]{0,64}(?:(?:proxy-)?authorization|x-api-key))[ \t]{0,64}:[ \t]{0,64})(?<value>(?:[a-z][\w-]{0,31}[ \t]+)?[\w.~+/=-]{1,4096})/giu,
 ];
 const ARRAY_STRING = new RegExp(JSON_STRING, "gu");
 
@@ -106,9 +123,9 @@ function hidden(value: string): string {
   return value.length === 2 * quote.length ? value : `${quote}${REDACTED}${quote}`;
 }
 
-/** Adds the values a text assigns to credential names, such as Marea's tokens. */
+/** Adds the values a text stores in JSON fields with credential names, such as Marea's tokens. */
 export function learnSecrets(text: string, into: KnownSecrets): void {
-  for (const pattern of ASSIGNMENTS)
+  for (const pattern of STRUCTURAL)
     for (const match of text.matchAll(pattern)) {
       if (into.overflow) return;
       const { name, value } = partsOf(match);
@@ -149,14 +166,20 @@ const RULES: readonly Pass[] = [
     ([, kind]) =>
       `-----BEGIN ${String(kind)}PRIVATE KEY-----${REDACTED}-----END ${String(kind)}PRIVATE KEY-----`,
   ),
-  ...ASSIGNMENTS.map((pattern) => rule(pattern, assignment)),
+  ...[...STRUCTURAL, ...IN_PLACE].map((pattern) => rule(pattern, assignment)),
+  // Credential-shaped values only: with a digit, and never a path such as `token /usr/bin`.
   rule(
-    /(?<![\w-])(bearer|basic|token)([ \t]+)[A-Za-z0-9._~+/=-]{16,}/giu,
+    /(?<![\w-])(bearer|basic|token)([ \t]+)(?![/.])(?=[\w.~+/=-]{0,1024}?\d)[\w.~+/=-]{16,1024}/giu,
     ([, scheme, space]) => `${String(scheme)}${String(space)}${REDACTED}`,
   ),
-  rule(/(?<![\w-])sk-[\w-]{16,}/gu, () => REDACTED),
+  // Token shapes with a fixed prefix: OpenAI, GitHub, Google, Hugging Face, Slack and JWTs.
   rule(
-    /(?<![\w+.-])([a-z][\w+.-]{0,31}:\/\/)[^\s/?#@:"'\\]+:[^\s/?#@"'\\]*@/giu,
+    /(?<![\w-])(?:sk-[\w-]{16,1024}|gh[pousr]_[A-Za-z0-9]{36,255}|github_pat_\w{22,255}|AIza[\w-]{35}|hf_[A-Za-z0-9]{30,255}|xox[abpr]-[A-Za-z0-9-]{10,255}|eyJ[\w-]{4,4096}\.eyJ[\w-]{4,4096}\.[\w-]{0,4096})(?![\w-])/gu,
+    () => REDACTED,
+  ),
+  // scheme://user:password@, scheme://:password@ and a token alone, scheme://<token>@.
+  rule(
+    /(?<![\w+.-])([a-z][\w+.-]{0,31}:\/\/)(?:[^\s/?#@:"'\\]{0,256}:[^\s/?#@"'\\]{0,1024}|[\w.~+=-]{16,1024})@/giu,
     ([, scheme]) => `${String(scheme)}${REDACTED}@`,
   ),
 ];
@@ -195,6 +218,9 @@ export function createRedactor(secrets: ReadonlySet<string>): Redactor {
     return current.slice(cut);
   };
 }
+
+/** What every text becomes when the known secrets could not all be kept: nothing is trusted. */
+export const withheld: Redactor = (text) => (text === "" ? text : REDACTED);
 
 /** Every text inside a JSON-like value, redacted; values under credential names go. */
 export function redactValue(value: unknown, redact: Redactor, field = ""): unknown {

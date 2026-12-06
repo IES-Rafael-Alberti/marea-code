@@ -17,6 +17,7 @@ import {
   learnSecrets,
   redactEnvironment,
   redactValue,
+  withheld,
   type Redactor,
 } from "./report-redaction.boundary.js";
 import { existingStateDirectory } from "./student-state-directory.boundary.js";
@@ -197,9 +198,9 @@ export async function createProblemReport(
     },
     learn,
   });
-  const redact = createRedactor(secrets.values);
-  // Past the most secrets that can be kept, no file content is trusted to be free of the rest.
+  // Past the most secrets that can be kept, no text at all is trusted to be free of the rest.
   const overflow = secrets.overflow;
+  const redact = overflow ? withheld : createRedactor(secrets.values);
   const stateUnchecked = uncheckedState(state);
   return {
     format: PROBLEM_REPORT_FORMAT,

@@ -9,10 +9,13 @@ import {
   redactEnvironment,
   redactValue,
   secretName,
+  withheld,
 } from "./report-redaction.boundary.js";
 
 const SECRET = "s".repeat(MIN_SECRET_LENGTH);
 const LONG = "L".repeat(MIN_SECRET_LENGTH);
+/** Credential-shaped: long enough, with digits. */
+const CRED = "abc123DEF456ghi789";
 const R = REDACTED;
 
 function learned(text: string): string[] {
@@ -41,6 +44,9 @@ describe("secretName", () => {
     "client_secret",
     "OPENROUTER_KEY",
     "SSH-KEY",
+    "DB_PWD",
+    "PWD_FILE",
+    "db-pwd",
   ])("takes %s for a credential", (name) => {
     expect(secretName(name)).toBe(true);
   });
@@ -61,32 +67,34 @@ describe("secretName", () => {
     "keyboard",
     "pass",
     "openrouter_key",
+    "PWD",
+    "OLDPWD",
+    "pwd",
+    "dbPwdHint",
   ])("does not take %s for a credential", (name) => {
     expect(secretName(name)).toBe(false);
   });
 });
 
 describe("learnSecrets", () => {
-  it("learns values assigned to credential names, in every form the rules read", () => {
+  it("learns only values stored in JSON fields with credential names", () => {
     const text = [
       JSON.stringify({ runToken: "a".repeat(16), short: { token: "abc" }, note: "n".repeat(20) }),
       `{\n  "token":\n    "${"b".repeat(16)}"\n}`,
-      JSON.stringify({ credentials: ["c".repeat(16), ""] }),
+      JSON.stringify({ credentials: ["c".repeat(16), ""], authorizationUrl: "u".repeat(16) }),
       JSON.stringify({ command: JSON.stringify({ apiKey: "d".repeat(16) }) }),
       `API_KEY=${"e".repeat(16)}`,
       `password = "${"f".repeat(16)}"`,
       `x-api-key: ${"g".repeat(16)}`,
       `inputTokens: "${"h".repeat(16)}" note="${"i".repeat(16)}"`,
     ].join("\n");
-    expect(learned(text)).toEqual(
-      ["a", "b", "c", "d", "e", "f", "g"].map((letter) => letter.repeat(16)),
-    );
+    expect(learned(text)).toEqual(["a", "b", "c", "d"].map((letter) => letter.repeat(16)));
   });
 
   it("stops once the secrets overflow", () => {
     const secrets = createKnownSecrets();
     secrets.overflow = true;
-    learnSecrets(`API_KEY=${SECRET}`, secrets);
+    learnSecrets(`{"token":"${SECRET}"}`, secrets);
     expect(secrets.values.size).toBe(0);
   });
 });
@@ -127,13 +135,16 @@ describe("createRedactor", () => {
       JSON.stringify({ command: JSON.stringify({ apiKey: R, n: 1 }) }),
     ],
     [`API_KEY=abc def`, `API_KEY=${R} def`],
-    [`DB_PASSWORD=p4ss,word next`, `DB_PASSWORD=${R} next`],
+    [`DB_PASSWORD=p4ss,word next`, `DB_PASSWORD=${R},word next`],
+    [`TOKEN=abc;echo x && TOKEN=d|grep y`, `TOKEN=${R};echo x && TOKEN=${R}|grep y`],
+    [`(API_KEY=abc) {X_TOKEN=d} <API_KEY=e>`, `(API_KEY=${R}) {X_TOKEN=${R}} <API_KEY=${R}>`],
     [`OPENROUTER_KEY="a b" x`, `OPENROUTER_KEY="${R}" x`],
     [`export GITHUB_TOKEN='x y'`, `export GITHUB_TOKEN='${R}'`],
     [`PASSWORD="abc\\"def ghi" rest`, `PASSWORD="${R}" rest`],
     [`API_KEY=",abc" next`, `API_KEY="${R}" next`],
     [`API_KEY=":abc"`, `API_KEY="${R}"`],
-    [`API_KEY=}abc`, `API_KEY=${R}`],
+    [`API_KEY=:abc`, `API_KEY=${R}`],
+    [`API_KEY="}abc"`, `API_KEY="${R}"`],
     [`API_KEY="]abc"`, `API_KEY="${R}"`],
     [`api_key="abc def",x`, `api_key="${R}",x`],
     [`api_key="abc def"}`, `api_key="${R}"}`],
@@ -168,25 +179,42 @@ describe("createRedactor", () => {
     ["authorization: bearer abc.def", `authorization: ${R}`],
     ["Authorization: Basic dXNlcjpwYXNz", `Authorization: ${R}`],
     ["AUTHORIZATION: BASIC dXNlcjpwYXNz", `AUTHORIZATION: ${R}`],
-    ["authorization: Token abc def\r\nnext", `authorization: ${R}\r\nnext`],
+    ["authorization: Token abc def\r\nnext", `authorization: ${R} def\r\nnext`],
+    ["  Authorization: Bearer abc and then more", `  Authorization: ${R} and then more`],
+    [
+      JSON.stringify({ request: "Host: h\nAuthorization: Bearer abc1\nAccept: */*" }),
+      JSON.stringify({ request: `Host: h\nAuthorization: ${R}\nAccept: */*` }),
+    ],
     ["Authorization: ApiKey abc  \nnext", `Authorization: ${R}  \nnext`],
     ["proxy-authorization: Negotiate abc", `proxy-authorization: ${R}`],
     [`x-api-key: "abc"`, `x-api-key: "${R}"`],
     ["X-Api-Key: abc def", `X-Api-Key: ${R}`],
     [`-H "Authorization: Bearer abc" next`, `-H "Authorization: ${R}" next`],
     [`{"Authorization":"Bearer abc","next":1}`, `{"Authorization":"${R}","next":1}`],
-  ])("removes the whole header %j", (text, expected) => {
+  ])("removes the scheme and credential of the header line %j", (text, expected) => {
     expect(plain(text)).toBe(expected);
   });
 
   it.each([
-    [`curl Bearer ${LONG}/+= rest`, `curl Bearer ${R} rest`],
+    [`curl Bearer ${CRED}/+= rest`, `curl Bearer ${R} rest`],
     [
-      `BEARER ${LONG} and basic ${LONG} and token ${LONG}`,
+      `BEARER ${CRED} and basic ${CRED} and token ${CRED}`,
       `BEARER ${R} and basic ${R} and token ${R}`,
     ],
     [`key sk-${"a".repeat(16)} and sk-${"b-".repeat(10)} end`, `key ${R} and ${R} end`],
+    [
+      `ghp_${"a".repeat(36)} gho_${"b".repeat(36)} ghu_${"c".repeat(36)} ghs_${"d".repeat(36)}`,
+      `${R} ${R} ${R} ${R}`,
+    ],
+    [`github_pat_${"e".repeat(22)} AIza${"f".repeat(35)}`, `${R} ${R}`],
+    [`hf_${"g".repeat(30)} xoxb-123-abc xoxp-${"h".repeat(10)}`, `${R} xoxb-123-abc ${R}`],
+    ["jwt eyJhbGciOi.eyJzdWIiOi.c2lnbmF0dXJl end", `jwt ${R} end`],
     [`https://user:pa55@host/x and ftp://u:@h`, `https://${R}@host/x and ftp://${R}@h`],
+    [
+      `redis://:pa55@cache and https://${CRED}@github.com`,
+      `redis://${R}@cache and https://${R}@github.com`,
+    ],
+    [`https://ghp_${"a".repeat(36)}@github.com/x`, `https://${R}@github.com/x`],
     [
       "-----BEGIN RSA PRIVATE KEY-----\nMIIabc\n-----END RSA PRIVATE KEY-----\nnext",
       `-----BEGIN RSA PRIVATE KEY-----${R}-----END RSA PRIVATE KEY-----\nnext`,
@@ -195,7 +223,7 @@ describe("createRedactor", () => {
       JSON.stringify({ pem: "-----BEGIN PRIVATE KEY-----\nMII\n-----END PRIVATE KEY-----" }),
       JSON.stringify({ pem: `-----BEGIN PRIVATE KEY-----${R}-----END PRIVATE KEY-----` }),
     ],
-  ])("removes schemes, keys, URL passwords and PEM keys in %j", (text, expected) => {
+  ])("removes schemes, token shapes, URL credentials and PEM keys in %j", (text, expected) => {
     expect(plain(text)).toBe(expected);
   });
 
@@ -212,6 +240,12 @@ describe("createRedactor", () => {
     `TOKEN=\\"\\" x and TOKEN="" y and password = ''`,
     `token == "abc" and monkey = "banana" and author: "Ana" and api_key=abc`,
     "-----BEGIN PRIVATE KEY-----\nno end",
+    "const status = { authorization: null, status: 401 }; let authorization: string;",
+    `["API_KEY=", " x"] and ["API_KEY="," "]`,
+    "PWD=/home/ana OLDPWD=/tmp cd $PWD",
+    `token /usr/local/bin/tool12345678 and token .cache/file12345678 and Bearer ${LONG}`,
+    `ghp_${"a".repeat(35)} xoxq-${"b".repeat(10)} https://short@host`,
+    `TOKEN='it"s' and TOKEN='a\\b'`,
   ])("keeps %j as it is", (text) => {
     expect(plain(text)).toBe(text);
   });
@@ -237,11 +271,21 @@ describe("createRedactor", () => {
       "token: '".repeat(100_000),
       "-----BEGIN PRIVATE KEY-----".repeat(10_000),
       "https://".repeat(100_000),
+      `{"token":[${" ".repeat(50_000)}"a"${" ".repeat(50_000)}`,
+      `{"token":${" ".repeat(100_000)}`,
+      "Authorization: ".repeat(50_000),
+      "eyJa.".repeat(100_000),
     ].join(" ");
     const started = performance.now();
     plain(blob);
     learned(blob);
     expect(performance.now() - started).toBeLessThan(10_000);
+  });
+});
+
+describe("withheld", () => {
+  it("trusts no text once the known secrets could not all be kept", () => {
+    expect([withheld("anything"), withheld("")]).toEqual([R, ""]);
   });
 });
 
@@ -277,7 +321,7 @@ describe("redactEnvironment", () => {
           MAX_TOKENS: "4096",
           DB_PASSWORD: "p",
           EMPTY: undefined,
-          A_FIRST: `Bearer ${LONG}`,
+          A_FIRST: `Bearer ${CRED}`,
         },
         redactor(SECRET),
       ),

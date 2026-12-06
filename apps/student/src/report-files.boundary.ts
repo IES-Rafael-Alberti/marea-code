@@ -180,6 +180,18 @@ async function learnRead(
   }
 }
 
+/**
+ * The characters of the decoded content that only lead in to the tail: up to the lead-in's first
+ * line break, so the kept part starts on a whole line, or else up to the tail. A cut never falls
+ * inside a character: UTF-8 continuation bytes stay with the character they belong to.
+ */
+function leadInLength(content: Buffer, leadBytes: number): number {
+  const newline = content.subarray(0, leadBytes).indexOf(10);
+  let cut = newline === -1 ? leadBytes : newline + 1;
+  while (cut < content.length && (content.readUInt8(cut) & 0xc0) === 0x80) cut += 1;
+  return content.toString("utf8", 0, cut).length;
+}
+
 async function readEntry(
   root: string,
   path: string,
@@ -194,13 +206,10 @@ async function readEntry(
     return { path, bytes: 0, omitted: "unreadable", ...unlearned(learn) };
   }
   const { bytes, content, leadBytes, truncated } = tail;
-  const lead = content.toString("utf8", 0, leadBytes);
-  const text = lead + content.toString("utf8", leadBytes);
+  const text = content.toString("utf8");
   const learned = await learnRead(join(root, path), text, tail, learn);
   if (content.includes(0)) return { path, bytes, omitted: "binary", ...learned };
-  // A tail starts in the middle of a record: the lead-in keeps from its first whole line.
-  const newline = lead.indexOf("\n");
-  const leadIn = newline === -1 ? lead.length : newline + 1;
+  const leadIn = leadInLength(content, leadBytes);
   if (encodedBytes(text.slice(leadIn)) > available)
     return { path, bytes, omitted: "budget", ...learned };
   return { path, bytes, text, ...(truncated ? { truncated, leadIn } : {}), ...learned };
