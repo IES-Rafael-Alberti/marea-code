@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { openReadOnlySqliteDatabase } from "@marea/sqlite-storage";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { InstallationEvidence } from "./installation.boundary.js";
@@ -9,16 +10,15 @@ import type { InstallationEvidence } from "./installation.boundary.js";
 vi.mock("bun:sqlite", () => import("../operator-cli/bun-sqlite.fixture.js"));
 const mocks = vi.hoisted(() => ({ installation: vi.fn() }));
 vi.mock("./installation.boundary.js", () => ({ collectInstallation: mocks.installation }));
-vi.mock("./readonly-database.boundary.js", async (original) => {
-  const actual = await original<typeof import("./readonly-database.boundary.js")>();
-  return { ...actual, openReadOnlyDatabase: vi.fn(actual.openReadOnlyDatabase) };
+vi.mock("@marea/sqlite-storage", async (original) => {
+  const actual = await original<typeof import("@marea/sqlite-storage")>();
+  return { ...actual, openReadOnlySqliteDatabase: vi.fn(actual.openReadOnlySqliteDatabase) };
 });
 
 import { nativeOpens } from "../operator-cli/bun-sqlite.fixture.js";
 import { BUNDLE_LIMITS } from "./bundle.js";
 import { buildProblemBundle } from "./collect.boundary.js";
 import { DAY, evidenceDatabase, PLANTED_SECRETS, unzip } from "./problem-bundle.fixture.js";
-import { openReadOnlyDatabase } from "./readonly-database.boundary.js";
 
 const roots: string[] = [];
 afterEach(() => {
@@ -169,10 +169,9 @@ describe("building a day's bundle", () => {
     const root = directory("marea-bundle-immutable-");
     const path = join(root, "marea.sqlite");
     evidenceDatabase(path).close();
-    const { openReadOnlyDatabase: open } = await vi.importActual<
-      typeof import("./readonly-database.boundary.js")
-    >("./readonly-database.boundary.js");
-    vi.mocked(openReadOnlyDatabase).mockImplementationOnce((source) => ({
+    const { openReadOnlySqliteDatabase: open } =
+      await vi.importActual<typeof import("@marea/sqlite-storage")>("@marea/sqlite-storage");
+    vi.mocked(openReadOnlySqliteDatabase).mockImplementationOnce((source) => ({
       ...open(source),
       immutable: true,
     }));

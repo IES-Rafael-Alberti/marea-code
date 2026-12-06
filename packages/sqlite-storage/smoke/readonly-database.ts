@@ -1,4 +1,4 @@
-// The problem bundle's read-only open against real bun:sqlite, which the unit tests mock: a
+// The read-only open, as the teacher server's problem bundle uses it, against real bun:sqlite, which the unit tests mock: a
 // cleanly closed WAL database, a copy whose log still holds changes, a running server's database,
 // a database a writer holds locked and a file that is not a database.
 import assert from "node:assert/strict";
@@ -17,11 +17,11 @@ import { join } from "node:path";
 
 import { Database } from "bun:sqlite";
 
-import { openReadOnlyDatabase } from "../src/platform/problem-bundle/readonly-database.boundary.js";
+import { openReadOnlySqliteDatabase } from "../src/readonly-database.boundary.js";
 
 const root = mkdtempSync(join(tmpdir(), "marea-readonly-smoke-"));
 function notes(path: string): string[] {
-  const opened = openReadOnlyDatabase(path);
+  const opened = openReadOnlySqliteDatabase(path);
   try {
     return opened.database.readAll("SELECT text FROM notes").map((row) => String(row.text));
   } finally {
@@ -57,7 +57,7 @@ try {
   }, /unable to open database file/u);
   chmodSync(join(root, "closed"), 0o555);
   const before = readdirSync(join(root, "closed"));
-  const immutable = openReadOnlyDatabase(closed.path);
+  const immutable = openReadOnlySqliteDatabase(closed.path);
   assert.equal(immutable.immutable, true);
   immutable.close();
   assert.deepEqual(notes(closed.path), ["one"]);
@@ -71,7 +71,7 @@ try {
   const copy = join(root, "copy", "marea.sqlite");
   for (const suffix of ["", "-wal"]) copyFileSync(`${pending.path}${suffix}`, `${copy}${suffix}`);
   pending.writer.close();
-  const copied = openReadOnlyDatabase(copy);
+  const copied = openReadOnlySqliteDatabase(copy);
   assert.equal(copied.immutable, false);
   assert.deepEqual(
     copied.database.readAll("SELECT text FROM notes").map((row) => row.text),
@@ -82,7 +82,7 @@ try {
   // A running server: read plainly with its log, as one snapshot.
   const running = walDatabase("running");
   assert.equal(existsSync(`${running.path}-wal`), true);
-  const live = openReadOnlyDatabase(running.path);
+  const live = openReadOnlySqliteDatabase(running.path);
   running.writer.run("INSERT INTO notes (text) VALUES ('two')");
   assert.deepEqual(
     live.database.readAll("SELECT text FROM notes").map((row) => row.text),
@@ -100,7 +100,7 @@ try {
   holder.run("BEGIN EXCLUSIVE");
   holder.run("INSERT INTO notes VALUES ('one')");
   const waited = performance.now();
-  assert.throws(() => openReadOnlyDatabase(locked), { code: "SQLITE_BUSY" });
+  assert.throws(() => openReadOnlySqliteDatabase(locked), { code: "SQLITE_BUSY" });
   assert.ok(performance.now() - waited >= 1_900);
   holder.run("COMMIT");
   holder.close();
@@ -108,7 +108,7 @@ try {
   // Not a database: refused with the first failure.
   const garbage = join(root, "garbage.sqlite");
   writeFileSync(garbage, "not a database ".repeat(100));
-  assert.throws(() => openReadOnlyDatabase(garbage), /not a database/u);
+  assert.throws(() => openReadOnlySqliteDatabase(garbage), /not a database/u);
 
   console.log("readonly-database smoke: ok");
 } finally {

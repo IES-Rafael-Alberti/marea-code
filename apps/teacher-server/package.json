@@ -32,11 +32,10 @@
     "smoke:compiled-authoring": "bun run scripts/verify-compiled-authoring.ts",
     "smoke:teacher-core": "bun run smoke/teacher-core.ts",
     "smoke:evaluation": "bun run smoke/evaluation.ts",
-    "smoke:readonly-database": "bun run smoke/readonly-database.ts",
     "mutation": "stryker run stryker.config.mjs",
     "test": "vitest run --config vitest.config.mjs",
     "smoke:compiled-model-timeout": "bun run smoke/compiled-model-timeout.ts",
-    "test:bun": "bun --bun vitest run src/dashboard-assets && bun run smoke:compiled-dashboard && bun run smoke:teacher-core && bun run smoke:evaluation && bun run smoke:readonly-database && bun run smoke:compiled-model-timeout",
+    "test:bun": "bun --bun vitest run src/dashboard-assets && bun run smoke:compiled-dashboard && bun run smoke:teacher-core && bun run smoke:evaluation && bun run smoke:compiled-model-timeout",
     "test:coverage": "vitest run --config vitest.config.mjs --coverage",
     "typecheck": "tsc --noEmit"
   },

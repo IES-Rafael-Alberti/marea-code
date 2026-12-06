@@ -12,7 +12,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
  */
 const sqlite = vi.hoisted(() => ({ failures: new Map<string, string[]>(), runs: [] as string[] }));
 vi.mock("bun:sqlite", async () => {
-  const fixture = await import("../operator-cli/bun-sqlite.fixture.js");
+  const fixture = await import("../test-support/bun-sqlite.fixture.js");
   class Database extends fixture.Database {
     #failure: string | undefined;
     constructor(path: string, options?: { readonly readonly?: boolean }) {
@@ -30,8 +30,8 @@ vi.mock("bun:sqlite", async () => {
   return { ...fixture, Database };
 });
 
-import { finalizedStatements, nativeOpens } from "../operator-cli/bun-sqlite.fixture.js";
-import { BUSY_TIMEOUT_MS, openReadOnlyDatabase } from "./readonly-database.boundary.js";
+import { finalizedStatements, nativeOpens } from "../test-support/bun-sqlite.fixture.js";
+import { BUSY_TIMEOUT_MS, openReadOnlySqliteDatabase } from "./readonly-database.boundary.js";
 
 const roots: string[] = [];
 afterEach(() => {
@@ -55,14 +55,14 @@ function seed(path: string, wal = false): DatabaseSync {
 const lastOpen = () => nativeOpens.at(-1);
 const IMMUTABLE = (path: string) => `${pathToFileURL(path).href}?immutable=1`;
 /** The opens made by `open`, as the source each one read and whether it is closed. */
-function opens(open: () => unknown): unknown[] {
+function opens(open: () => object): [string, boolean][] {
   const before = nativeOpens.length;
   try {
     open();
   } catch {
     // The opens are what is checked.
   }
-  return nativeOpens.slice(before).map((record) => [record.path, record.closed]);
+  return nativeOpens.slice(before).map((record): [string, boolean] => [record.path, record.closed]);
 }
 
 describe("a database opened only to read it", () => {
@@ -70,7 +70,7 @@ describe("a database opened only to read it", () => {
     const path = databaseFile();
     seed(path).close();
     const before = nativeOpens.length;
-    const opened = openReadOnlyDatabase(path);
+    const opened = openReadOnlySqliteDatabase(path);
     expect(opened.immutable).toBe(false);
     expect(sqlite.runs).toEqual(["BEGIN"]);
     expect(nativeOpens.length - before).toBe(1);
@@ -109,11 +109,11 @@ describe("a database opened only to read it", () => {
     expect(existsSync(`${path}-wal`)).toBe(false);
     sqlite.failures.set(path, ["SQLITE_CANTOPEN"]);
     const before = nativeOpens.length;
-    const opened = openReadOnlyDatabase(path);
+    const opened = openReadOnlySqliteDatabase(path);
     try {
       expect(opened.immutable).toBe(true);
       expect(nativeOpens.slice(before)).toEqual([
-        { path, options: expect.anything() as unknown, closed: true },
+        { path, options: { readonly: true, safeIntegers: true, strict: true }, closed: true },
         {
           path: IMMUTABLE(path),
           options: { readonly: true, safeIntegers: true, strict: true },
@@ -128,12 +128,12 @@ describe("a database opened only to read it", () => {
     // An empty log holds no change either.
     writeFileSync(`${path}-wal`, "");
     sqlite.failures.set(path, ["SQLITE_CANTOPEN"]);
-    const empty = openReadOnlyDatabase(path);
+    const empty = openReadOnlySqliteDatabase(path);
     expect(empty.immutable).toBe(true);
     empty.close();
     // Bun reports extended codes, which name the same failure.
     sqlite.failures.set(path, ["SQLITE_CANTOPEN_FULLPATH"]);
-    const extended = openReadOnlyDatabase(path);
+    const extended = openReadOnlySqliteDatabase(path);
     expect(extended.immutable).toBe(true);
     extended.close();
   });
@@ -144,20 +144,20 @@ describe("a database opened only to read it", () => {
     // A log with changes, and one that cannot even be looked at.
     writeFileSync(`${path}-wal`, "x");
     sqlite.failures.set(path, ["SQLITE_CANTOPEN"]);
-    expect(() => openReadOnlyDatabase(path)).toThrow("SQLITE_CANTOPEN");
+    expect(() => openReadOnlySqliteDatabase(path)).toThrow("SQLITE_CANTOPEN");
     rmSync(`${path}-wal`);
     symlinkSync(`${path}-wal`, `${path}-wal`);
     sqlite.failures.set(path, ["SQLITE_CANTOPEN"]);
-    expect(opens(() => openReadOnlyDatabase(path))).toEqual([[path, true]]);
+    expect(opens(() => openReadOnlySqliteDatabase(path))).toEqual([[path, true]]);
     rmSync(`${path}-wal`);
     for (const failure of ["SQLITE_IOERR", "SQLITE_CORRUPT", "XSQLITE_CANTOPEN", "XSQLITE_BUSY"]) {
       sqlite.failures.set(path, [failure]);
-      expect(() => openReadOnlyDatabase(path)).toThrow(failure);
+      expect(() => openReadOnlySqliteDatabase(path)).toThrow(failure);
     }
     // Immutable cannot read it either: the first failure is the one reported.
     sqlite.failures.set(path, ["SQLITE_CANTOPEN"]);
     sqlite.failures.set(IMMUTABLE(path), ["SQLITE_NOTADB"]);
-    expect(() => openReadOnlyDatabase(path)).toThrow("SQLITE_CANTOPEN");
+    expect(() => openReadOnlySqliteDatabase(path)).toThrow("SQLITE_CANTOPEN");
     expect(nativeOpens.at(-1)).toMatchObject({ path: IMMUTABLE(path), closed: true });
   });
 
@@ -166,22 +166,22 @@ describe("a database opened only to read it", () => {
     seed(path).close();
     expect(BUSY_TIMEOUT_MS).toBe(2_000);
     sqlite.failures.set(path, ["SQLITE_BUSY"]);
-    const opened = openReadOnlyDatabase(path);
+    const opened = openReadOnlySqliteDatabase(path);
     expect(opened.immutable).toBe(false);
     expect(sqlite.runs).toEqual(["BEGIN", "PRAGMA busy_timeout = 2000", "BEGIN"]);
     expect(opened.database.readAll("SELECT text FROM notes")).toEqual([{ text: "one" }]);
     opened.close();
     sqlite.failures.set(path, ["SQLITE_BUSY", "SQLITE_BUSY"]);
-    expect(opens(() => openReadOnlyDatabase(path))).toEqual([
+    expect(opens(() => openReadOnlySqliteDatabase(path))).toEqual([
       [path, true],
       [path, true],
     ]);
     sqlite.failures.set(path, ["SQLITE_BUSY", "SQLITE_BUSY"]);
-    expect(() => openReadOnlyDatabase(path)).toThrow("SQLITE_BUSY");
+    expect(() => openReadOnlySqliteDatabase(path)).toThrow("SQLITE_BUSY");
     // Bun reports extended codes, which name the same failure.
     sqlite.runs.length = 0;
     sqlite.failures.set(path, ["SQLITE_BUSY_RECOVERY"]);
-    const recovering = openReadOnlyDatabase(path);
+    const recovering = openReadOnlySqliteDatabase(path);
     expect(recovering.immutable).toBe(false);
     expect(sqlite.runs).toEqual(["BEGIN", "PRAGMA busy_timeout = 2000", "BEGIN"]);
     recovering.close();
@@ -192,7 +192,7 @@ describe("a database opened only to read it", () => {
     const writer = seed(path, true);
     try {
       expect(existsSync(`${path}-wal`)).toBe(true);
-      const opened = openReadOnlyDatabase(relative(process.cwd(), path));
+      const opened = openReadOnlySqliteDatabase(relative(process.cwd(), path));
       try {
         expect(lastOpen()?.path).toBe(path);
         writer.exec("INSERT INTO notes (text) VALUES ('two')");
@@ -211,8 +211,8 @@ describe("a database opened only to read it", () => {
       path,
       "this is not a database, only text that is long enough to be read".repeat(20),
     );
-    expect(() => openReadOnlyDatabase(path)).toThrow(/not a database/u);
+    expect(() => openReadOnlySqliteDatabase(path)).toThrow(/not a database/u);
     // No other attempt: it is no SQLITE_CANTOPEN.
-    expect(opens(() => openReadOnlyDatabase(path))).toEqual([[path, true]]);
+    expect(opens(() => openReadOnlySqliteDatabase(path))).toEqual([[path, true]]);
   });
 });

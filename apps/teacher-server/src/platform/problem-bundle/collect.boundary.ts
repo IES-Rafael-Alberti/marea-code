@@ -1,6 +1,8 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 
+import { openReadOnlySqliteDatabase, type ReadOnlySqliteDatabase } from "@marea/sqlite-storage";
+
 import { deflatedZip } from "../session-export/zip.js";
 import { BUNDLE_LIMITS, bundleFiles, bundleName, type BundleLimits } from "./bundle.js";
 import { timeSlices, type Pause } from "./cooperative.js";
@@ -8,7 +10,6 @@ import { collectDatabaseEvidence, type DatabaseEvidence } from "./database.bound
 import type { BundleDay } from "./day.js";
 import { failureText } from "./failure.js";
 import { collectInstallation } from "./installation.boundary.js";
-import { openReadOnlyDatabase, type ReadOnlyDatabase } from "./readonly-database.boundary.js";
 import { SERVER_LOG_DIRECTORY } from "./server-log.boundary.js";
 import { readDayLog } from "./server-log-reader.boundary.js";
 
@@ -29,11 +30,11 @@ export interface ProblemBundle {
 }
 
 /** The database opened only to read it, or why it could not be. */
-function openDatabase(path: string | null): ReadOnlyDatabase | string {
+function openDatabase(path: string | null): ReadOnlySqliteDatabase | string {
   if (path === null) return "not configured: the installation's configuration names no database.";
   if (!existsSync(path)) return `not found: ${path}`;
   try {
-    return openReadOnlyDatabase(path);
+    return openReadOnlySqliteDatabase(path);
   } catch (error) {
     return `unreadable: ${failureText(error)}`;
   }
@@ -75,7 +76,7 @@ export async function buildProblemBundle(
         database,
         databaseProblem,
         // A problem text has no such flag.
-        databaseImmutable: (opened as Partial<ReadOnlyDatabase>).immutable === true,
+        databaseImmutable: (opened as Partial<ReadOnlySqliteDatabase>).immutable === true,
       },
       pause,
       limits,

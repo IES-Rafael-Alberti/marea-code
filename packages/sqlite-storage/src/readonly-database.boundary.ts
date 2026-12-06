@@ -3,9 +3,11 @@ import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { Database, type Statement } from "bun:sqlite";
-import type { SqliteApplicationDatabase, SqliteParameter, SqliteRow } from "@marea/sqlite-storage";
 
-export interface ReadOnlyDatabase {
+import type { SqliteApplicationDatabase, SqliteParameter, SqliteRow } from "./contracts.js";
+
+/** An existing database opened only to read it, inside one read snapshot. */
+export interface ReadOnlySqliteDatabase {
   readonly database: SqliteApplicationDatabase;
   /** Read as an immutable file: changes a server had not checkpointed would be missing. */
   readonly immutable: boolean;
@@ -94,7 +96,7 @@ function open(path: string): { readonly native: Database; readonly immutable: bo
  * and no write-ahead log with changes exists is it read as an immutable file, and `immutable`
  * says so. Any other failure is the first one, thrown as it is.
  */
-export function openReadOnlyDatabase(path: string): ReadOnlyDatabase {
+export function openReadOnlySqliteDatabase(path: string): ReadOnlySqliteDatabase {
   const { native, immutable } = open(resolve(path));
   const database: SqliteApplicationDatabase = {
     execute() {

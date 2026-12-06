@@ -422,7 +422,7 @@ database a writer holds locked (`SQLITE_BUSY` or an extended code such as
 when the file cannot be opened at all (`SQLITE_CANTOPEN`, as in Bun for a WAL database closed
 cleanly) and no write-ahead log with changes exists is it read as an immutable file, and
 `README.txt` then says "read as immutable: uncheckpointed changes would not be included". Any
-other failure leaves the database part out and says why (`smoke:readonly-database` checks these
+other failure leaves the database part out and says why (`smoke:readonly-database` in `packages/sqlite-storage` checks these
 cases with the real `bun:sqlite`). When a part is missing `README.txt`
 says why: the database is not configured, not found, unreadable (with the error), or too old
 for that part (no reports below schema 19, no provider calls below 20).
