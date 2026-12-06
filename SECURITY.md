@@ -237,22 +237,27 @@ Precision comes first, and the report separates what it guarantees from what it 
   from ordinary text, so they are not guaranteed to go (Marea's tokens are far longer). A
   credential variable named for a place (its last part is `FILE`, `PATH`, `DIR`, `DIRECTORY`,
   `HOME` or `CREDENTIALS`, as in `GOOGLE_APPLICATION_CREDENTIALS` or `PASSWORD_STORE_DIR`) that
-  holds an absolute path without spaces (`/…`, `C:\…`, `\\server\…`) says where a credential is
-  rather than holding one: its value is still hidden in the environment section, but it is not
-  removed elsewhere, where it would blank every path under it. Any other value is learned, even
-  one that starts with `/`, as base64 may. Known secrets are learned only from the environment
-  and from JSON string fields with credential names (every saved `credential.json`, which is
-  only listed with its size, and every token field in the student's state, also one cut off at
-  the end of a file), from every byte of every collected file while it is read, including the
-  parts a truncated file leaves out; a file that grew in the meantime is read whole as it is
-  now. When a file cannot be read whole (an error, a file that shrinks or ends
-  early while it is read), the report keeps only the names and sizes of the files in that
-  project folder and of the top-level logs; an installation file loses only its own content.
+  holds an absolute path without spaces (`/…`, `C:\…`, `\\server\…`) to something that exists on
+  this computer says where a credential is rather than holding one: its value is still hidden
+  in the environment section, but it is not removed elsewhere, where it would blank every path
+  under it. Any other value is learned, even one that starts with `/`, as base64 may. Known
+  secrets are learned only from the environment and from JSON string fields with credential
+  names (every saved `credential.json`, which is only listed with its size, and every token
+  field in the student's state, also one cut off where its file ends: `"token":"…`, `"token":
+["…` or `\"token\":\"…`, with its name up to 4 KiB before it), from every byte of every
+  collected file while it is read, including the parts a truncated file leaves out; a file that
+  grew in the meantime is read whole as it is now. When a file cannot be read whole (an error, a
+  file that shrinks or ends early while it is read) or ends in a line over 1 MiB, too long to
+  search for a value cut off there, the report keeps only the names and sizes of the files in
+  that project folder and of the top-level logs; an installation file loses only its own
+  content.
   Marea's tokens have no shape of their own, so a state file that could not be read whole may
   hold one that is known nowhere else: the free text then becomes `[redacted]` as well (the
-  message, every environment value, the current folder and the server's answer or error), while
-  the versions, the system and the server's origin stay. A missing file needs none of this. Finding secrets that share long beginnings costs a text at most a few comparisons per
-  character; past that, the rest of that text becomes `[redacted]`.
+  message, every environment value, the current folder and the server's answer or error, but
+  not Marea's own words such as `invalid server URL`), while the versions, the system and the
+  server's origin stay. A missing file needs none of this. Finding secrets that share long
+  beginnings costs a text at most a few comparisons per character; past that, the rest of that
+  text becomes `[redacted]`.
   Up to 10,000 secrets, 2 MiB in all, are kept; past that, nothing free-form is trusted: no file
   keeps its content, and the message, every file name, environment name and value, and every
   key and text in the client and server sections become `[redacted]` (numbered where keys would

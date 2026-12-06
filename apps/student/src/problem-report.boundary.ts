@@ -23,6 +23,7 @@ import {
   withheld,
   type Redaction,
 } from "./report-redaction.boundary.js";
+import { INVALID_SERVER_URL } from "./report-upload.boundary.js";
 import { existingStateDirectory } from "./student-state-directory.boundary.js";
 
 /** Saved reports live here, inside the state root, and are never part of a later report. */
@@ -161,7 +162,10 @@ function redactedFiles(
   });
 }
 
-/** The value with the free text in `fields` withheld. */
+/** Texts Marea writes itself into what it describes, which hold nothing from outside. */
+const MAREA_WORDS = new Set<unknown>([INVALID_SERVER_URL]);
+
+/** The value with the free text in `fields` withheld, except Marea's own words. */
 function withheldFields(
   value: Readonly<Record<string, unknown>>,
   fields: readonly string[],
@@ -169,7 +173,7 @@ function withheldFields(
   return Object.fromEntries(
     Object.entries(value).map(([key, item]) => [
       key,
-      fields.includes(key) ? withheld(String(item)) : item,
+      fields.includes(key) && !MAREA_WORDS.has(item) ? withheld(String(item)) : item,
     ]),
   );
 }
@@ -223,8 +227,9 @@ export async function createProblemReport(
   // Secrets are learned from every file while it is collected, whatever the report keeps of it.
   const secrets = createKnownSecrets();
   learnEnvironmentSecrets(runtime.environment, secrets);
-  const learn = (text: string) => {
-    learnSecrets(text, secrets);
+  const learn = (text: string, atEnd: boolean) => {
+    // A file whose end cannot be searched is left unlearned, as one that cannot be read.
+    if (!learnSecrets(text, secrets, atEnd)) throw new Error();
     return !secrets.overflow;
   };
   // Stryker disable ConditionalExpression,ArrowFunction: a missing installation folder has no

@@ -46,6 +46,8 @@ export const REPORT_UPLOAD_LIMITS: ReportUploadLimits = {
 export const PROBE_BODY_BYTES = 16_384;
 /** A receipt is a few short fields. */
 export const RECEIPT_BYTES = 4_096;
+/** Marea's own words for a server URL it cannot use, never text from outside. */
+export const INVALID_SERVER_URL = "invalid server URL";
 /** Aims a little below the compressed limit, since leaving text out changes how well it packs. */
 const FIT_MARGIN = 0.9;
 
@@ -118,7 +120,7 @@ export async function probeReportServer(
 ): Promise<ServerProbe> {
   const base = serverBase(serverUrl);
   if (base === undefined)
-    return { description: { origin: null, error: "invalid server URL" }, capabilities: undefined };
+    return { description: { origin: null, error: INVALID_SERVER_URL }, capabilities: undefined };
   const started = runtime.now().getTime();
   const elapsed = () => runtime.now().getTime() - started;
   try {

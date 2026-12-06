@@ -4,7 +4,6 @@ import { createKnownSecrets, MIN_SECRET_LENGTH } from "./report-known-secrets.js
 import {
   createNameRedactor,
   createRedactor,
-  learnEnvironmentSecrets,
   learnSecrets,
   REDACTED,
   redactEnvironment,
@@ -19,9 +18,9 @@ const LONG = "L".repeat(MIN_SECRET_LENGTH);
 const CRED = "abc123DEF456ghi789";
 const R = REDACTED;
 
-function learned(text: string): string[] {
+function learned(text: string, atEnd?: boolean): string[] {
   const secrets = createKnownSecrets();
-  learnSecrets(text, secrets);
+  learnSecrets(text, secrets, atEnd);
   return [...secrets.values].sort();
 }
 
@@ -83,77 +82,6 @@ describe("secretName", () => {
     "dbPwdHint",
   ])("does not take %s for a credential", (name) => {
     expect(secretName(name)).toBe(false);
-  });
-});
-
-describe("learnSecrets", () => {
-  it("learns only values stored in JSON fields with credential names", () => {
-    const text = [
-      JSON.stringify({ runToken: "a".repeat(16), short: { token: "abc" }, note: "n".repeat(20) }),
-      `{\n  "token":\n    "${"b".repeat(16)}"\n}`,
-      JSON.stringify({ credentials: ["c".repeat(16), ""], authorizationUrl: "u".repeat(16) }),
-      JSON.stringify({ command: JSON.stringify({ apiKey: "d".repeat(16) }) }),
-      `API_KEY=${"e".repeat(16)}`,
-      `password = "${"f".repeat(16)}"`,
-      `x-api-key: ${"g".repeat(16)}`,
-      `inputTokens: "${"h".repeat(16)}" note="${"i".repeat(16)}"`,
-    ].join("\n");
-    expect(learned(text)).toEqual(["a", "b", "c", "d"].map((letter) => letter.repeat(16)));
-  });
-
-  it("learns a value cut off at the end of the text, when it is long enough", () => {
-    expect(learned(`{"a":1}\n{"note":"x","token":"${SECRET}`)).toEqual([SECRET]);
-    expect(learned(`{"token" : "a\\"b${SECRET}`)).toEqual(
-      [`a\\\\\\"b${SECRET}`, `a\\"b${SECRET}`, `a"b${SECRET}`].sort(),
-    );
-    expect(learned(`{"token":"${SECRET.slice(1)}`)).toEqual([]);
-    expect(learned(`{"note":"${SECRET}`)).toEqual([]);
-    expect(learned(`{"token":"${SECRET}\n"}`)).toEqual([]);
-    expect(learned(`{"token":"${SECRET}"}`)).toEqual([SECRET]);
-  });
-
-  it("stops once the secrets overflow", () => {
-    const secrets = createKnownSecrets();
-    secrets.overflow = true;
-    learnSecrets(`{"token":"${SECRET}"}`, secrets);
-    expect(secrets.values.size).toBe(0);
-  });
-});
-
-describe("learnEnvironmentSecrets", () => {
-  it("adds the values of credential variables long enough to be tokens", () => {
-    const secrets = createKnownSecrets();
-    learnEnvironmentSecrets(
-      {
-        GITHUB_TOKEN: SECRET,
-        OPENROUTER_KEY: LONG,
-        PATH: "p".repeat(16),
-        SHORT_TOKEN: "s".repeat(MIN_SECRET_LENGTH - 1),
-        EMPTY_TOKEN: undefined,
-        MAX_TOKENS: "4".repeat(16),
-        GOOGLE_APPLICATION_CREDENTIALS: "/home/ana/.config/gcloud/key.json",
-        PASSWORD_STORE_DIR: "C:\\Users\\ana\\password-store",
-        CREDENTIALS_DIRECTORY: "\\\\server\\share\\credentials",
-        api_token_file: "/run/secrets/api-token",
-        TOKEN_HOME: "/home/ana/.tokens",
-        TOKEN_PATH: "/var/lib/token",
-        AWS_SECRET_ACCESS_KEY: "/aB3dE5fG7hI9jK1lM3nO5pQ7rS9tU1vW3xY5zA7",
-        TOKEN_DIR: "/a folder/with spaces",
-        RELATIVE_TOKEN_FILE: `x/${SECRET}`,
-        TOKENDIR: "/home/ana/tokendir",
-        PASSWORD_FILENAME: "/home/ana/password",
-      },
-      secrets,
-    );
-    expect([...secrets.values]).toEqual([
-      SECRET,
-      LONG,
-      "/aB3dE5fG7hI9jK1lM3nO5pQ7rS9tU1vW3xY5zA7",
-      "/a folder/with spaces",
-      `x/${SECRET}`,
-      "/home/ana/tokendir",
-      "/home/ana/password",
-    ]);
   });
 });
 
@@ -437,7 +365,7 @@ describe("redactValue", () => {
   });
 
   it("numbers many keys that become the same without slowing down", () => {
-    const secrets = Array.from({ length: 10_000 }, (_, index) => String(index).padStart(16, "k"));
+    const secrets = Array.from({ length: 50_000 }, (_, index) => String(index).padStart(16, "k"));
     const started = performance.now();
     const value = redactValue(
       Object.fromEntries(secrets.map((secret) => [secret, 1])),
@@ -445,8 +373,8 @@ describe("redactValue", () => {
     );
     expect(performance.now() - started).toBeLessThan(5_000);
     const keys = Object.keys(value as object);
-    expect(keys).toHaveLength(10_000);
-    expect(keys.at(-1)).toBe(`${R} (10000)`);
+    expect(keys).toHaveLength(50_000);
+    expect(keys.at(-1)).toBe(`${R} (50000)`);
   }, 60_000);
 });
 

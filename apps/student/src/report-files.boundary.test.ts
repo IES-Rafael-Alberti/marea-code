@@ -215,7 +215,10 @@ describe("collectReportFiles", () => {
       ),
       learn,
     });
-    expect(learn.mock.calls).toEqual([["first\nsecond\nthird"], ["listed"]]);
+    expect(learn.mock.calls).toEqual([
+      ["first\nsecond\nthird", true],
+      ["listed", true],
+    ]);
   });
 
   it("marks every file it could not learn from whole", async () => {
@@ -248,6 +251,17 @@ describe("collectReportFiles", () => {
         unlearned: true,
       },
     ]);
+  });
+
+  it("marks a file unlearned when learning from it fails", async () => {
+    const root = folder({ "a.log": "text" });
+    const files = await collectReportFiles(root, {
+      ...select({ fileBytes: 10, totalBytes: 100 }),
+      learn: () => {
+        throw new Error("The end of the file is too long to search.");
+      },
+    });
+    expect(files).toEqual([{ path: "a.log", bytes: 4, text: "text", unlearned: true }]);
   });
 
   it("lists binary files without content", async () => {
@@ -342,29 +356,30 @@ describe("scanFile", () => {
   const parts = async (content: string, sizes?: Parameters<typeof scanFile>[3], slow = false) => {
     const root = folder({ "f.txt": content });
     if (slow) trickling.add(join(root, "f.txt"));
+    // The part that ends where the file does is marked with a "$".
     const seen: string[] = [];
     await scanFile(
       join(root, "f.txt"),
       Buffer.byteLength(content),
-      (text) => seen.push(text) > 0,
+      (text, atEnd) => seen.push(atEnd ? `${text}$` : text) > 0,
       sizes,
     );
     return seen;
   };
 
   it("reads a small file in one piece", async () => {
-    expect(await parts("abcdef")).toEqual(["abcdef"]);
-    expect(await parts("")).toEqual([""]);
+    expect(await parts("abcdef")).toEqual(["abcdef$"]);
+    expect(await parts("")).toEqual(["$"]);
     expect(await parts("abcd", { wholeBytes: 4, chunkBytes: 2, overlapBytes: 1 })).toEqual([
-      "abcd",
+      "abcd$",
     ]);
   });
 
   it("reads a larger file in overlapping parts, to the end", async () => {
     const sizes = { wholeBytes: 4, chunkBytes: 4, overlapBytes: 2 };
-    expect(await parts("abcdefghij", sizes)).toEqual(["abcd", "cdef", "efgh", "ghij"]);
-    expect(await parts("abcdefghi", sizes)).toEqual(["abcd", "cdef", "efgh", "ghi"]);
-    expect(await parts("abcdefghi", sizes, true)).toEqual(["abcd", "cdef", "efgh", "ghi"]);
+    expect(await parts("abcdefghij", sizes)).toEqual(["abcd", "cdef", "efgh", "ghij$"]);
+    expect(await parts("abcdefghi", sizes)).toEqual(["abcd", "cdef", "efgh", "ghi$"]);
+    expect(await parts("abcdefghi", sizes, true)).toEqual(["abcd", "cdef", "efgh", "ghi$"]);
   });
 
   it("stops when nothing more can be learned", async () => {
@@ -375,7 +390,7 @@ describe("scanFile", () => {
       chunkBytes: 4,
       overlapBytes: 2,
     });
-    expect(visit.mock.calls).toEqual([["abcd"]]);
+    expect(visit.mock.calls).toEqual([["abcd", false]]);
   });
 
   it("reads all of a file that grew, and fails when it shrank, cannot open or ends early", async () => {
@@ -383,7 +398,7 @@ describe("scanFile", () => {
     const path = join(root, "f.txt");
     const visit = vi.fn().mockReturnValue(true);
     await scanFile(path, 2, visit);
-    expect(visit.mock.calls).toEqual([["abc"]]);
+    expect(visit.mock.calls).toEqual([["abc", true]]);
     await expect(scanFile(path, 4, visit)).rejects.toThrow("shrank");
     shrinking.add(path);
     await expect(scanFile(path, 6, visit)).rejects.toThrow("ended");

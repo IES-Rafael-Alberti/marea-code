@@ -1,3 +1,5 @@
+import { statSync } from "node:fs";
+
 import {
   addKnownSecret,
   knownSecretMatcher,
@@ -136,47 +138,106 @@ function hidden(value: string): string {
   return value.length === 2 * quote.length ? value : `${quote}${REDACTED}${quote}`;
 }
 
-/** A JSON string field whose value runs to the end of the text. */
-const UNTERMINATED = new RegExp(
-  String.raw`(?<![\w\\])"${JSON_NAME}"[ \t]*:[ \t]*"(?<value>(?:[^"\\\n]|\\.)*)$`,
+/**
+ * What stands before a value cut off at the end of a file: `"name": "`, `"name": ["`, or the
+ * same escaped inside another JSON string, `\"name\":\"`, with JSON whitespace around the colon.
+ */
+const ESCAPED_WS = String.raw`(?:[ \t]|\\[nrt])*`;
+const CUT_PLAIN = new RegExp(String.raw`(?<![\w\\])"${JSON_NAME}"${WS}:${WS}(?:\[${WS})?$`, "u");
+const CUT_ESCAPED = new RegExp(
+  String.raw`(?<!\\)\\"${JSON_NAME}\\"${ESCAPED_WS}:${ESCAPED_WS}(?:\[${ESCAPED_WS})?\\$`,
   "u",
 );
+/** How far before its value the name of a cut value is looked for. */
+const CUT_NAME_WINDOW = 4_096;
+/** A last line longer than this is not searched for a cut value, and cannot be vouched for. */
+export const CUT_LINE_LIMIT = 1_048_576;
 
-/** Adds the values a text stores in JSON fields with credential names, such as Marea's tokens. */
-export function learnSecrets(text: string, into: KnownSecrets): void {
+/** How many backslashes stand right before `at`. */
+function backslashesBefore(text: string, at: number): number {
+  let count = 0;
+  while (text.charCodeAt(at - count - 1) === 92) count += 1;
+  return count;
+}
+
+/**
+ * The opening quotes of the values that run to the end of the text, on its last line, with what
+ * must come before each: the last quote that a JSON string can open, and after it the last one
+ * that a JSON string written inside it can open. Found with string searches, not a regular
+ * expression, so a value of many megabytes costs one pass.
+ */
+function cutValues(text: string, line: number): [number, RegExp][] {
+  const found: [number, RegExp][] = [];
+  // A quote at the very start has no backslash before it, so the search never goes below it.
+  for (let at = text.lastIndexOf('"'); at >= line; at = text.lastIndexOf('"', at - 1)) {
+    const backslashes = backslashesBefore(text, at);
+    if (backslashes % 2 === 0) {
+      found.push([at, CUT_PLAIN]);
+      break;
+    }
+    if (backslashes % 4 === 1 && found.length === 0) found.push([at, CUT_ESCAPED]);
+  }
+  return found;
+}
+
+/**
+ * Adds the values a text stores in JSON fields with credential names, such as Marea's tokens;
+ * at the end of a file, also one cut off there, `{"token":"abc…`. False when the end of the file
+ * is a line too long to search for one, so the file cannot be vouched for.
+ */
+export function learnSecrets(text: string, into: KnownSecrets, atEnd = false): boolean {
   for (const pattern of STRUCTURAL)
     for (const match of text.matchAll(pattern)) {
       // Stryker disable next-line ConditionalExpression: after an overflow nothing more is kept
       // either way; this only stops reading.
-      if (into.overflow) return;
+      if (into.overflow) return true;
       const { name, value } = partsOf(match);
       if (secretName(name)) for (const content of contents(value)) addKnownSecret(into, content);
     }
-  // A file cut off inside a value, `{"token":"abc…`, still declares it.
-  // Stryker disable next-line MethodExpression: no match crosses a line, so only the last line
-  // can hold one; reading only that line saves work.
-  const cut = UNTERMINATED.exec(text.slice(text.lastIndexOf("\n") + 1))?.groups;
-  if (cut !== undefined && secretName(String(cut.name))) addKnownSecret(into, String(cut.value));
+  if (!atEnd) return true;
+  const line = text.lastIndexOf("\n") + 1;
+  if (text.length - line > CUT_LINE_LIMIT) return false;
+  for (const [quote, before] of cutValues(text, line)) {
+    const match = before.exec(text.slice(Math.max(0, quote - CUT_NAME_WINDOW), quote));
+    if (match !== null && secretName(partsOf(match).name))
+      addKnownSecret(into, text.slice(quote + 1));
+  }
+  return true;
 }
 
 /**
  * A variable named for a place (`*_FILE`, `*_PATH`, `*_DIR`, `*_DIRECTORY`, `*_HOME`,
- * `*_CREDENTIALS`) that holds an absolute path without spaces, such as
- * `GOOGLE_APPLICATION_CREDENTIALS`: where a credential is, not the credential, and learning it
- * would blank every path under it. Any other value is learned, even one that starts with `/`, as
- * base64 may.
+ * `*_CREDENTIALS`) that holds the absolute path, without spaces, of something that exists, such
+ * as `GOOGLE_APPLICATION_CREDENTIALS`: where a credential is, not the credential, and learning
+ * it would blank every path under it. Any other value is learned, even one that starts with `/`,
+ * as base64 may.
  */
 const PLACE_NAME = /(?:^|_)(?:FILE|PATH|DIR|DIRECTORY|HOME|CREDENTIALS)$/iu;
 const ABSOLUTE_PATH = /^(?:\/|[A-Za-z]:\\|\\\\)\S*$/u;
-const isPlace = (name: string, value: string) => PLACE_NAME.test(name) && ABSOLUTE_PATH.test(value);
+
+function exists(path: string): boolean {
+  let found = false;
+  try {
+    statSync(path);
+    found = true;
+  } catch {
+    // Missing or out of reach: not known to be a place.
+  }
+  return found;
+}
 
 /** Adds the values of environment variables with credential names, except places. */
 export function learnEnvironmentSecrets(
   environment: Readonly<Record<string, string | undefined>>,
   into: KnownSecrets,
+  isPath: (path: string) => boolean = exists,
 ): void {
   for (const [name, value] of Object.entries(environment))
-    if (value !== undefined && secretName(name) && !isPlace(name, value))
+    if (
+      value !== undefined &&
+      secretName(name) &&
+      !(PLACE_NAME.test(name) && ABSOLUTE_PATH.test(value) && isPath(value))
+    )
       addKnownSecret(into, value);
 }
 

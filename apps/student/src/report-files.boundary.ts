@@ -21,7 +21,8 @@ export interface ReportFile {
 }
 
 /** Shows a text to whatever learns secrets; false once nothing more can be learned. */
-export type LearnSecrets = (text: string) => boolean;
+/** Learns from a text, which `atEnd` says ends where its file does; false once it cannot. */
+export type LearnSecrets = (text: string, atEnd: boolean) => boolean;
 
 /** Read before the tail of a truncated file, so that its first line is redacted in context. */
 export const LEAD_IN_BYTES = 65_536;
@@ -150,7 +151,8 @@ export async function scanFile(
     for (let position = 0; ; position += length - sizes.overlapBytes) {
       const part = Math.min(length, size - position);
       await readRange(handle, buffer, part, position);
-      if (!visit(buffer.toString("utf8", 0, part)) || position + length >= size) return;
+      const last = position + length >= size;
+      if (!visit(buffer.toString("utf8", 0, part), last) || last) return;
     }
   } finally {
     await handle.close();
@@ -174,12 +176,13 @@ async function learnRead(
   learn: LearnSecrets | undefined,
   scan: ScanSizes | undefined,
 ): Promise<Pick<ReportFile, "unlearned">> {
-  if (learn === undefined || !learn(text) || !tail.truncated) return {};
+  if (learn === undefined) return {};
   try {
+    if (!learn(text, true) || !tail.truncated) return {};
     await scanFile(path, tail.bytes, learn, scan);
     return {};
   } catch {
-    return unlearned(learn);
+    return { unlearned: true };
   }
 }
 
