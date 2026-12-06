@@ -123,6 +123,12 @@ describe("learnSecrets", () => {
     expect(unfinished(`{"token":["a"`)).toBe(1);
     expect(unfinished('{"c":"{\\"token\\":[\\"a\\",\\')).toBe(7);
     expect(unfinished(String.raw`{"token":"{\"apiKey\":[\"a\",`)).toBe(1);
+    // A name whose value has not begun yet, also before an array or inside another string.
+    expect(unfinished('x {"token" :\n ')).toBe(3);
+    expect(unfinished('{"token": [ ')).toBe(1);
+    expect(unfinished('{"c":"{\\"token\\":\\n[ \\')).toBe(7);
+    expect(unfinished('{"authorizationUrl": ')).toBe(21);
+    expect(unfinished('{"token":"{\\"apiKey\\": ')).toBe(1);
   });
 });
 
@@ -194,22 +200,22 @@ describe("learnEnvironmentSecrets", () => {
     ]);
   });
 
-  it("takes a network share for a place without asking for it only on Windows", () => {
-    const share = "\\\\nowhere.invalid\\share\\credentials";
-    const server = "\\\\nowhere-invalid-server";
+  it("takes a network path for a place without asking for it only on Windows", () => {
+    const paths = ["\\\\nowhere-invalid-server", "//nowhere-invalid/x", "/nowhere-invalid-path"];
     const learnedOn = (platform: string) => {
       const original = process.platform;
       Object.defineProperty(process, "platform", { value: platform });
       try {
         const secrets = createKnownSecrets();
-        learnEnvironmentSecrets({ CREDENTIALS_DIRECTORY: share, TOKEN_DIR: server }, secrets);
-        return [share, server].map((value) => secrets.values.has(value));
+        const [TOKEN_DIR, TOKEN_FILE, SECRET_PATH] = paths;
+        learnEnvironmentSecrets({ TOKEN_DIR, TOKEN_FILE, SECRET_PATH }, secrets);
+        return paths.map((value) => secrets.values.has(value));
       } finally {
         Object.defineProperty(process, "platform", { value: original });
       }
     };
-    // Elsewhere the share is asked for, and is not found; a server alone is never a share.
-    expect(learnedOn("win32")).toEqual([false, true]);
-    expect(learnedOn("linux")).toEqual([true, true]);
+    // Elsewhere network paths are asked for, and are not found; one slash is no network path.
+    expect(learnedOn("win32")).toEqual([false, false, true]);
+    expect(learnedOn("linux")).toEqual([true, true, true]);
   });
 });

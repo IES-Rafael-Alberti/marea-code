@@ -239,8 +239,8 @@ Precision comes first, and the report separates what it guarantees from what it 
   `HOME` or `CREDENTIALS`, as in `GOOGLE_APPLICATION_CREDENTIALS` or `PASSWORD_STORE_DIR`) that
   holds an absolute path without spaces (`/…`, `C:\…`, `\\server\…`) to something that exists
   on this computer says where a credential is rather than holding one (on Windows, a network
-  share, `\\server\share\…`, is taken as one without asking the network, which could stall
-  the report): its value is still hidden in the environment section, but it is not removed
+  path, `\\server…` or `//server…`, is taken as one without asking the network, which could
+  stall the report): its value is still hidden in the environment section, but it is not removed
   elsewhere, where it would blank every path under it. Any other value is learned, even one
   that starts with `/`, as base64 may. Known secrets are learned only from the environment and
   from JSON string fields with credential names, every string of an array included and of any
@@ -251,8 +251,8 @@ Precision comes first, and the report separates what it guarantees from what it 
   read whole as it is now. Files up to 20 MiB are searched whole. Larger ones are read in 4 MiB
   parts that each repeat the last 64 KiB of the one before, and then their last line again
   whole, with up to 64 KiB before it; such a file cannot be vouched for when its last line is
-  over 1 MiB, or when a credential value starts in one part and runs on past the start of what
-  is read next, so that no single read holds it whole. A value too large to keep counts as past
+  over 1 MiB, or when a credential field (its name, or its value) starts in one part and runs on
+  past the start of what is read next, so that no single read holds it whole. A value too large to keep counts as past
   the limit below. When a file cannot be read whole (an error, a file that shrinks or ends
   early while it is read) or cannot be vouched for, the report keeps only the names and sizes
   of the files in that project folder and of the top-level logs; an installation file loses

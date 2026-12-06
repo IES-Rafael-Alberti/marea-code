@@ -145,6 +145,9 @@ const LEVELS = [
     next: new RegExp(String.raw`${WS},${WS}"`, "uy"),
     // What may come between an array's strings, when the text ends before the next one.
     rest: new RegExp(String.raw`${WS}(?:,${WS})?$`, "uy"),
+    // A name and colon, and the start of an array, that run to the end of the text. Each try
+    // reads only the white space after one name, so the search stays linear.
+    opening: new RegExp(String.raw`(?<![\w\\])"${JSON_NAME}"${WS}:${WS}(?:\[${WS})?$`, "u"),
     escaped: false,
   },
   {
@@ -155,6 +158,10 @@ const LEVELS = [
     next: new RegExp(String.raw`${ESCAPED_WS},${ESCAPED_WS}\\"`, "uy"),
     // Also the first half of an escape, `\`, cut off from its second.
     rest: new RegExp(String.raw`${ESCAPED_WS}(?:,${ESCAPED_WS})?\\?$`, "uy"),
+    opening: new RegExp(
+      String.raw`(?<!\\)\\"${JSON_NAME}\\"${ESCAPED_WS}:${ESCAPED_WS}(?:\[${ESCAPED_WS})?\\?$`,
+      "u",
+    ),
     escaped: true,
   },
 ];
@@ -225,7 +232,7 @@ function learnStrings(reading: Reading, from: number, level: Level, inArray: boo
  */
 export function learnSecrets(text: string, into: KnownSecrets, atEnd = false): number {
   let unfinished = text.length;
-  for (const level of LEVELS)
+  for (const level of LEVELS) {
     for (const match of text.matchAll(level.open)) {
       // Stryker disable next-line ConditionalExpression: after an overflow nothing more is kept,
       // and nothing more can be vouched for, either way; this only stops reading.
@@ -235,6 +242,11 @@ export function learnSecrets(text: string, into: KnownSecrets, atEnd = false): n
       if (secretName(name) && learnStrings({ text, into, atEnd }, from, level, array !== undefined))
         unfinished = Math.min(unfinished, match.index);
     }
+    // A name whose value has not begun when the text ends is unfinished too.
+    const opening = level.opening.exec(text);
+    if (opening !== null && secretName(partsOf(opening).name))
+      unfinished = Math.min(unfinished, opening.index);
+  }
   return unfinished;
 }
 
@@ -247,12 +259,12 @@ export function learnSecrets(text: string, into: KnownSecrets, atEnd = false): n
  */
 const PLACE_NAME = /(?:^|_)(?:FILE|PATH|DIR|DIRECTORY|HOME|CREDENTIALS)$/iu;
 const ABSOLUTE_PATH = /^(?:\/|[A-Za-z]:\\|\\\\)\S*$/u;
-const NETWORK_SHARE = /^\\\\[^\\]+\\[^\\]+/u;
+const NETWORK_PATH = /^[\\/]{2}[^\\/]+/u;
 
 function exists(path: string): boolean {
-  // On Windows, a network path (`\\server\share\…`) is taken as a place unasked: asking could
-  // stall the report while the server does not answer.
-  if (process.platform === "win32" && NETWORK_SHARE.test(path)) return true;
+  // On Windows, a network path (`\\server…`, `//server…`) is taken as a place unasked: asking
+  // could stall the report while the server does not answer.
+  if (process.platform === "win32" && NETWORK_PATH.test(path)) return true;
   let found = false;
   try {
     statSync(path);

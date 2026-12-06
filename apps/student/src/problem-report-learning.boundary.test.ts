@@ -130,6 +130,25 @@ describe("createProblemReport learning", () => {
     expect((await reported(10, 300)).message).toBe("[redacted]");
   });
 
+  it("leaves unlearned a credential name whose value starts past what the next part repeats", async () => {
+    const token = "t".repeat(40);
+    const spaces = " ".repeat(300);
+    for (const field of [
+      `"token":${spaces}"${token}"`,
+      `"token": [${spaces}"${token}"]`,
+      String.raw`"c":"{\"token\":${spaces}\"${token}\"}"`,
+    ]) {
+      const credential = `{${field}}\n${"n\n".repeat(600)}`;
+      const stateRoot = folder({ "student/abc/credential.json": credential });
+      expect((await report(stateRoot)).message).toBe("[redacted]");
+    }
+    // A name whose value starts within what the next part repeats is learned there.
+    const near = `{"token":${" ".repeat(50)}"${token}"}\n${"n\n".repeat(600)}`;
+    expect((await report(folder({ "student/abc/credential.json": near }))).message).toBe(
+      "It froze",
+    );
+  });
+
   it("keeps Marea's own words about the server when free text is withheld", async () => {
     const stateRoot = folder({ "notes.log": `{"note":"${"a".repeat(5_000)}` });
     const result = await report(stateRoot, { server: { origin: null, error: INVALID_SERVER_URL } });
