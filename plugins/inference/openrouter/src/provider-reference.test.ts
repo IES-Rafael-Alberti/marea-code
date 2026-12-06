@@ -2,7 +2,7 @@ import { InferenceProviderError, type InferenceProviderEvent } from "@marea/plug
 import { describe, expect, it } from "vitest";
 
 import type { OpenRouterHttpResponse } from "./contracts.js";
-import { CallReferences } from "./call-references.js";
+import { CallReferences, MAX_CALL_REFERENCES } from "./call-references.js";
 import {
   collect,
   httpResponse,
@@ -147,7 +147,7 @@ describe("OpenRouter generation ids", () => {
     expect(parseOpenRouterChunk({})).not.toHaveProperty("reference");
   });
 
-  it("keeps naming a failure by the latest new id", () => {
+  it("names a failure by the latest id, even one it already told", () => {
     const references = new CallReferences();
     const error = new InferenceProviderError({
       code: "unavailable",
@@ -157,7 +157,28 @@ describe("OpenRouter generation ids", () => {
     expect(references.name(error)).toBe(error);
     expect(references.observe("gen-1")).toEqual([named("gen-1")]);
     expect(references.observe("gen-2")).toEqual([named("gen-2")]);
-    expect(references.observe("gen-1")).toEqual([]);
     expect(references.name(error).reference).toEqual({ provider: "openrouter", id: "gen-2" });
+    expect(references.observe("gen-1")).toEqual([]);
+    expect(references.name(error).reference).toEqual({ provider: "openrouter", id: "gen-1" });
+    expect(references.observe("bad id")).toEqual([]);
+    expect(references.name(error).reference).toEqual({ provider: "openrouter", id: "gen-1" });
+  });
+
+  it("tells at most a bounded number of ids, however many a stream invents", () => {
+    const references = new CallReferences();
+    const told = Array.from({ length: MAX_CALL_REFERENCES + 5 }, (_, index) =>
+      references.observe(`gen-${String(index)}`),
+    ).flat();
+    expect(MAX_CALL_REFERENCES).toBe(8);
+    expect(told).toEqual(Array.from({ length: 8 }, (_, index) => named(`gen-${String(index)}`)));
+    expect(references.observe("gen-0")).toEqual([]);
+    const error = new InferenceProviderError({
+      code: "unavailable",
+      message: "U.",
+      retryable: true,
+    });
+    expect(references.name(error).reference).toEqual({ provider: "openrouter", id: "gen-0" });
+    references.observe("gen-99");
+    expect(references.name(error).reference).toEqual({ provider: "openrouter", id: "gen-99" });
   });
 });
