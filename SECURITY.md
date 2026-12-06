@@ -144,7 +144,7 @@ sender's count is charged at once, whatever its outcome, retries and uploads ref
 included. These counts are kept in
 memory, for at most 10,000 senders of each kind, and a restart resets them. An upload that
 sends nothing for 15 seconds is abandoned, as is one still arriving after 5 minutes
-(2 minutes without a session). All reports together are limited to 64 MiB and 1000 reports,
+(1 minute without a session, enough for 4 MiB at about 0.55 Mbit/s). All reports together are limited to 64 MiB and 1000 reports,
 and no report is accepted once the database's pages in use would pass 192 MiB, so backups
 stay below their 256 MiB limit.
 
@@ -155,7 +155,11 @@ still replace any unidentified report. This leaves one residual lock-out: anonym
 can fill the unidentified share with reports that stay protected, and session-less students
 are then refused until those reports leave the protection window, which takes up to about
 48 hours (the rest of the current local day and all of the next). Signed-in students are not
-affected. Refusals are logged to standard error, at most one line per reason and kind of
+affected. A second residual risk is slow senders: an upload that sends a byte at least every
+15 seconds holds an unidentified slot for up to a minute, so a few addresses trickling bodies
+can keep all three unidentified slots busy. Each address may start only 30 uploads an hour,
+so it can hold a slot for at most half of each hour, and signed-in students keep their own
+slots. Refusals are logged to standard error, at most one line per reason and kind of
 sender and minute, and every upload that deleted reports logs their ids; no line
 carries report content.
 

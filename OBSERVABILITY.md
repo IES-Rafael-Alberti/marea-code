@@ -233,7 +233,7 @@ The server then reads the body as it arrives and stops at the first limit it pas
 | Compressed body (`413`)                         | 16 MiB            | 4 MiB             |
 | Decompressed report (`413`)                     | 32 MiB            | 16 MiB            |
 | No bytes received for (`408`, retryable)        | 15 s              | 15 s              |
-| Whole body still arriving after (`408`, retry.) | 5 min             | 2 min             |
+| Whole body still arriving after (`408`, retry.) | 5 min             | 1 min             |
 
 A `Content-Length` that is not plain digits, or that differs from the body, answers `400`,
 as does anything that is not gzip, UTF-8 JSON or a valid report envelope; a wrong content
