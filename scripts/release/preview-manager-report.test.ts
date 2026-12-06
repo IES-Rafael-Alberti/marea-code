@@ -61,7 +61,6 @@ it("collects the state from MAREA_STATE_HOME", async () => {
 });
 
 it.each([
-  ["the server", ["run", "server", "--root", "/private", "--", "report"]],
   ["an update", ["update", "student", "--root", "/private", "--", "report"]],
   ["a later argument", run("student", ["--no-mouse", "report"])],
 ])("leaves report to Marea for %s", async (_name, argv) => {

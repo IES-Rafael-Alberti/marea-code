@@ -323,6 +323,110 @@ also suggests `marea report "qué ha pasado"`, which bundles that log with the r
 student's state and sends it to servers announcing `marea.reports` (see
 [STUDENTS.md](STUDENTS.md) and [SECURITY.md](SECURITY.md)).
 
+## Server log files
+
+Besides writing to its standard error, `marea-teacher` keeps every line it writes there in
+private files under the data installation: `logs/server-YYYY-MM-DD.jsonl` (folder `0700`,
+files `0600`), one per server-local day. Each line is
+`{"at":"<UTC time>","record":{…}}` for a JSON log line and `{"at":…,"text":"…"}` for any
+other text, such as a startup message. A failure the host does not handle is written as one
+record, `{"event":"uncaught-error"|"unhandled-rejection"|"startup-failed","name","message","stack"}`,
+after any unfinished line: an uncaught exception or rejection before the process exits with
+status 1, and a failure of the host's start or stop (`startup-failed`) before the log stops
+listening and the failure is reported as before. Values that look like secrets are replaced by
+`[REDACTED]` before writing (see [Security](SECURITY.md#the-teachers-daily-bundle)), and a
+line is cut at 65,536 characters. A last line without its newline is kept when the server stops.
+
+| Limit                  | Value                                          |
+| ---------------------- | ---------------------------------------------- |
+| One day's file         | 8 MiB, then moved to `server-DAY.1.jsonl` once |
+| Retention              | 30 days                                        |
+| All log files together | 256 MiB, oldest files deleted first            |
+
+A day that passes 8 MiB twice keeps only its last 16 MiB. Old files are removed once per day,
+before the day's first line. Writing never stops the server: a full disk or a missing folder
+only loses those lines, and the next line checks the folder and the file again.
+
+## Teacher's daily problem bundle
+
+`marea-teacher report [--day YYYY-MM-DD] ["message"]` saves one zip with what Marea's
+developers need to investigate one server-local day (today by default). It never starts or
+contacts the server, takes no installation lock and opens the database only to read it, so it
+also works when the server cannot start or is running. It saves the zip in the current folder
+or, when that is not writable, in `reports/` of the managed installation, and prints the path.
+Administrators of the server can download the same bundle from **Health → Problem reports**
+in the dashboard (one at a time; a second request answers a retryable `409`), and see and
+download each student report received that day.
+
+The day is the server's local day: `README.txt` names the time zone and the UTC interval
+`[from, to)` used for every part. In the dashboard the panel starts on the day the server
+answers as its today, not the browser's. Turn diagnostics are chosen by the time the student's
+computer recorded them, as the server keeps no time of reception; `README.txt` says so. The
+bundle contains:
+
+| Path                       | Content                                                                  |
+| -------------------------- | ------------------------------------------------------------------------ |
+| `README.txt`               | Counts, what is missing and why, files left out and the layout           |
+| `server/installation.json` | Status, schema, configuration files found, interrupted update, log files |
+| `server/config/*.json`     | Server configuration, without credentials or secret-named fields         |
+| `teacher-incidents.json`   | The teacher's message and the day's server errors from the log           |
+| `correlation.json`         | Each incident with its run, request, attempt and provider references     |
+| `turn-diagnostics.jsonl`   | The day's `turn-diagnostic` events                                       |
+| `provider-attempts.jsonl`  | The day's provider calls and those of diagnosed requests (schema 20)     |
+| `logs/server.jsonl`        | The day's server log lines (newest 16 MiB)                               |
+| `student-reports/`         | `index.json` and each report received that day, as sent                  |
+| `conversations/`           | Markdown and JSON of sessions with an incident only (at most 50)         |
+
+Incidents are turn diagnostics, student reports (linked to the student's active session) and
+failed provider calls. `correlation.json` lists, for each, the provider references to look up
+in the provider's own logs, such as `openrouter:gen-…`. Every failed provider call in
+`provider-attempts.jsonl`, of student sessions and of class reports alike, is one
+`provider-failure` incident, so their number is the failed count of `README.txt`. A turn
+diagnostic also brings the calls of its request that started on another day, such as just
+before midnight (at most 20 calls for each of 1,000 requests). Conversations exist only for
+sessions. Server errors in `teacher-incidents.json` are the log lines with an error-like event
+or text, a failed `outcome` (such as a schema migration's `backup-failed`, `migration-failed` or
+`newer-schema`), a rejected dashboard release (`kind: "dashboard-release"`), the inference
+failures (`code` and `settlement`) and the evaluation failures; the newest are kept, one per
+line, within 4 MiB.
+
+Every part is bounded before it is read:
+
+| Part                         | Limit                                                  |
+| ---------------------------- | ------------------------------------------------------ |
+| `teacher-incidents.json`     | 4 MiB, newest server errors first                      |
+| Turn diagnostics             | 5,000 and 16 MiB of stored events                      |
+| Provider attempts of the day | 10,000                                                 |
+| Calls of diagnosed requests  | 1,000 requests, 20 calls each                          |
+| Conversations                | 50 sessions; each at most 8 MiB and 5,000 events/calls |
+| Whole bundle, uncompressed   | 96 MiB, added in the order above                       |
+
+A student report or a conversation is read only once its stored size still fits, so an
+oversized one is never loaded; a session is measured with the same count the session export
+checks before reading. Everything left out, and why, is named in `README.txt`: too large, no
+room, unreadable, deleted while the bundle was being made, or a session whose student or class
+no longer exists. It also counts the older server errors left out of `teacher-incidents.json`,
+the stored turn diagnostics that are not JSON (skipped one by one), the diagnosed requests past
+the first 1,000 and those with more than 20 calls.
+
+A running server builds the bundle without holding up its students: files are read
+asynchronously and the work is split into bounded steps (a log line, a stored row, a request, a
+session, a member, 64 KiB of text) that let the event loop run every 10 ms. Parsing one student
+report (at most 32 MiB) and serializing one conversation (at most 8 MiB) stay single steps.
+
+The database is opened read-only, like the schema inspection: no pragmas, no lock, no wait on
+the server and no `-wal` or `-shm` file created, and every part comes from one snapshot. It is
+opened as an ordinary read-only file first, which reads a running server's write-ahead log. A
+database a writer holds locked (`SQLITE_BUSY` or an extended code such as
+`SQLITE_BUSY_RECOVERY`) is tried once more, waiting up to 2 seconds. Only
+when the file cannot be opened at all (`SQLITE_CANTOPEN`, as in Bun for a WAL database closed
+cleanly) and no write-ahead log with changes exists is it read as an immutable file, and
+`README.txt` then says "read as immutable: uncheckpointed changes would not be included". Any
+other failure leaves the database part out and says why (`smoke:readonly-database` checks these
+cases with the real `bun:sqlite`). When a part is missing `README.txt`
+says why: the database is not configured, not found, unreadable (with the error), or too old
+for that part (no reports below schema 19, no provider calls below 20).
+
 ## Developer acceptance
 
 The trace extension belongs to `@marea/plugin-api`. Installed telemetry exporters

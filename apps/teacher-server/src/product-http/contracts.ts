@@ -126,6 +126,13 @@ export interface TeacherProductServices {
   readonly runs: ProductRunService;
   /** Present once the database has the problem report table (schema 19). */
   readonly problemReports?: ProblemReportReceiver | undefined;
+  /** Problem reports and the daily bundle for the server administrators. */
+  readonly problemReportDashboard?:
+    | Pick<
+        import("../platform/problem-bundle/dashboard-service.boundary.js").ProblemReportDashboardService,
+        "list" | "report" | "bundle"
+      >
+    | undefined;
 }
 
 export interface TeacherProductHttpOptions {

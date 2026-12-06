@@ -53,6 +53,7 @@ export async function composedHost(
   settings?: ServerSettingsStore,
   identityProviders?: readonly ConfiguredIdentityProvider[],
   onEvaluationDiagnostic?: TeacherHostServiceDependencies["onEvaluationDiagnostic"],
+  installationRoot?: string,
 ) {
   const provider = new RecordingProvider();
   const composed = await composeTeacherServices({
@@ -61,6 +62,7 @@ export async function composedHost(
     educationalInsights: {},
     database,
     serverVersion: "0.2.0",
+    installationRoot,
     clock: { now: () => NOW },
     ids: cryptoIdGenerator,
     secrets: cryptoSecretIssuer,

@@ -45,7 +45,8 @@ vi.mock("@marea/plugin-runtime/browser", async () => {
 import { createUsageHealthAdapters } from "./usage-health-adapters.js";
 import { healthResult, usageResult } from "./usage-health.fixture.js";
 import { UsageView } from "./usage/usage-view.js";
-import { HealthView } from "./health/health-view.js";
+import { HealthModuleView } from "./health/health-module.js";
+import { UsageHealthRequestError } from "./usage-health-client.boundary.js";
 
 afterEach(() => {
   mocks.contexts = [];
@@ -62,8 +63,20 @@ function port() {
   );
   return { queryUsage, readHealth };
 }
+const reportsPort = () => ({
+  list: vi.fn().mockRejectedValue(new UsageHealthRequestError(403)),
+  report: vi.fn(),
+  bundle: vi.fn(),
+});
 async function mounted(moduleId: string, classId: string | null, ports = port()) {
-  const adapters = createUsageHealthAdapters(vi.fn(), ports);
+  const adapters = createUsageHealthAdapters(
+    vi.fn(),
+    ports,
+    undefined,
+    reportsPort(),
+    () => vi.fn(),
+    vi.fn(),
+  );
   const adapter = adapters.get(moduleId);
   if (adapter === undefined) throw new Error("missing adapter");
   const abort = new AbortController();
@@ -165,23 +178,25 @@ it("renders health with a working refresh and waits for a class before reading",
   const { context, ports } = await mounted("org.marea.module.health", "class:a");
   const dispose = (await context.data.read(context.signal))(element);
   const root = mocks.roots[0];
+  const last = () =>
+    root?.render.mock.lastCall?.[0] as ReactElement<Parameters<typeof HealthModuleView>[0]>;
   await vi.waitFor(() => {
-    expect(root?.render).toHaveBeenCalledTimes(3);
+    expect(last().props.controller.health.state.status).toBe("ready");
+    expect(last().props.controller.reports.state.status).toBe("hidden");
   });
-  const view = root?.render.mock.lastCall?.[0] as ReactElement<Parameters<typeof HealthView>[0]>;
-  expect(view.type).toBe(HealthView);
-  expect(view.props).toMatchObject({ locale: "eu", state: { status: "ready" } });
-  view.props.refresh();
+  const view = last();
+  expect(view.type).toBe(HealthModuleView);
+  expect(view.props.locale).toBe("eu");
+  void view.props.controller.health.refresh();
   expect(ports.readHealth).toHaveBeenCalledTimes(2);
   dispose();
   const empty = await mounted("org.marea.module.health", null);
   (await empty.context.data.read(empty.context.signal))(element);
   expect(empty.ports.readHealth).not.toHaveBeenCalled();
-  expect(mocks.roots[1]?.render).toHaveBeenCalledOnce();
   const idle = mocks.roots[1]?.render.mock.lastCall?.[0] as ReactElement<
-    Parameters<typeof HealthView>[0]
+    Parameters<typeof HealthModuleView>[0]
   >;
-  expect(idle.props.state).toEqual({ status: "empty" });
+  expect(idle.props.controller.health.state).toEqual({ status: "empty" });
 });
 
 it("renders the usage prompt before a class is selected", async () => {

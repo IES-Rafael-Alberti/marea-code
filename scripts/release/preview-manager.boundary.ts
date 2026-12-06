@@ -43,8 +43,9 @@ import {
   reportArguments,
   runInstalledReport,
 } from "./report-launcher.boundary.js";
+import { runTeacherReport } from "./teacher-report-launcher.boundary.js";
 import { installationProgress } from "./preview-progress.boundary.js";
-import { applyForwardedAction } from "./preview-arguments.js";
+import { applyForwardedAction, printedHelp } from "./preview-arguments.js";
 import {
   launcherName,
   posixLauncher,
@@ -429,12 +430,8 @@ export async function previewMain(argv: readonly string[]): Promise<void> {
     });
     return;
   }
-  if (request.forwarded.includes("--help") || request.forwarded.includes("-h")) {
-    process.stdout.write(
-      "Marea preview: --version, status, update [--version X.Y.Z-preview.N], uninstall [--yes] [--purge-data]. Start with --server <http(s)://host:port> (student) or --allow-http (server).\n",
-    );
-    return;
-  }
+  if (await runTeacherReport(request)) return;
+  if (printedHelp(request.forwarded, (text) => process.stdout.write(text))) return;
   applyForwardedAction(request);
   if (request.action === "install") return initialInstall(root, request.selected, request.flags);
   privateDirectory(root);

@@ -20,8 +20,8 @@ import { rowInteger, rowJson, rowNullableText, rowText } from "./row-parser.boun
 const ACCESS = `EXISTS (SELECT 1 FROM marea_teacher_classes access
   WHERE access.teacher_id = ?1 AND access.class_id = runs.class_id
     AND ${activeGovernanceMembership("?1", "runs.class_id", "'teacher'")})`;
-const MAX_BYTES = 32 * 1024 * 1024;
-const MAX_EVENTS = 20_000;
+/** What one export may read: event payload bytes, and events or usage attempts each. */
+const SESSION_EXPORT_LIMITS = { bytes: 32 * 1024 * 1024, events: 20_000 } as const;
 // Keep row materialization bounded while allowing several lessons for a full class.
 const MAX_RUNS = 2_000;
 
@@ -47,7 +47,41 @@ export function exportUsage(row: SqliteRow): ExportUsage {
   };
 }
 
-function readExportSession(database: SqliteApplicationDatabase, row: SqliteRow): ExportSession {
+/** What exporting one session reads, counted before reading it; undefined when a count is missing. */
+export interface ExportSessionSize {
+  /** Bytes of its stored events. */
+  readonly bytes: number;
+  readonly events: number;
+  readonly attempts: number;
+}
+
+export function exportSessionSize(
+  database: SqliteApplicationDatabase,
+  runId: string,
+): ExportSessionSize | undefined {
+  const count = database.readAll(
+    `SELECT COUNT(*) AS events, COALESCE(SUM(LENGTH(CAST(payload_json AS BLOB))), 0) AS bytes
+    FROM marea_run_events WHERE run_id = ?1`,
+    [runId],
+  )[0];
+  if (count === undefined) return undefined;
+  const usage = database.readOne(
+    "SELECT COUNT(*) AS attempts FROM marea_usage_attempts WHERE run_id=?1",
+    [runId],
+  );
+  if (usage === undefined) return undefined;
+  return {
+    bytes: rowInteger(count, "bytes"),
+    events: rowInteger(count, "events"),
+    attempts: rowInteger(usage, "attempts"),
+  };
+}
+
+/** One session as exported; read its `exportSessionSize` first, as it reads everything. */
+export function readExportSession(
+  database: SqliteApplicationDatabase,
+  row: SqliteRow,
+): ExportSession {
   const runId = rowText(row, "id");
   return {
     runId,
@@ -116,22 +150,17 @@ export class SqliteSessionExportRepository implements SessionExportRepository {
       let events = 0;
       let attempts = 0;
       for (const row of rows) {
-        const count = this.database.readAll(
-          `SELECT COUNT(*) AS events, COALESCE(SUM(LENGTH(CAST(payload_json AS BLOB))), 0) AS bytes
-          FROM marea_run_events WHERE run_id = ?1`,
-          [rowText(row, "id")],
-        )[0];
-        if (count === undefined) throw new SessionExportError(503);
-        bytes += rowInteger(count, "bytes");
-        events += rowInteger(count, "events");
-        const usage = this.database.readOne(
-          "SELECT COUNT(*) AS attempts FROM marea_usage_attempts WHERE run_id=?1",
-          [rowText(row, "id")],
-        );
-        if (usage === undefined) throw new SessionExportError(503);
-        attempts += rowInteger(usage, "attempts");
+        const size = exportSessionSize(this.database, rowText(row, "id"));
+        if (size === undefined) throw new SessionExportError(503);
+        bytes += size.bytes;
+        events += size.events;
+        attempts += size.attempts;
       }
-      if (bytes > MAX_BYTES || events > MAX_EVENTS || attempts > MAX_EVENTS)
+      if (
+        bytes > SESSION_EXPORT_LIMITS.bytes ||
+        events > SESSION_EXPORT_LIMITS.events ||
+        attempts > SESSION_EXPORT_LIMITS.events
+      )
         throw new SessionExportError(413);
       return rows.map((row) => readExportSession(this.database, row));
     });

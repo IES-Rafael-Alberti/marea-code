@@ -316,6 +316,7 @@ async function composeHostServices(
       options.profiles ?? (ports.state.profiles ? composeBundledDashboardProfiles : undefined),
     database,
     serverVersion: host.serverVersion,
+    installationRoot: options.installationRoot,
     clock: systemClock,
     ids: cryptoIdGenerator,
     secrets: cryptoSecretIssuer,

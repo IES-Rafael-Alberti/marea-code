@@ -225,6 +225,13 @@ the old manual installation's `~/.marea` state. `MAREA_SERVER_URL` and
 ## Updates and recovery
 
 - `marea --version` / `marea-teacher --version`: installed preview version.
+- `marea-teacher report [--day YYYY-MM-DD] ["message"]`: save a zip with the day's server
+  logs, student problem reports, diagnostics and the conversations with incidents, to send
+  to Marea's developers yourself. It works even when the server cannot start: the launcher
+  runs it before any update check, it does not contact the server, and it opens the database
+  read-only without creating any file next to it. It saves in the
+  current folder, or in `reports/` of the installation if that folder is not writable;
+  nothing is uploaded. See [Observability](OBSERVABILITY.md#teachers-daily-problem-bundle).
 - `status` (or `--status`): managed installation details, with no credentials.
 - `update` (or `--update`): check the latest **published** preview and ask to install
   it, without starting the application. Publishing alone does not notify everyone.

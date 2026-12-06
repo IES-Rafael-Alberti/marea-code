@@ -115,11 +115,11 @@ exports[`keeps offline diagnostics useful and checks server recovery after a fai
 exports[`returns help, actual version and status without network discovery > managed help and status 1`] = `
 [
   [
-    "Marea preview: --version, status, update [--version X.Y.Z-preview.N], uninstall [--yes] [--purge-data]. Start with --server <http(s)://host:port> (student) or --allow-http (server).
+    "Marea preview: --version, status, update [--version X.Y.Z-preview.N], uninstall [--yes] [--purge-data], report [message] (student), report [--day YYYY-MM-DD] [message] (server). Start with --server <http(s)://host:port> (student) or --allow-http (server).
 ",
   ],
   [
-    "Marea preview: --version, status, update [--version X.Y.Z-preview.N], uninstall [--yes] [--purge-data]. Start with --server <http(s)://host:port> (student) or --allow-http (server).
+    "Marea preview: --version, status, update [--version X.Y.Z-preview.N], uninstall [--yes] [--purge-data], report [message] (student), report [--day YYYY-MM-DD] [message] (server). Start with --server <http(s)://host:port> (student) or --allow-http (server).
 ",
   ],
   [

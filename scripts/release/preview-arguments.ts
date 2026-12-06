@@ -18,3 +18,15 @@ export function applyForwardedAction(request: PreviewRequest): void {
     throw new Error("Use update [--version X.Y.Z-preview.N]");
   request.flags.set("--version", previewVersion.parse(options[1]));
 }
+
+/** Writes the launcher's help when the forwarded arguments ask for it. */
+export function printedHelp(
+  forwarded: readonly string[],
+  write: (text: string) => unknown,
+): boolean {
+  if (!forwarded.includes("--help") && !forwarded.includes("-h")) return false;
+  write(
+    "Marea preview: --version, status, update [--version X.Y.Z-preview.N], uninstall [--yes] [--purge-data], report [message] (student), report [--day YYYY-MM-DD] [message] (server). Start with --server <http(s)://host:port> (student) or --allow-http (server).\n",
+  );
+  return true;
+}

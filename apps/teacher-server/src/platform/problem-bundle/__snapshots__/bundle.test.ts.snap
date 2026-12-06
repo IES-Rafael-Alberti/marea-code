@@ -1,0 +1,51 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`the bundle's files > says what is missing and leaves out what does not fit before making it 1`] = `
+"Marea problem report bundle, format 2
+
+Made by the teacher's server for Marea's developers. It was saved locally and never uploaded.
+Secrets (API keys, tokens, passwords) were removed. Conversations and student reports still
+contain names and classroom content: share this file only with Marea's developers.
+
+Generated: 2026-12-06T12:00:00.000Z
+Day: 2026-12-06 (server time zone Europe/Madrid)
+UTC interval: 2026-12-05T23:00:00.000Z to 2026-12-06T23:00:00.000Z (end excluded)
+Server version: unknown
+Database schema: unknown (this program supports 20)
+
+Teacher's message:
+(none)
+
+Counts:
+  Student problem reports: unavailable
+  Turn diagnostics: unavailable
+  Provider attempts: unavailable (0 failed)
+  Conversations of sessions with incidents: 0
+  Server log lines: 0
+  Server errors in the log: 0
+
+Missing or incomplete parts:
+  - Database: unreadable: Error: nope
+  - Database: read as immutable: uncheckpointed changes would not be included.
+  - Installation status: Error: gone
+  - Server log: no log file for this day.
+  - Server log: 2 older lines left out (size limit).
+  - Server log: 3 unreadable lines skipped.
+  - Left out to keep the bundle small: teacher-incidents.json (44 bytes or more).
+
+Contents:
+  README.txt: this index.
+  server/installation.json (3 bytes)
+  logs/server.jsonl (0 bytes)
+
+Layout: server/ installation status and sanitized settings; teacher-incidents.json the
+teacher's message and the server errors of the day; correlation.json each incident with its
+run, request and provider references (such as openrouter:gen-...): every failed provider call
+counted above, of sessions and of class reports, is one provider-failure incident there;
+turn-diagnostics.jsonl and provider-attempts.jsonl the stored records, with the calls of a
+diagnosed request even when they started on another day; logs/server.jsonl the server's own
+log; student-reports/ the reports students sent; conversations/ sessions with incidents only.
+Turn diagnostics are chosen by when the student's computer recorded them: the server does not
+keep when it received them.
+"
+`;

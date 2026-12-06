@@ -12,8 +12,13 @@ import type { ModuleAdapter, ModuleSelection } from "../profiles/module-plugin.j
 import { profileMessages } from "../profiles/profile-messages.js";
 import { bindDashboardModule } from "../profiles/typed-module-host.js";
 import type { DashboardFetch } from "./active-runs/active-runs-client.boundary.js";
-import { HealthController } from "./health/health-controller.js";
-import { HealthView } from "./health/health-view.js";
+import { HealthModuleController, HealthModuleView } from "./health/health-module.js";
+import {
+  createProblemReportsClient,
+  saveDownload,
+  type ProblemReportsPort,
+} from "./health/problem-reports-client.boundary.js";
+import { subscribeSessionChanges } from "./sessions/session-live.boundary.js";
 import { createUsageHealthClient } from "./usage-health-client.boundary.js";
 import { UsageController } from "./usage/usage-controller.js";
 import { UsageView } from "./usage/usage-view.js";
@@ -92,6 +97,9 @@ export function createUsageHealthAdapters(
   fetchRequest: DashboardFetch,
   port: UsageHealthPort = createUsageHealthClient(fetchRequest),
   loaders: DashboardModuleLoaders = dashboardModuleLoaders,
+  reports: ProblemReportsPort = createProblemReportsClient(fetchRequest),
+  subscribe: (changed: () => void) => () => void = subscribeSessionChanges,
+  save: (blob: Blob, name: string) => void = saveDownload,
 ): ReadonlyMap<string, ModuleAdapter> {
   return new Map([
     ...hostViewAdapter(
@@ -114,14 +122,8 @@ export function createUsageHealthAdapters(
       (environment) =>
         reactView(
           environment,
-          (changed) => new HealthController(port, changed),
-          (controller) => (
-            <HealthView
-              locale={environment.locale}
-              state={controller.state}
-              refresh={() => void controller.refresh()}
-            />
-          ),
+          (changed) => new HealthModuleController(port, reports, changed, save, subscribe),
+          (controller) => <HealthModuleView locale={environment.locale} controller={controller} />,
         ),
     ),
   ]);

@@ -15,6 +15,7 @@ export * from "./history.js";
 export * from "./governance.js";
 export * from "./notices.js";
 export * from "./problem-reports.js";
+export * from "./problem-report-dashboard.js";
 export * from "./evaluation-draft.js";
 export * from "./evaluations.js";
 export * from "./teaching-configuration.js";

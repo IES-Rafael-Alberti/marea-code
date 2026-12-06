@@ -15,6 +15,7 @@ const MUTATIONS = new Set([
   "/v1/runs/close",
   "/api/v1/dashboard/notices/publish",
   "/v1/notices/acknowledge",
+  "/v1/reports",
 ]);
 
 /** Cookie-authenticated invalidations contain no run IDs or student content. */
