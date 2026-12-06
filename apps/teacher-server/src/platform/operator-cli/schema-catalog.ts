@@ -6,6 +6,7 @@ import {
   createMigrationCatalog,
   createModelResponseMigrationCatalog,
   createObservabilityMigrationCatalog,
+  createProblemReportsMigrationCatalog,
   createProfileMigrationCatalog,
   createRunClosureMigrationCatalog,
   createSkillAssignmentMigrationCatalog,
@@ -29,6 +30,7 @@ export function schemaCatalogFor(version: number | null): SqliteSchemaCatalog | 
     [createLearningNotesMigrationCatalog().length, "learning-notes"],
     [createModelResponseMigrationCatalog().length, "model-responses"],
     [createCriterionLevelsMigrationCatalog().length, "criterion-levels"],
+    [createProblemReportsMigrationCatalog().length, "problem-reports"],
   ]).get(version);
 }
 
