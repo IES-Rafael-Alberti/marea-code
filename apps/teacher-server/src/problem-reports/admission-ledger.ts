@@ -4,6 +4,9 @@ export interface AdmissionLimit {
   readonly windowMs: number;
 }
 
+/** Why a sender may not start another upload now. */
+export type AdmissionRefusal = "sender-limit" | "sender-capacity";
+
 /**
  * Upload attempts per sender, in memory only, so a restart starts every sender afresh. Every
  * upload whose body is read counts, whatever its outcome. Memory stays bounded: a sender keeps at
@@ -25,17 +28,30 @@ export class AdmissionLedger<Sender> {
     return this.senders.size;
   }
 
-  /** Records an attempt by `sender` and returns true, or returns false when it is over its limit. */
-  public admit(sender: Sender): boolean {
-    const now = this.now();
-    const since = now - this.limit.windowMs;
+  /** Attempts kept for `sender`; never more than its limit. */
+  public recorded(sender: Sender): number {
+    return this.senders.get(sender)?.length ?? 0;
+  }
+
+  /** Why `sender` may not start an upload now, or null when it may. Records nothing. */
+  public refusal(sender: Sender): AdmissionRefusal | null {
+    const since = this.now() - this.limit.windowMs;
     this.forgetIdle(since);
-    const recent = (this.senders.get(sender) ?? []).filter((time) => time > since);
-    if (recent.length >= this.limit.attempts) return false;
-    if (!this.senders.has(sender) && this.senders.size >= this.capacity) return false;
+    if (this.recent(sender, since).length >= this.limit.attempts) return "sender-limit";
+    if (!this.senders.has(sender) && this.senders.size >= this.capacity) return "sender-capacity";
+    return null;
+  }
+
+  /** Records an upload by a sender that `refusal` just admitted. */
+  public record(sender: Sender): void {
+    const now = this.now();
+    const recent = this.recent(sender, now - this.limit.windowMs);
     this.senders.delete(sender);
     this.senders.set(sender, [...recent, now]);
-    return true;
+  }
+
+  private recent(sender: Sender, since: number): readonly number[] {
+    return (this.senders.get(sender) ?? []).filter((time) => time > since);
   }
 
   /** Drops senders with no attempt in the window; only those at the front need looking at. */

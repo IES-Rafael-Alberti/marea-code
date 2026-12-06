@@ -26,7 +26,7 @@ function isGzip(contentType: string | null): boolean {
 }
 
 /** A declared length must be plain digits; the body must then have exactly that length. */
-function declaredLength(request: Request): number | null {
+export function declaredLength(request: Request): number | null {
   const header = request.headers.get("content-length");
   if (header === null) return null;
   return /^\d+$/u.test(header) ? Number(header) : Number.NaN;

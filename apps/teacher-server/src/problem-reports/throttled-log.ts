@@ -1,17 +1,16 @@
-/** An operator-private problem report event; it never carries report content. */
-export interface ProblemReportEvent {
+/** An operator-private refusal of a problem report upload; it never carries report content. */
+export interface ProblemReportRefusal {
   readonly component: "problem-reports";
-  readonly event: "report-refused" | "report-evicted";
+  readonly event: "report-refused";
   readonly reason: string;
-  readonly [field: string]: string | boolean | number;
+  readonly identified: boolean;
 }
 
-export type ProblemReportEventSink = (
-  record: ProblemReportEvent & { readonly suppressed: number },
-) => void;
+/** Writes one operator-private JSON record. */
+export type ProblemReportEventSink = (record: object) => void;
 
 /**
- * Writes at most one line per event and reason per `intervalMs`. The next line written says how
+ * Writes at most one refusal per reason per `intervalMs`. The next line written says how
  * many were suppressed since the previous one, so a flood of refusals cannot flood the log.
  */
 export class ThrottledLog {
@@ -23,8 +22,8 @@ export class ThrottledLog {
     private readonly intervalMs: number,
   ) {}
 
-  public record(record: ProblemReportEvent): void {
-    const key = `${record.event} ${record.reason}`;
+  public record(record: ProblemReportRefusal): void {
+    const key = record.reason;
     const now = this.now();
     const previous = this.last.get(key);
     if (previous !== undefined && now - previous.at < this.intervalMs) {

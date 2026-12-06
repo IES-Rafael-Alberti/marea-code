@@ -44,6 +44,10 @@ const student: AuthenticatedIdentity = {
   userId: "s1",
 };
 const teacher: AuthenticatedIdentity = { ...student, role: "teacher", userId: "t1" };
+const second: AuthenticatedIdentity = { ...student, userId: "s2" };
+const third: AuthenticatedIdentity = { ...student, userId: "s3" };
+const SECOND_TOKEN = "second_student_session_token_00000000000000";
+const THIRD_TOKEN = "third_student_session_token_000000000000000";
 const open: NodeSqliteTestDatabase[] = [];
 afterEach(() => {
   vi.useRealTimers();
@@ -63,6 +67,8 @@ function setup(reports?: ProblemReportReceiver, limits: Partial<ProblemReportSto
   const authenticate = vi.fn((token: string) => {
     if (token === SESSION_TOKEN) return { identity: student, principal: student };
     if (token === TEACHER_TOKEN) return { identity: teacher, principal: teacher };
+    if (token === SECOND_TOKEN) return { identity: second, principal: second };
+    if (token === THIRD_TOKEN) return { identity: third, principal: third };
     throw new TeacherDomainError("auth.invalid");
   });
   const app = createApplication({
@@ -96,8 +102,12 @@ function numbered(index: number): Uint8Array<ArrayBuffer> {
   return gzip(reportJson({ reportId: id }));
 }
 
-function rememberedUpload(body: BodyInit, address: string): Request {
-  const input = upload(body);
+function rememberedUpload(
+  body: BodyInit,
+  address: string,
+  headers: Readonly<Record<string, string>> = {},
+): Request {
+  const input = upload(body, headers);
   rememberRemoteAddress(input, address);
   return input;
 }
@@ -190,7 +200,7 @@ describe("problem report upload HTTP", () => {
   it("counts every upload an address starts, whatever its outcome, for an hour", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(Date.parse(NOW));
-    const { app } = setup();
+    const { app, store } = setup();
     const from = (input: Request, address = "198.51.100.4") => {
       rememberRemoteAddress(input, address);
       return app.fetch(input);
@@ -209,11 +219,22 @@ describe("problem report upload HTTP", () => {
       expect((await from(upload(numbered(index)))).status).toBe(200);
     const pull = vi.fn();
     const body = new ReadableStream<Uint8Array>({ pull }, { highWaterMark: 0 });
-    expect(await send(app, rememberedUpload(body, "198.51.100.4"))).toEqual({
+    const write = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+    const has = vi.spyOn(store, "has");
+    const room = vi.spyOn(store, "hasUnidentifiedRoom");
+    expect(await send(app, rememberedUpload(body, "198.51.100.4", named(REPORT_ID)))).toEqual({
       status: 429,
       body: error("request.invalid", true),
     });
+    // The sender's count is checked before anything is looked up or read.
     expect(pull).not.toHaveBeenCalled();
+    expect(has).not.toHaveBeenCalled();
+    expect(room).not.toHaveBeenCalled();
+    expect(write.mock.calls).toEqual([
+      [
+        '{"component":"problem-reports","event":"report-refused","reason":"sender-limit","identified":false,"suppressed":0}\n',
+      ],
+    ]);
     // Even a retry of a stored report counts.
     expect((await from(upload(gzip(reportJson()), named(REPORT_ID)))).status).toBe(429);
     // Other addresses and a student behind the same address keep reporting.
@@ -262,24 +283,37 @@ describe("problem report upload HTTP", () => {
     ]);
   });
 
-  it("tells the operator which reports were deleted to make room", async () => {
+  it("tells a student whose recent reports fill their share not to retry", async () => {
+    vi.spyOn(process.stderr, "write").mockReturnValue(true);
+    const { app } = setup(stub({ state: "full", reason: "student-share" }));
+    expect(await send(app, upload(gzip(reportJson()), {}, SESSION_TOKEN))).toEqual({
+      status: 429,
+      body: error("request.invalid", false),
+    });
+  });
+
+  it("tells the operator, on every upload, which reports were deleted to make room", async () => {
     const write = vi.spyOn(process.stderr, "write").mockReturnValue(true);
-    const { app } = setup(
-      stub({
-        state: "stored",
-        receipt: receipt(true) as ProblemReportReceipt,
-        evicted: [{ reportId: OTHER_REPORT_ID, reason: "stored" }],
-      }),
-    );
+    let evicted: { reportId: string; reason: "stored" | "database" }[] = [
+      { reportId: "report:a", reason: "stored" },
+      { reportId: "report:b", reason: "database" },
+      { reportId: "report:c", reason: "stored" },
+    ];
+    const { app } = setup({
+      has: () => false,
+      hasUnidentifiedRoom: () => true,
+      receive: () => ({ state: "stored", receipt: receipt(true) as ProblemReportReceipt, evicted }),
+    });
     expect(await send(app, upload(gzip(reportJson()), {}, SESSION_TOKEN))).toEqual({
       status: 200,
       body: receipt(true),
     });
-    expect(write.mock.calls).toEqual([
-      [
-        `{"component":"problem-reports","event":"report-evicted","reason":"stored","reportId":"${OTHER_REPORT_ID}","suppressed":0}\n`,
-      ],
-    ]);
+    await app.fetch(upload(gzip(reportJson()), {}, SESSION_TOKEN));
+    evicted = [];
+    await app.fetch(upload(gzip(reportJson()), {}, SESSION_TOKEN));
+    const line =
+      '{"component":"problem-reports","event":"report-evicted","reportIds":["report:a","report:b","report:c"],"reasons":["stored","database"]}\n';
+    expect(write.mock.calls).toEqual([[line], [line]]);
   });
 
   it("refuses for good a report too large for a sender whose account is gone", async () => {
@@ -317,6 +351,31 @@ describe("problem report upload HTTP", () => {
       status: 503,
     });
     expect((await app.fetch(upload(numbered(2), {}, SESSION_TOKEN))).status).toBe(200);
+  });
+
+  it("refuses unread an unidentified body whose declared length cannot fit", async () => {
+    vi.spyOn(process.stderr, "write").mockReturnValue(true);
+    const { app } = setup(undefined, { unidentifiedBytes: 2_048 });
+    const attempt = async (length: string) => {
+      const pull = vi.fn((controller: ReadableStreamDefaultController<Uint8Array>) => {
+        controller.enqueue(gzip(reportJson()));
+        controller.close();
+      });
+      const body = new ReadableStream<Uint8Array>({ pull }, { highWaterMark: 0 });
+      const response = await app.fetch(upload(body, { "content-length": length }));
+      return { status: response.status, read: pull.mock.calls.length > 0 };
+    };
+    expect(await attempt("1025")).toEqual({ status: 503, read: false });
+    // These are read, and then their length does not match the body.
+    expect(await attempt("1024")).toEqual({ status: 400, read: true });
+    expect(await attempt("abc")).toEqual({ status: 400, read: true });
+    // One over the upload limit is refused as too large, not as full.
+    const over = String(UNIDENTIFIED_UPLOAD_LIMITS.compressedBytes + 1);
+    const roomy = setup(undefined, {
+      unidentifiedBytes: UNIDENTIFIED_UPLOAD_LIMITS.compressedBytes + 1_024,
+    });
+    const response = await roomy.app.fetch(upload(gzip(reportJson()), { "content-length": over }));
+    expect(response.status).toBe(413);
   });
 
   it("refuses a body whose report is not the one its header names", async () => {
@@ -391,9 +450,11 @@ describe("problem report upload HTTP", () => {
     expect(await send(app, rememberedUpload(numbered(2), "a"))).toEqual(busy);
     const others = [pending(3, "b"), pending(4, "c")];
     expect(await send(app, rememberedUpload(numbered(5), "d"))).toEqual(busy);
-    // Busy anonymous slots never block a student, who has two, even from a sending address.
-    const students = [pending(6, "a", SESSION_TOKEN), pending(7, "a", SESSION_TOKEN)];
-    expect(await send(app, upload(numbered(8), {}, SESSION_TOKEN))).toEqual(busy);
+    // Busy anonymous slots never block students, who have two, one each, even from "a".
+    const students = [pending(6, "a", SESSION_TOKEN)];
+    expect(await send(app, upload(numbered(7), {}, SESSION_TOKEN))).toEqual(busy);
+    students.push(pending(8, "a", SECOND_TOKEN));
+    expect(await send(app, upload(numbered(12), {}, THIRD_TOKEN))).toEqual(busy);
     for (const release of releases) release();
     for (const response of await Promise.all(
       [first, ...others, ...students].map(async (response) => response),
@@ -403,7 +464,7 @@ describe("problem report upload HTTP", () => {
     const again = [
       pending(9, "a"),
       pending(10, "a", SESSION_TOKEN),
-      pending(11, "a", SESSION_TOKEN),
+      pending(11, "a", SECOND_TOKEN),
     ];
     for (const release of releases.slice(5)) release();
     for (const response of await Promise.all(again.map(async (response) => response)))

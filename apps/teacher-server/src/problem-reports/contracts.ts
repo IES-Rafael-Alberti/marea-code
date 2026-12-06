@@ -64,7 +64,8 @@ export interface ProblemReportStorageLimits {
   readonly unidentifiedReports: number;
   /**
    * What one student's reports may occupy. A new report first evicts that student's oldest
-   * reports, but never those received in the last 24 hours, which the daily bundle still needs.
+   * reports, but never those received since the start of the previous server-local day, which
+   * the daily bundle may still need.
    */
   readonly studentBytes: number;
   readonly studentReports: number;
@@ -117,7 +118,7 @@ export type ProblemReportFullReason =
 /** A report deleted to make room, and the limit that needed it. */
 export interface ProblemReportEviction {
   readonly reportId: string;
-  readonly reason: Exclude<ProblemReportFullReason, "unidentified-share">;
+  readonly reason: ProblemReportFullReason;
 }
 
 export type ProblemReportOutcome =
@@ -156,7 +157,10 @@ export interface StoredProblemReport extends ProblemReportSummary {
 export interface ProblemReportReceiver {
   /** Whether a report with this id is stored, so a retry of it is answered even when full. */
   has(reportId: string): boolean;
-  /** False when the unidentified share is already full, so such a body need not be read. */
-  hasUnidentifiedRoom(): boolean;
+  /**
+   * False when an unidentified report of `bytes` (body, message and row allowance) could not be
+   * stored even after deleting what it may delete, so its body need not be read.
+   */
+  hasUnidentifiedRoom(bytes: number): boolean;
   receive(report: ReceivedProblemReport): ProblemReportOutcome;
 }

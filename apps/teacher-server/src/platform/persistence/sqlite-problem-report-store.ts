@@ -21,7 +21,6 @@ import {
 } from "../../problem-reports/contracts.js";
 import { requiredRow, rowInteger, rowNullableText, rowText } from "./row-parser.boundary.js";
 
-const DAY_MS = 86_400_000;
 const gunzipAsync = promisify(gunzip);
 /** Every column but the body, so listing never loads report contents. */
 const SUMMARY = `SELECT reports.report_id, reports.received_at, reports.created_at,
@@ -32,7 +31,6 @@ const SUMMARY = `SELECT reports.report_id, reports.received_at, reports.created_
 /** What a stored report counts against the storage limits. */
 const STORED_BYTES = `compressed_bytes + length(CAST(COALESCE(message, '') AS BLOB)) + ${String(PROBLEM_REPORT_ROW_BYTES)}`;
 
-type EvictionReason = ProblemReportEviction["reason"];
 /** Either why a report does not fit, or what was deleted so that it does. */
 type Room =
   | { readonly reason: ProblemReportFullReason }
@@ -45,6 +43,15 @@ interface Usage {
 
 function before(now: string, milliseconds: number): string {
   return new Date(Date.parse(now) - milliseconds).toISOString();
+}
+
+/**
+ * The start of the previous server-local day. Reports received since then are never evicted for
+ * a sender's own share, so `marea-teacher report --day` still finds yesterday's reports.
+ */
+function protectedSince(now: string): string {
+  const date = new Date(now);
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate() - 1).toISOString();
 }
 
 function sizeOf(report: ReceivedProblemReport): number {
@@ -113,16 +120,21 @@ export class SqliteProblemReportStore implements ProblemReportReceiver {
     );
   }
 
-  public hasUnidentifiedRoom(): boolean {
-    // Reports past retention are deleted by the next write, so they already leave room.
-    const usage = this.usage("student_id IS NULL AND received_at >= ?1", [
-      before(this.clock.now(), this.limits.retentionMs),
-    ]);
-    return fits(
-      usage,
-      PROBLEM_REPORT_ROW_BYTES,
-      this.limits.unidentifiedBytes,
-      this.limits.unidentifiedReports,
+  public hasUnidentifiedRoom(bytes: number): boolean {
+    const now = this.clock.now();
+    const kept = protectedSince(now);
+    const { unidentifiedBytes, unidentifiedReports, storedBytes, storedReports } = this.limits;
+    // Expired reports, and unidentified ones received before `kept`, may be deleted to make room.
+    const recent = this.usage("student_id IS NULL AND received_at >= ?1", [kept]);
+    const staying = this.usage(
+      "received_at >= ?1 AND (student_id IS NOT NULL OR received_at >= ?2)",
+      [before(now, this.limits.retentionMs), kept],
+    );
+    const deletable = this.usage("1", []).bytes - staying.bytes;
+    return (
+      fits(recent, bytes, unidentifiedBytes, unidentifiedReports) &&
+      fits(staying, bytes, storedBytes, storedReports) &&
+      this.databaseBytes() - deletable + bytes <= this.limits.databaseBytes
     );
   }
 
@@ -230,9 +242,9 @@ export class SqliteProblemReportStore implements ProblemReportReceiver {
   private evictUntil(
     where: string,
     parameters: readonly SqliteParameter[],
-    blocker: () => EvictionReason | null,
+    blocker: () => ProblemReportFullReason | null,
     evicted: ProblemReportEviction[],
-  ): EvictionReason | null {
+  ): ProblemReportFullReason | null {
     const oldest = this.database.readAll(
       `SELECT report_id FROM marea_problem_reports WHERE ${where} ORDER BY received_at, report_id`,
       parameters,
@@ -247,15 +259,23 @@ export class SqliteProblemReportStore implements ProblemReportReceiver {
     return blocker();
   }
 
+  /** Why an unidentified report of `size` does not fit now, if it does not. */
+  private unidentifiedLimit(size: number): ProblemReportFullReason | null {
+    const { unidentifiedBytes, unidentifiedReports } = this.limits;
+    return fits(this.usage("student_id IS NULL", []), size, unidentifiedBytes, unidentifiedReports)
+      ? this.storeLimit(size)
+      : "unidentified-share";
+  }
+
   /**
    * Makes room for an identified report: first within the student's own share, by deleting that
-   * student's oldest reports received more than 24 hours ago, then in the store and the
-   * database, by deleting the oldest unidentified ones.
+   * student's oldest unprotected reports, then in the store and the database, by deleting the
+   * oldest unidentified ones.
    */
   private evictFor(
     size: number,
     studentId: string,
-    now: string,
+    kept: string,
     evicted: ProblemReportEviction[],
   ): ProblemReportFullReason | null {
     const { studentBytes, studentReports } = this.limits;
@@ -264,35 +284,30 @@ export class SqliteProblemReportStore implements ProblemReportReceiver {
         ? null
         : "student-share";
     return (
-      this.evictUntil(
-        "student_id = ?1 AND received_at <= ?2",
-        [studentId, before(now, DAY_MS)],
-        share,
-        evicted,
-      ) ?? this.evictUntil("student_id IS NULL", [], () => this.storeLimit(size), evicted)
+      this.evictUntil("student_id = ?1 AND received_at < ?2", [studentId, kept], share, evicted) ??
+      this.evictUntil("student_id IS NULL", [], () => this.storeLimit(size), evicted)
     );
   }
 
   /**
-   * An unidentified report must fit its own share and never deletes anything; an identified
-   * report's deletions are undone when it still cannot fit.
+   * An unidentified report may delete only unprotected unidentified reports; an identified
+   * report, its student's unprotected reports and any unidentified one. Deletions are undone
+   * when the report still cannot fit.
    */
   private makeRoom(report: ReceivedProblemReport, now: string): Room {
     const size = sizeOf(report);
-    if (report.student === null) {
-      const reason = fits(
-        this.usage("student_id IS NULL", []),
-        size,
-        this.limits.unidentifiedBytes,
-        this.limits.unidentifiedReports,
-      )
-        ? this.storeLimit(size)
-        : "unidentified-share";
-      return reason === null ? { evicted: [] } : { reason };
-    }
-    this.database.execute("SAVEPOINT problem_report_room");
+    const kept = protectedSince(now);
     const evicted: ProblemReportEviction[] = [];
-    const reason = this.evictFor(size, report.student.userId, now, evicted);
+    this.database.execute("SAVEPOINT problem_report_room");
+    const reason =
+      report.student === null
+        ? this.evictUntil(
+            "student_id IS NULL AND received_at < ?1",
+            [kept],
+            () => this.unidentifiedLimit(size),
+            evicted,
+          )
+        : this.evictFor(size, report.student.userId, kept, evicted);
     if (reason !== null) this.database.execute("ROLLBACK TO problem_report_room");
     // Stryker disable next-line StringLiteral: committing the enclosing transaction also releases it.
     this.database.execute("RELEASE problem_report_room");

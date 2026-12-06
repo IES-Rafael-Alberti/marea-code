@@ -20,11 +20,14 @@ import {
   shift,
   SIZE,
   sized,
+  usedDatabaseBytes,
 } from "./problem-report-store.fixture.js";
+import { SqliteProblemReportStore } from "./sqlite-problem-report-store.js";
 
 afterEach(closeStores);
 
 const { retentionMs } = PROBLEM_REPORT_STORAGE_LIMITS;
+const DAY_MS = 86_400_000;
 
 describe("SqliteProblemReportStore", () => {
   it("stores an unidentified report with its metadata and returns it unchanged", async () => {
@@ -198,22 +201,51 @@ describe("SqliteProblemReportStore", () => {
     expect(f.store.has(OTHER_REPORT_ID)).toBe(false);
   });
 
-  it("tells whether the unidentified share has room before a body is read", () => {
+  it("tells whether an unidentified report of a given size could be stored", () => {
     const f = setup({ unidentifiedReports: 2, unidentifiedBytes: 2 * SIZE + 1_024 });
-    expect(f.store.hasUnidentifiedRoom()).toBe(true);
+    expect(f.store.hasUnidentifiedRoom(1_024)).toBe(true);
     f.store.receive(sized(1, 100));
     f.store.receive(sized(2, 100, { student: S1 }));
-    // One stored report leaves exactly the bytes of a minimal row; students do not count.
-    expect(f.store.hasUnidentifiedRoom()).toBe(true);
+    // One stored report leaves exactly 1 KiB more; students do not count.
+    expect(f.store.hasUnidentifiedRoom(SIZE + 1_024)).toBe(true);
+    expect(f.store.hasUnidentifiedRoom(SIZE + 1_025)).toBe(false);
     f.store.receive(sized(3, 100));
-    expect(f.store.hasUnidentifiedRoom()).toBe(false);
-    const bytes = setup({ unidentifiedBytes: SIZE + 1_023 });
-    bytes.store.receive(sized(1, 100));
-    expect(bytes.store.hasUnidentifiedRoom()).toBe(false);
-    // Reports past retention already leave room, before anything deletes them.
-    f.at(shift(retentionMs));
-    expect(f.store.hasUnidentifiedRoom()).toBe(false);
-    f.at(shift(retentionMs + 1));
-    expect(f.store.hasUnidentifiedRoom()).toBe(true);
+    expect(f.store.hasUnidentifiedRoom(1_024)).toBe(false);
+    // Unidentified reports from before the previous local day may be deleted to make room.
+    f.at(shift(2 * DAY_MS));
+    expect(f.store.hasUnidentifiedRoom(1_024)).toBe(true);
+  });
+
+  it("counts what stays in the store, and leaves out what may be deleted", () => {
+    const f = setup({ storedReports: 2 });
+    f.store.receive(sized(1, 100));
+    f.store.receive(sized(2, 100, { student: S1 }));
+    expect(f.store.hasUnidentifiedRoom(1_024)).toBe(false);
+    // The old unidentified report may go; the student's report stays until it expires.
+    f.at(shift(2 * DAY_MS));
+    expect(f.store.hasUnidentifiedRoom(1_024)).toBe(true);
+    const student = setup({ storedReports: 1 });
+    student.store.receive(sized(1, 100, { student: S1 }));
+    student.at(shift(retentionMs));
+    expect(student.store.hasUnidentifiedRoom(1_024)).toBe(false);
+    student.at(shift(retentionMs + 1));
+    expect(student.store.hasUnidentifiedRoom(1_024)).toBe(true);
+  });
+
+  it("counts database pages, less what deletable reports occupy", () => {
+    const f = setup();
+    f.store.receive(sized(1, 100));
+    const used = usedDatabaseBytes(f);
+    const limited = (databaseBytes: number, now: string) =>
+      new SqliteProblemReportStore(
+        f.database,
+        { now: () => now },
+        { ...PROBLEM_REPORT_STORAGE_LIMITS, databaseBytes },
+      );
+    expect(limited(used + 1_024, NOW).hasUnidentifiedRoom(1_024)).toBe(true);
+    expect(limited(used + 1_024, NOW).hasUnidentifiedRoom(1_025)).toBe(false);
+    const later = shift(2 * DAY_MS);
+    expect(limited(used - SIZE + 1_024, later).hasUnidentifiedRoom(1_024)).toBe(true);
+    expect(limited(used - SIZE + 1_024, later).hasUnidentifiedRoom(1_025)).toBe(false);
   });
 });
