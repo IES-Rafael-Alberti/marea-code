@@ -1,5 +1,6 @@
 import { describeApproval } from "./approval-description.js";
 import { parseServerArguments } from "./server-arguments.js";
+import { commandKind } from "./marea-command-kind.js";
 import { FAILURE_LOG_FILE } from "./failure-log.boundary.js";
 import { startupFailure } from "./startup-failure.boundary.js";
 import { ensureGitWorkspace } from "./git-workspace.boundary.js";
@@ -19,7 +20,6 @@ import {
   type LocalePreference,
   type Translator,
 } from "@marea/i18n";
-import { EventIdSchema } from "@marea/protocol";
 import {
   startConversationTui,
   TurnFailureSignal,
@@ -56,6 +56,8 @@ import { createSessionContext, sessionModelAlias } from "./session-context.js";
 import { classifyTurnFailure } from "./turn-failure.boundary.js";
 import { runFeedbackCommand, type FeedbackCommandOptions } from "./feedback-command.boundary.js";
 import { runLogoutCommand, type LogoutCommandOptions } from "./logout-command.boundary.js";
+import { runReportCommand, type ReportCommandOptions } from "./report-command.boundary.js";
+import { describeError, type ClientLog } from "./client-log.boundary.js";
 import type { SavedServerStore } from "./saved-server.boundary.js";
 import type {
   StudentLanguagePreferenceStore,
@@ -84,6 +86,7 @@ export interface MareaCommandOptions {
   readonly usagePreferenceStore?: StudentUsagePreferenceStore;
   readonly savedServerStore?: SavedServerStore;
   readonly versionAcceptanceStore?: StudentVersionAcceptanceStore;
+  readonly clientLog?: ClientLog;
 }
 
 export interface MareaCommandRuntime {
@@ -140,29 +143,6 @@ const NEXT_LANGUAGE_PREFERENCE: Readonly<Record<LocalePreference, LocalePreferen
 
 function nextLanguagePreference(current: LocalePreference): LocalePreference {
   return NEXT_LANGUAGE_PREFERENCE[current];
-}
-
-function commandKind(
-  arguments_: readonly string[],
-): "help" | "invalid" | "version" | "feedback" | "logout" | null {
-  if (arguments_.length === 0 || (arguments_.length === 1 && arguments_[0] === "--no-mouse"))
-    return null;
-  if (
-    arguments_[0] === "feedback" &&
-    (arguments_.length === 1 ||
-      (arguments_.length === 3 &&
-        arguments_[1] === "--ack" &&
-        EventIdSchema.safeParse(arguments_[2]).success))
-  )
-    return "feedback";
-  if (arguments_.length === 1 && arguments_[0] === "logout") return "logout";
-  if (arguments_.length === 1 && (arguments_[0] === "--help" || arguments_[0] === "-h")) {
-    return "help";
-  }
-  if (arguments_.length === 1 && (arguments_[0] === "--version" || arguments_[0] === "-v")) {
-    return "version";
-  }
-  return "invalid";
 }
 
 export function createBindableConversationPort(): BindableConversationPort {
@@ -398,13 +378,16 @@ async function runStudent(
   });
 }
 
+function stateRootOf(options: MareaCommandOptions): string {
+  const configuredStateRoot = options.stateRoot?.trim();
+  return configuredStateRoot === undefined || configuredStateRoot.length === 0
+    ? join(options.homeDirectory, ".marea")
+    : configuredStateRoot;
+}
+
 function studentLocations(options: MareaCommandOptions, serverUrl: string) {
   const projectRoot = resolve(options.currentDirectory);
-  const configuredStateRoot = options.stateRoot?.trim();
-  const stateRoot =
-    configuredStateRoot === undefined || configuredStateRoot.length === 0
-      ? join(options.homeDirectory, ".marea")
-      : configuredStateRoot;
+  const stateRoot = stateRootOf(options);
   return {
     projectRoot,
     stateDirectory: locateStateDirectory(stateRoot, serverUrl, projectRoot),
@@ -416,6 +399,7 @@ async function executeSelectedCommand(
   runtime: MareaCommandRuntime,
   feedback: (options: FeedbackCommandOptions) => Promise<number>,
   logout: (options: LogoutCommandOptions) => Promise<number>,
+  report: (options: ReportCommandOptions) => Promise<number>,
   explicitServer: string | undefined,
 ): Promise<number> {
   const kind = commandKind(options.arguments);
@@ -435,10 +419,26 @@ async function executeSelectedCommand(
     (await options.savedServerStore?.load()) ??
     options.serverUrl
   )?.trim();
+  if (kind === "report")
+    return report({
+      arguments: options.arguments.slice(1),
+      translator: options.translator,
+      output: options.output,
+      clientVersion: MAREA_CLIENT_VERSION,
+      currentDirectory: resolve(options.currentDirectory),
+      serverUrl: serverUrl === "" ? undefined : serverUrl,
+      stateRoot: stateRootOf(options),
+    });
   if (serverUrl === undefined || serverUrl.length === 0) {
     options.output.error(`${options.translator.t("student.cli.server-url-missing")}\n`);
     return 1;
   }
+  await options.clientLog?.record("start", {
+    version: MAREA_CLIENT_VERSION,
+    serverUrl,
+    command: kind ?? "session",
+    currentDirectory: resolve(options.currentDirectory),
+  });
   let stage = "workspace";
   try {
     if (kind === "feedback")
@@ -466,7 +466,10 @@ async function executeSelectedCommand(
     );
     return 0;
   } catch (error) {
-    options.output.error(startupFailure(error, options.translator, stage));
+    await options.clientLog?.record("startup-failed", { stage, error: describeError(error) });
+    options.output.error(
+      `${startupFailure(error, options.translator, stage)}${options.translator.t("student.cli.report-hint")}\n`,
+    );
     return 1;
   }
 }
@@ -477,6 +480,7 @@ export async function executeMareaCommand(
   runtime: MareaCommandRuntime = PRODUCTION_RUNTIME,
   feedback: (options: FeedbackCommandOptions) => Promise<number> = runFeedbackCommand,
   logout: (options: LogoutCommandOptions) => Promise<number> = runLogoutCommand,
+  report: (options: ReportCommandOptions) => Promise<number> = runReportCommand,
 ): Promise<number> {
   const parsed = parseServerArguments(options.arguments);
   if (parsed === undefined) {
@@ -488,6 +492,7 @@ export async function executeMareaCommand(
     runtime,
     feedback,
     logout,
+    report,
     parsed.serverUrl,
   );
 }

@@ -49,7 +49,7 @@ it("returns a localized safe error without leaking an internal failure", async (
     }),
   ).resolves.toBe(1);
   expect(options.errors).toEqual([
-    "Marea no ha podido iniciarse. Inténtalo de nuevo.\nCódigo de diagnóstico: local-state/unexpected. Inclúyelo al comunicar el problema.\n",
+    'Marea no ha podido iniciarse. Inténtalo de nuevo.\nCódigo de diagnóstico: local-state/unexpected. Inclúyelo al comunicar el problema.\nSi no sabes cómo solucionarlo, prepara un informe con: marea report "qué ha pasado"\n',
   ]);
   expect(options.errors.join("")).not.toContain("secret provider key");
 });
