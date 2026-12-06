@@ -104,6 +104,8 @@ const englishCatalog = {
     "The report is too large to send. Give your teacher the file {{path}}",
   "student.report.not-sent-rate-limited":
     "The teacher's server received too many reports in a row and did not accept this one. It may already have arrived; wait a few minutes before sending it again.",
+  "student.report.not-sent-share-full":
+    "The teacher's server already has many recent reports from you and does not accept more for now. Keep the file and try another day, or give it to your teacher.",
   "student.report.not-sent-too-slow":
     "The report was not sent because the connection was too slow.",
   "student.report.not-sent-busy":

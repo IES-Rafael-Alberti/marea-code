@@ -109,6 +109,7 @@ Ireki Marea uneko proiektuan, irakurri irakaslearen irakurri gabeko feedbacka, m
   "student.report.not-sent-no-server": "Txostena ez da bidali, ez dagoelako zerbitzaririk konfiguratuta.",
   "student.report.not-sent-rate-limited": "Irakaslearen zerbitzariak txosten gehiegi jaso ditu jarraian eta ez du hau onartu. Agian iritsi zaio jada; itxaron minutu batzuk berriro bidali aurretik.",
   "student.report.not-sent-rejected": "Txostena ez da bidali, zerbitzariak baztertu duelako ({{status}} kodea).",
+  "student.report.not-sent-share-full": "Irakaslearen zerbitzariak zure txosten berri asko ditu jada eta oraingoz ez du gehiago onartzen. Gorde fitxategia eta saiatu beste egun batean, edo eman irakasleari.",
   "student.report.not-sent-too-large": "Txostena handiegia da bidaltzeko. Eman irakasleari fitxategi hau: {{path}}",
   "student.report.not-sent-too-slow": "Txostena ez da bidali, konexioa motelegia izan delako.",
   "student.report.not-sent-unreachable": "Txostena ez da bidali, ezin izan delako irakaslearen zerbitzariarekin konektatu.",

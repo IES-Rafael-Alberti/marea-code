@@ -71,6 +71,7 @@ export const MESSAGE_KEYS = Object.freeze([
   "student.report.not-sent-rejected",
   "student.report.not-sent-too-large",
   "student.report.not-sent-rate-limited",
+  "student.report.not-sent-share-full",
   "student.report.not-sent-too-slow",
   "student.report.not-sent-busy",
   "student.report.not-sent-conflict",

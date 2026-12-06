@@ -108,6 +108,8 @@ const spanishCatalog = {
     "El informe es demasiado grande para enviarlo. Entrega a tu profesor el archivo {{path}}",
   "student.report.not-sent-rate-limited":
     "El servidor del profesor ha recibido demasiados informes seguidos y no ha aceptado este. Puede que ya le haya llegado; espera unos minutos antes de reenviarlo.",
+  "student.report.not-sent-share-full":
+    "El servidor del profesor ya tiene muchos informes tuyos recientes y no acepta más por ahora. Conserva el archivo e inténtalo otro día, o entrégaselo a tu profesor.",
   "student.report.not-sent-too-slow":
     "El informe no se ha enviado porque la conexión ha sido demasiado lenta.",
   "student.report.not-sent-busy":

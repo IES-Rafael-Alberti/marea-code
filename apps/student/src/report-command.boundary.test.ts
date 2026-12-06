@@ -169,6 +169,10 @@ describe("runReportCommand", () => {
       "El servidor del profesor ha recibido demasiados informes seguidos y no ha aceptado este. Puede que ya le haya llegado; espera unos minutos antes de reenviarlo.",
     ],
     [
+      { kind: "share-full" },
+      "El servidor del profesor ya tiene muchos informes tuyos recientes y no acepta más por ahora. Conserva el archivo e inténtalo otro día, o entrégaselo a tu profesor.",
+    ],
+    [
       { kind: "too-slow" },
       "El informe no se ha enviado porque la conexión ha sido demasiado lenta.",
     ],

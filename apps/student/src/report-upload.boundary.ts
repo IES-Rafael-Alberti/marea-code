@@ -6,11 +6,14 @@ import { gzipSync } from "node:zlib";
 import {
   CapabilitiesResponseSchema,
   CURRENT_PROTOCOL_VERSION,
+  MAX_UNIDENTIFIED_PROBLEM_REPORT_BYTES,
+  MAX_UNIDENTIFIED_PROBLEM_REPORT_UPLOAD_BYTES,
   PROBLEM_REPORT_CONTENT_TYPE,
   PROBLEM_REPORT_ID_HEADER,
   PROBLEM_REPORT_PATH,
   PROBLEM_REPORTS_CAPABILITY,
   ProblemReportReceiptSchema,
+  ProtocolErrorResponseSchema,
   SessionTokenSchema,
 } from "@marea/protocol";
 
@@ -36,8 +39,8 @@ export interface ReportUploadLimits {
  * which the server recognises however the student is signed in.
  */
 export const REPORT_UPLOAD_LIMITS: ReportUploadLimits = {
-  compressedBytes: 4 * 1_048_576,
-  rawBytes: 16 * 1_048_576,
+  compressedBytes: MAX_UNIDENTIFIED_PROBLEM_REPORT_UPLOAD_BYTES,
+  rawBytes: MAX_UNIDENTIFIED_PROBLEM_REPORT_BYTES,
 };
 /** Enough of an unexpected answer to recognise it, without filling the report with a web page. */
 export const PROBE_BODY_BYTES = 16_384;
@@ -239,6 +242,7 @@ export type UploadOutcome =
         | "unsupported"
         | "too-large"
         | "rate-limited"
+        | "share-full"
         | "too-slow"
         | "busy"
         | "conflict";
@@ -258,15 +262,29 @@ const REFUSALS: Readonly<Record<number, UploadOutcome>> = {
   408: { kind: "too-slow" },
   409: { kind: "conflict" },
   413: { kind: "too-large" },
-  429: { kind: "rate-limited" },
   503: { kind: "busy" },
 };
+
+/**
+ * A 429 that is not retryable means this student's recent reports already fill their share:
+ * trying again soon cannot help. Any other 429 is a sender limit that passes.
+ */
+async function rateLimit(response: Response): Promise<UploadOutcome> {
+  try {
+    const { text } = await readBounded(response, RECEIPT_BYTES);
+    const { error } = ProtocolErrorResponseSchema.parse(JSON.parse(text));
+    return error.retryable ? { kind: "rate-limited" } : { kind: "share-full" };
+  } catch {
+    return { kind: "rate-limited" };
+  }
+}
 
 async function receiptOutcome(
   response: Response,
   reportId: string,
   trimmed: boolean,
 ): Promise<UploadOutcome> {
+  if (response.status === 429) return rateLimit(response);
   const refusal = REFUSALS[response.status];
   if (refusal !== undefined) return refusal;
   let answer;

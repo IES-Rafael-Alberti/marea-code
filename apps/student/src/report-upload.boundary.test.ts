@@ -384,6 +384,19 @@ describe("uploadProblemReport", () => {
   });
 
   it.each([
+    [false, "share-full"],
+    [true, "rate-limited"],
+  ])("explains a 429 that is retryable=%s as %s", async (retryable, kind) => {
+    const body = JSON.stringify({
+      protocolVersion: CURRENT_PROTOCOL_VERSION,
+      error: { code: "request.invalid", retryable },
+    });
+    expect(await upload(vi.fn().mockResolvedValue(new Response(body, { status: 429 })))).toEqual({
+      kind,
+    });
+  });
+
+  it.each([
     ["another error status with a receipt", () => new Response(receipt(true), { status: 500 })],
     ["a success that is not a receipt", () => new Response("{}", { status: 200 })],
     [

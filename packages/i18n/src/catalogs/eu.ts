@@ -103,6 +103,8 @@ const basqueCatalog = {
     "Txostena handiegia da bidaltzeko. Eman irakasleari fitxategi hau: {{path}}",
   "student.report.not-sent-rate-limited":
     "Irakaslearen zerbitzariak txosten gehiegi jaso ditu jarraian eta ez du hau onartu. Agian iritsi zaio jada; itxaron minutu batzuk berriro bidali aurretik.",
+  "student.report.not-sent-share-full":
+    "Irakaslearen zerbitzariak zure txosten berri asko ditu jada eta oraingoz ez du gehiago onartzen. Gorde fitxategia eta saiatu beste egun batean, edo eman irakasleari.",
   "student.report.not-sent-too-slow": "Txostena ez da bidali, konexioa motelegia izan delako.",
   "student.report.not-sent-busy":
     "Txostena ez da bidali, irakaslearen zerbitzaria lanpetuta edo beteta dagoelako une honetan.",
