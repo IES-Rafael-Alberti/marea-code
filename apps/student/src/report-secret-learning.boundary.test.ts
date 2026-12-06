@@ -81,6 +81,7 @@ describe("learnSecrets", () => {
     ]);
     // Only strings of the array itself: not what follows it, nor what follows a single value.
     expect(learned(`{"token":["${first}"], "${second}"}`)).toEqual([SECRET]);
+    expect(learned(`{"token":["${first}"], "${second}":1}`)).toEqual([SECRET]);
     expect(learned(String.raw`{"c":"{\"token\":[\"${first}\"], \"${second}\":1}"}`)).toEqual([
       SECRET,
     ]);
@@ -122,6 +123,7 @@ describe("learnSecrets", () => {
     for (const cut of [`x\n{"token":"${SECRET}`, `{"token":["${SECRET}",`])
       expect(unfinished(cut, true)).toBe(cut.length);
     expect(unfinished(`{"token":["a",\n`)).toBe(1);
+    expect(unfinished(`\n{"token":["a",`)).toBe(2);
     expect(unfinished(`{"token":["a" , "b`)).toBe(1);
     expect(unfinished(`{"token":["a"`)).toBe(1);
     expect(unfinished('{"c":"{\\"token\\":[\\"a\\",\\')).toBe(7);
