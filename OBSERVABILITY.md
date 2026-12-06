@@ -206,13 +206,17 @@ a non-retryable `413`. Each report records the server's UTC reception time and t
 the listener saw. Behind a reverse proxy or a school NAT that is the proxy's or router's
 address, shared by everyone behind it; the server never trusts a forwarded-address header.
 
-Before reading a body the server checks, in order, and answers without reading it:
+Before reading a body the server checks, in this order, and answers without reading it:
 
-| Check                                                     | Signed-in student  | Without a session               |
-| --------------------------------------------------------- | ------------------ | ------------------------------- |
-| Uploads read at the same time (`503`, retryable)          | 2                  | 3, 1 per address                |
-| Unidentified share already full (`503`, retryable)        | not checked        | checked                         |
-| Uploads started per sender (`429 request.invalid`, retr.) | 60 per rolling day | 30 per rolling hour per address |
+1. Upload slots (`503 server.error`, retryable): 2 for students, one per student; 3 without a
+   session, one per remote address.
+2. Uploads started by the sender (`429 request.invalid`, retryable): 60 per student and rolling
+   day; 30 per remote address and rolling hour without a session.
+3. Without a session only: whether the report could be stored (`503 server.error`,
+   retryable). The estimate is the declared `Content-Length` (at most the 4 MiB upload limit)
+   plus 1 KiB, or 1 KiB when no length is declared, checked against the unidentified share,
+   all reports and the database pages, leaving out what an unidentified report may delete.
+   A smaller body can still be refused once read.
 
 Every upload whose body is read counts against its sender, whatever its outcome: stored,
 repeated, invalid, timed out, conflicting or refused for lack of room. The counts live in
@@ -234,38 +238,45 @@ type answers `415`. Sending the same `reportId` again returns the original recei
 different report under an existing `reportId` answers `409`.
 
 A client may name the report in the optional `x-marea-report-id` header. When the server
-already stores that report, an unidentified retry is read even while the unidentified share
-is full, so a retry whose receipt was lost is still answered with the original receipt (or
-`409` if the body differs). It still counts as an upload, and its body's `reportId` must
-equal the header (`400` otherwise).
+already stores that report, an unidentified retry skips the third check, so a retry whose
+receipt was lost is still answered with the original receipt (or `409` if the body
+differs). It still counts as an upload, and its body's `reportId` must equal the header
+(`400` otherwise).
 
 Stored reports have these limits, checked in the same transaction as the write. A report
 counts its compressed body, its message in UTF-8 bytes and 1 KiB for the other columns.
 
-| Limit                                                  | Value                   | When exceeded                   |
-| ------------------------------------------------------ | ----------------------- | ------------------------------- |
-| One student's reports                                  | 20 MiB and 40 reports   | that student's older reports go |
-| Unidentified reports, all together                     | 16 MiB and 200 reports  | `503 server.error`, retryable   |
-| All reports together                                   | 64 MiB and 1000 reports | oldest unidentified reports go  |
-| Database pages in use, so a backup stays below 256 MiB | 192 MiB                 | oldest unidentified reports go  |
+| Limit                                                  | Value                   |
+| ------------------------------------------------------ | ----------------------- |
+| One student's reports                                  | 20 MiB and 40 reports   |
+| Unidentified reports, all together                     | 16 MiB and 200 reports  |
+| All reports together                                   | 64 MiB and 1000 reports |
+| Database pages in use, so a backup stays below 256 MiB | 192 MiB                 |
 
-A signed-in student's report first deletes that student's oldest reports received more than
-24 hours earlier, until the student's reports, the new one included, fit in 20 MiB and 40
-reports. Reports of the last 24 hours are never deleted this way, so the teacher's daily
-bundle still finds them. 20 MiB leaves room for the largest upload with its message, and
-the share keeps one student from filling the store and evicting everyone else. If the store
-or the database is then still too full, the oldest unidentified reports are deleted until
-the report fits. If it cannot fit even then, every deletion is undone and the report is
-refused with `503 server.error`, retryable. Unidentified reports never delete anything.
+Reports received since the start of the previous server-local day are protected from a
+sender's own share, so `marea-teacher report --day` still finds yesterday's reports:
 
-Refusals for lack of room and each deleted report write a JSON line to the server's
-standard error, without report content:
-`{"component":"problem-reports","event":"report-refused","reason":…,"identified":…,"suppressed":…}`
-and
-`{"component":"problem-reports","event":"report-evicted","reason":…,"reportId":…,"suppressed":…}`.
-`reason` is `unidentified-share`, `student-share`, `stored` or `database`. At most one line
-per event and reason is written per minute; `suppressed` says how many were left out since
-the previous one.
+- A signed-in student's report first deletes that student's oldest unprotected reports until
+  the student's reports, the new one included, fit in 20 MiB and 40 reports. 20 MiB leaves
+  room for the largest upload with its message, and the share keeps one student from
+  filling the store and evicting everyone else. If the store or the database is then still
+  too full, the oldest unidentified reports, protected or not, are deleted until it fits.
+- An unidentified report deletes the oldest unprotected unidentified reports until it fits
+  the unidentified share, the store and the database. It never deletes a student's report,
+  and old anonymous reports cannot block session-less students for the whole retention.
+
+If a report cannot fit even then, every deletion is undone and the report is refused. A
+student whose protected reports fill their share gets a non-retryable `429 request.invalid`:
+retrying soon cannot help, so the client keeps its local copy and the student can try again
+on a later day. Every other lack of room is a retryable `503 server.error`.
+
+Refusals write a JSON line to the server's standard error, without report content:
+`{"component":"problem-reports","event":"report-refused","reason":…,"identified":…,"suppressed":…}`.
+`reason` is `sender-limit`, `sender-capacity`, `unidentified-share`, `student-share`,
+`stored` or `database`. At most one line per reason is written per minute; `suppressed`
+says how many were left out since the previous one. Each upload that deleted reports writes
+one line, never throttled, since admission already bounds uploads:
+`{"component":"problem-reports","event":"report-evicted","reportIds":[…],"reasons":[…]}`.
 
 Reports are kept 30 days after reception. Older ones are deleted when a report arrives and
 when the server starts. The teacher's daily bundle reads them by reception interval; nothing
