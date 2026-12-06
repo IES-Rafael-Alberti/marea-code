@@ -135,14 +135,19 @@ Marea then:
    launchers, your system and the teacher's server answer. Passwords, tokens and keys are
    removed first (see [SECURITY.md](SECURITY.md)).
 2. Saves the report and shows where, for example «Informe guardado en
-   …/student-state/reports/marea-report-….json». When that folder cannot be written, it saves
-   the report in the current folder.
+   …/student-state/reports/marea-report-….json». Only the 10 newest reports are kept. When that
+   folder cannot be written, it saves the report in the current folder and warns you: the
+   report contains your conversation, so do not commit it to Git or share it publicly.
 3. Sends it to your teacher's server. With your session signed in for this project, the teacher
    sees it is yours («Informe enviado al profesor junto con tu sesión»); otherwise it arrives
    without your name.
 
-When the report cannot be sent, because the server is not reachable, is an older version or
-refuses it, Marea says why and how to send the saved file again later:
+Without a signed-in session the server accepts smaller reports; when a report does not fit,
+Marea leaves out the content of the least useful files from what it sends (the saved file
+stays complete) and says so. When the report cannot be sent, because the server is not
+reachable, is an older version, is busy, has received too many reports, the connection is too
+slow or the server refuses it, Marea says why and how to send the saved file again later. It
+never retries on its own:
 
 ```sh
 marea report --send "<path shown by Marea>"

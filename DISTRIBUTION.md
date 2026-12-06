@@ -207,6 +207,8 @@ installed client, and it tolerates a missing or damaged `preview.json`, activati
 manifest: those files go into the report as they are. Only the report modules are loaded,
 never the conversation or the agent. The launcher itself still needs `programs/active.json`
 (or `active.txt` on Windows) to find the installer; when that pointer is broken, reinstall.
+`--lang` and `--server` work before or after `report`, and the server is chosen as for a normal
+run: `--server`, then the saved server, then `MAREA_SERVER_URL` or `preview.json`.
 `--no-message` sends without a message from a non-interactive terminal, and
 `marea report --send <file>` sends a saved report again. Without the managed installation,
 `marea report` is handled by the development client in the same way.
