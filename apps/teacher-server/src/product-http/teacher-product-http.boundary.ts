@@ -33,6 +33,7 @@ import {
   TURN_DIAGNOSTICS_CAPABILITY,
   CONTEXT_WINDOW_CAPABILITY,
   LARGE_MESSAGES_CAPABILITY,
+  PROBLEM_REPORTS_CAPABILITY,
   MAX_MODEL_GATEWAY_REQUEST_BYTES,
   type RequestId,
 } from "@marea/protocol";
@@ -51,6 +52,7 @@ import { registerDashboardSessionRoutes } from "./dashboard-session-http.boundar
 import { registerExternalIdentityRoutes } from "./external-identity-http.boundary.js";
 import { registerClassroomRoutes } from "./classroom-http.boundary.js";
 import { registerRunLifecycleRoutes } from "./run-lifecycle-http.boundary.js";
+import { registerProblemReportRoute } from "./problem-report-http.boundary.js";
 import { unhandledErrorLog, writeUnhandledError } from "./unhandled-error-log.boundary.js";
 const MODEL_REQUEST_LIMIT = MAX_MODEL_GATEWAY_REQUEST_BYTES;
 const DEFAULT_COOKIE_NAME = "marea_teacher_session";
@@ -337,10 +339,13 @@ export function createTeacherProductHttp(
     if (!parsed.ok) return parsed.response;
     return jsonResponse(
       CapabilitiesResponseSchema.parse({
-        capabilities:
-          options.services.externalIdentity?.signIn.enabled() === true
-            ? [...CAPABILITIES, "marea.auth.external"]
-            : CAPABILITIES,
+        capabilities: [
+          ...CAPABILITIES,
+          ...(options.services.externalIdentity?.signIn.enabled() === true
+            ? ["marea.auth.external"]
+            : []),
+          ...(options.services.problemReports === undefined ? [] : [PROBLEM_REPORTS_CAPABILITY]),
+        ],
         requestId: parsed.value.requestId,
         serverVersion,
         supportedProtocolVersions: [CURRENT_PROTOCOL_VERSION],
@@ -386,6 +391,14 @@ export function createTeacherProductHttp(
     bearer,
     services: options.services,
   });
+
+  if (options.services.problemReports !== undefined)
+    registerProblemReportRoute({
+      app,
+      policy: productPolicy,
+      identity: options.services.identity,
+      reports: options.services.problemReports,
+    });
 
   app.post("/v1/runs/events", productPolicy, async (context) => {
     const parsed = await parseJsonRequest(
