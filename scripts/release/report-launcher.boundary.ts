@@ -1,7 +1,7 @@
 import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { previewSettingsSchema } from "./preview-channel.js";
+import { previewSettingsSchema, serverOrigin } from "./preview-channel.js";
 import {
   posixReportLauncher,
   REPORT_LAUNCHER,
@@ -30,21 +30,53 @@ export function ensureReportLauncher(
   }
 }
 
-/** `marea report`, as the student's launcher forwards it to the installer. */
-export const asksReport = (request: {
+/** Options Marea reads before or after its command, as in `marea --lang en report`. */
+const GLOBAL_OPTIONS = ["--lang", "--server"];
+
+/** Where the command is: the first argument that is not a global option or its value. */
+function commandIndex(forwarded: readonly string[]): number {
+  let index = 0;
+  while (index < forwarded.length) {
+    const argument = String(forwarded[index]);
+    if (GLOBAL_OPTIONS.includes(argument)) index += 2;
+    else if (GLOBAL_OPTIONS.some((option) => argument.startsWith(`${option}=`))) index += 1;
+    else break;
+  }
+  return index;
+}
+
+/**
+ * The arguments of `marea report`, as the student's launcher forwards it to the installer: every
+ * argument but `report` itself, so global options before it are kept. Undefined for anything else.
+ */
+export function reportArguments(request: {
   readonly action: string;
   readonly selected: string;
   readonly forwarded: readonly string[];
-}): boolean =>
-  request.action === "run" && request.selected === "student" && request.forwarded[0] === "report";
+}): readonly string[] | undefined {
+  if (request.action !== "run" || request.selected !== "student") return undefined;
+  const index = commandIndex(request.forwarded);
+  if (request.forwarded[index] !== "report") return undefined;
+  return [...request.forwarded.slice(0, index), ...request.forwarded.slice(index + 1)];
+}
 
-/** The installation's server, or undefined when preview.json cannot be read. */
+/** The installation's server origin, or undefined when preview.json cannot be read. */
 function installedServer(root: string): string | undefined {
   try {
     return previewSettingsSchema.parse(JSON.parse(readFileSync(join(root, "preview.json"), "utf8")))
       .serverUrl;
   } catch {
     // The report carries preview.json as it is.
+    return undefined;
+  }
+}
+
+/** The server a normal run falls back to, after `--server` and the saved one. */
+function fallbackServer(root: string): string | undefined {
+  const url = (process.env.MAREA_SERVER_URL ?? "").trim() || installedServer(root);
+  try {
+    return url === undefined ? undefined : serverOrigin(url);
+  } catch {
     return undefined;
   }
 }
@@ -66,7 +98,7 @@ export async function runInstalledReport(options: {
     currentDirectory: process.cwd(),
     installRoot: options.root,
     stateRoot: options.stateRoot,
-    serverUrl: (process.env.MAREA_SERVER_URL ?? "").trim() || installedServer(options.root),
+    serverUrl: fallbackServer(options.root),
     environment: process.env,
     output: {
       write: (text) => process.stdout.write(text),

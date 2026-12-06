@@ -9,14 +9,15 @@ import {
 } from "./interface-locale.boundary.js";
 import { runReportCommand, type ReportCommandOptions } from "./report-command.boundary.js";
 import { createSavedServerStore } from "./saved-server.boundary.js";
+import { parseServerArguments } from "./server-arguments.js";
 
 export interface ManagedReportOptions {
-  /** Everything after `report`, which may include `--lang <locale>`. */
+  /** Every argument but `report`, which may include `--lang <locale>` and `--server <url>`. */
   readonly arguments: readonly string[];
   readonly currentDirectory: string;
   readonly installRoot: string;
   readonly stateRoot: string;
-  /** The installation's server, used when the student has no saved one. */
+  /** The installation's server, used without `--server` or a saved one. */
   readonly serverUrl: string | undefined;
   readonly environment: Readonly<Record<string, string | undefined>>;
   readonly output: ReportCommandOptions["output"];
@@ -25,7 +26,8 @@ export interface ManagedReportOptions {
 /**
  * `marea report` as the installer runs it, before checking for updates and without starting the
  * student client: the installed client may be the very thing that fails. It speaks the student's
- * language, ignoring a language variable it cannot use, and the same server as Marea would.
+ * language, ignoring a language variable it cannot use, and the same server as Marea would:
+ * `--server`, then the one saved at sign-in, then the installation's.
  */
 export async function runManagedReport(
   options: ManagedReportOptions,
@@ -44,11 +46,20 @@ export async function runManagedReport(
     saved: await createStudentLanguagePreferenceStore(options.stateRoot).load(),
     system: systemLocaleCandidates(options.environment),
   });
-  const serverUrl =
-    (await createSavedServerStore(options.stateRoot).load()) ?? options.serverUrl?.trim();
+  const translator = createTranslator(locale);
+  const server = parseServerArguments(language.arguments);
+  if (server === undefined) {
+    options.output.error(`${translator.t("student.report.usage")}\n`);
+    return 2;
+  }
+  const serverUrl = (
+    server.serverUrl ??
+    (await createSavedServerStore(options.stateRoot).load()) ??
+    options.serverUrl
+  )?.trim();
   return report({
-    arguments: language.arguments,
-    translator: createTranslator(locale),
+    arguments: server.arguments,
+    translator,
     output: options.output,
     clientVersion: studentClientVersion(),
     currentDirectory: options.currentDirectory,

@@ -112,6 +112,33 @@ describe("runManagedReport", () => {
   });
 
   it.each([
+    [["--server", "https://chosen.example", "--lang=en", "It", "froze"]],
+    [["It", "--server=https://chosen.example", "froze", "--lang", "en"]],
+  ])("prefers --server and reads options anywhere: %j", async (arguments_) => {
+    const { run, received } = setup(
+      { arguments: arguments_ },
+      { "server.json": savedServer("https://saved.example") },
+    );
+    await run();
+    expect(received()?.serverUrl).toBe("https://chosen.example");
+    expect(received()?.translator.locale).toBe("en");
+    expect(received()?.arguments).toEqual(["It", "froze"]);
+  });
+
+  it.each([[["--server"]], [["--server=a", "--server=b"]]])(
+    "refuses %j in the student's language",
+    async (arguments_) => {
+      const { run, report, errors } = setup({
+        arguments: arguments_,
+        environment: { MAREA_LANG: "en" },
+      });
+      expect(await run()).toBe(2);
+      expect(report).not.toHaveBeenCalled();
+      expect(errors[0]).toMatch(/^Usage: marea report/u);
+    },
+  );
+
+  it.each([
     [" https://installed.example ", "https://installed.example"],
     ["  ", undefined],
     [undefined, undefined],

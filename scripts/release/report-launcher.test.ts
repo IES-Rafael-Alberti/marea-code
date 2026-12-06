@@ -16,6 +16,18 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 const managed = vi.hoisted(() => ({ runManagedReport: vi.fn() }));
 vi.mock("../../apps/student/src/managed-report.boundary.js", () => managed);
+/** While set, writing any file fails, as in a read-only installation. */
+const readOnly = vi.hoisted(() => ({ active: false }));
+vi.mock("node:fs", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:fs")>();
+  return {
+    ...actual,
+    writeFileSync: (...arguments_: Parameters<typeof actual.writeFileSync>) => {
+      if (readOnly.active) throw new Error("EROFS: read-only file system");
+      actual.writeFileSync(...arguments_);
+    },
+  };
+});
 
 import {
   posixReportLauncher,
@@ -23,8 +35,8 @@ import {
   windowsReportLauncher,
 } from "./preview-launchers.js";
 import {
-  asksReport,
   ensureReportLauncher,
+  reportArguments,
   runInstalledReport,
 } from "./report-launcher.boundary.js";
 
@@ -36,6 +48,7 @@ afterEach(() => {
   }
   vi.unstubAllEnvs();
   managed.runManagedReport.mockReset();
+  readOnly.active = false;
 });
 
 function installation(withBin = true): string {
@@ -105,17 +118,14 @@ describe("ensureReportLauncher", () => {
     expect(existsSync(join(root, "bin"))).toBe(false);
   });
 
-  it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
-    "keeps going when the launcher cannot be written",
-    () => {
-      const root = installation();
-      chmodSync(join(root, "bin"), 0o500);
-      expect(() => {
-        ensureReportLauncher(root, "linux");
-      }).not.toThrow();
-      expect(existsSync(join(root, "bin", "marea-report"))).toBe(false);
-    },
-  );
+  it("keeps going when the launcher cannot be written", () => {
+    const root = installation();
+    readOnly.active = true;
+    expect(() => {
+      ensureReportLauncher(root, "linux");
+    }).not.toThrow();
+    expect(existsSync(join(root, "bin", "marea-report"))).toBe(false);
+  });
 
   it("uses the current platform by default", () => {
     const root = installation();
@@ -128,16 +138,38 @@ describe("ensureReportLauncher", () => {
   });
 });
 
-describe("asksReport", () => {
+describe("reportArguments", () => {
+  const run = (forwarded: readonly string[]) => ({ action: "run", selected: "student", forwarded });
   it.each([
-    [{ action: "run", selected: "student", forwarded: ["report"] }, true],
-    [{ action: "run", selected: "student", forwarded: ["report", "x"] }, true],
-    [{ action: "update", selected: "student", forwarded: ["report"] }, false],
-    [{ action: "run", selected: "server", forwarded: ["report"] }, false],
-    [{ action: "run", selected: "student", forwarded: ["x", "report"] }, false],
-    [{ action: "run", selected: "student", forwarded: [] }, false],
-  ])("%j: %s", (request, expected) => {
-    expect(asksReport(request)).toBe(expected);
+    [["report"], []],
+    [
+      ["report", "x", "--lang", "en"],
+      ["x", "--lang", "en"],
+    ],
+    [
+      ["--lang", "en", "report", "x"],
+      ["--lang", "en", "x"],
+    ],
+    [
+      ["--lang=en", "--server=https://a.test", "report"],
+      ["--lang=en", "--server=https://a.test"],
+    ],
+    [
+      ["--server", "https://a.test", "--lang", "eu", "report"],
+      ["--server", "https://a.test", "--lang", "eu"],
+    ],
+    [["--langx", "report"], undefined],
+    [["--server", "report"], undefined],
+    [["--lang"], undefined],
+    [["x", "report"], undefined],
+    [[], undefined],
+  ])("finds report in %j", (forwarded, expected) => {
+    expect(reportArguments(run(forwarded))).toEqual(expected);
+  });
+
+  it("is only for running the student client", () => {
+    expect(reportArguments({ ...run(["report"]), action: "update" })).toBeUndefined();
+    expect(reportArguments({ ...run(["report"]), selected: "server" })).toBeUndefined();
   });
 });
 
@@ -207,6 +239,16 @@ describe("runInstalledReport", () => {
     expect(managed.runManagedReport).toHaveBeenCalledWith(
       expect.objectContaining({ serverUrl: undefined }),
     );
+  });
+
+  it.each([
+    ["https://school.test/", "https://school.test"],
+    ["https://school.test/path", undefined],
+    ["not a url", undefined],
+  ])("normalizes MAREA_SERVER_URL %j like a normal run, as %j", async (value, expected) => {
+    vi.stubEnv("MAREA_SERVER_URL", value);
+    await runInstalledReport({ root: installation(), stateRoot: "/state", arguments: [] });
+    expect(managed.runManagedReport.mock.calls[0]?.[0]).toMatchObject({ serverUrl: expected });
   });
 
   it("works when MAREA_SERVER_URL is not set", async () => {

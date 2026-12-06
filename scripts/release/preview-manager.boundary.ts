@@ -39,8 +39,8 @@ import { runBrowserOnboarding } from "./preview-onboarding.boundary.js";
 import { runForeground } from "./preview-process.boundary.js";
 import { configurePosixPath } from "./preview-path.boundary.js";
 import {
-  asksReport,
   ensureReportLauncher,
+  reportArguments,
   runInstalledReport,
 } from "./report-launcher.boundary.js";
 import { installationProgress } from "./preview-progress.boundary.js";
@@ -420,11 +420,12 @@ export async function previewMain(argv: readonly string[]): Promise<void> {
   const root = resolve(
     request.flags.get("--root") ?? join(homedir(), ".marea-preview", request.selected),
   );
-  if (asksReport(request)) {
+  const report = reportArguments(request);
+  if (report !== undefined) {
     process.exitCode = await runInstalledReport({
       root,
       stateRoot: studentStateHome(root),
-      arguments: request.forwarded.slice(1),
+      arguments: report,
     });
     return;
   }

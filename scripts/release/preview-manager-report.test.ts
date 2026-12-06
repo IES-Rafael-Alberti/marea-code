@@ -28,6 +28,27 @@ it("prepares a report before reading the installation, checking for updates or s
   expect(ports.runForeground).not.toHaveBeenCalled();
 });
 
+it.each([
+  [
+    ["--lang", "en", "--server", "https://a.test", "report", "x"],
+    ["--lang", "en", "--server", "https://a.test", "x"],
+  ],
+  [
+    ["report", "x", "--server=https://a.test", "--lang=eu"],
+    ["x", "--server=https://a.test", "--lang=eu"],
+  ],
+])("keeps the global options of %j for the report", async (forwarded, arguments_) => {
+  ports.runInstalledReport.mockResolvedValue(0);
+  await previewMain(run("student", forwarded));
+  expect(ports.runInstalledReport).toHaveBeenCalledWith({
+    root: "/private",
+    stateRoot: "/private/student-state",
+    arguments: arguments_,
+  });
+  expect(ports.offeredVersion).not.toHaveBeenCalled();
+  expect(ports.runForeground).not.toHaveBeenCalled();
+});
+
 it("collects the state from MAREA_STATE_HOME", async () => {
   vi.stubEnv("MAREA_STATE_HOME", " /custom/state ");
   ports.runInstalledReport.mockResolvedValue(0);
