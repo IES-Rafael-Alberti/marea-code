@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import {
   addKnownSecret,
+  COMPARISON_ALLOWANCE,
+  COMPARISONS_PER_CHARACTER,
   createKnownSecrets,
   knownSecretMatcher,
   MAX_KNOWN_SECRET_CHARACTERS,
@@ -75,6 +77,32 @@ describe("knownSecretMatcher", () => {
     expect(spans([`${S}x`], `${S}y s${"s".repeat(14)}`)).toEqual([]);
     expect(spans([], S)).toEqual([]);
   });
+
+  it("withholds the rest of a text once its comparisons run out", () => {
+    expect([COMPARISON_ALLOWANCE, COMPARISONS_PER_CHARACTER]).toEqual([65_536, 4]);
+    // Every secret shares the text's beginning and is compared up to the text's end, 20
+    // characters on: 3,281 of them cost exactly what a 21-character text may.
+    const near = (count: number) =>
+      Array.from({ length: count }, (_, index) => `${S}${String(index).padStart(984, "-")}`);
+    const text = `q${S}yzzz`;
+    expect(spans(near(3_281), text)).toEqual([]);
+    expect(spans(near(3_282), text)).toEqual([{ start: 1, end: 21, text: "R" }]);
+  });
+
+  it("stays fast with many secrets that share a long beginning", () => {
+    const beginning = "p".repeat(100);
+    const secrets = Array.from(
+      { length: MAX_KNOWN_SECRETS },
+      (_, index) => `${beginning}${String(index)}x`,
+    );
+    const text = beginning.repeat(10_000);
+    const started = performance.now();
+    const [withheld, ...more] = spans(secrets, text);
+    expect(more).toEqual([]);
+    expect(withheld?.end).toBe(text.length);
+    expect(withheld?.start).toBeLessThan(10);
+    expect(performance.now() - started).toBeLessThan(10_000);
+  }, 60_000);
 
   it("stays fast with the most secrets on a long text", () => {
     const secrets = filled(MAX_KNOWN_SECRETS, 64);

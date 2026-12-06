@@ -54,16 +54,21 @@ const JSON_NAME = String.raw`(?<name>${hint(String.raw`[^"\\\n]`)}[^"\\\n]{1,64}
 
 const WS = String.raw`[ \t\r\n]*`;
 const JSON_STRING = String.raw`"(?:[^"\\\n]|\\.)*"`;
-/** A JSON string written inside another one: `\"…\"`, where `\\\"` is an escaped quote. */
-const escapedString = (most: string) =>
-  String.raw`\\"(?:[^\\"\n]|\\[^\\"\n]|\\\\(?:\\"|\\\\|[^\\"\n]))${most}\\"`;
 /**
- * A double-quoted value of at most 1,024 characters that is not just the comma or colon between
- * two JSON strings, as in `["API_KEY=", " x"]`.
+ * A quote that opens a value, rather than one that closes a string the name stands in: what
+ * follows a closing quote, as in `["API_KEY=", " x"]` or `'TOKEN=' + token`, never comes next.
  */
-const QUOTED = String.raw`"(?![ \t]*[,:][ \t]*")(?:[^"\\\n]|\\.){0,1024}"`;
+const OPENS = String.raw`(?![ \t]*[,:+.)\]}])`;
+/** A JSON string written inside another one: `\"…\"`, where `\\\"` is an escaped quote. */
+const escapedString = (most: string, opens = "") =>
+  String.raw`\\"${opens}(?:[^\\"\n]|\\[^\\"\n]|\\\\(?:\\"|\\\\|[^\\"\n]))${most}\\"`;
+/** A double-quoted value of at most 1,024 characters. */
+const QUOTED = String.raw`"${OPENS}(?:[^"\\\n]|\\.){0,1024}"`;
 /** A single-quoted value, never across a double quote or backslash of the text around it. */
-const SINGLE_QUOTED = String.raw`'[^'"\\\n]{0,1024}'`;
+const SINGLE_QUOTED = String.raw`'${OPENS}[^'"\\\n]{0,1024}'`;
+/** What may follow a value's closing quote in a shell, and in code. */
+const SHELL_END = String.raw`(?=[\s;&|)]|$)`;
+const CODE_END = (quote: string) => String.raw`(?=[\s,;.)\]}>${quote}]|$)`;
 
 /** Rules that read JSON, whose values are learned as secrets wherever else they appear. */
 const STRUCTURAL = [
@@ -85,12 +90,12 @@ const IN_PLACE = [
   // that shells and JSON give a meaning, so `TOKEN=abc;echo x` keeps `;echo x`. An escaped
   // value, TOKEN=\"…\", is the next rule's.
   new RegExp(
-    String.raw`(?<prefix>(?<![\w$.-])(?<name>${hint("[A-Z0-9_]")}[A-Z][A-Z0-9_]{0,63})=)(?<value>${QUOTED}(?=[\s;&|)]|$)|${SINGLE_QUOTED}|[^\s"'\\,;&|)}\]<>\x60]{1,1024})`,
+    String.raw`(?<prefix>(?<![\w$.-])(?<name>${hint("[A-Z0-9_]")}[A-Z][A-Z0-9_]{0,63})=)(?<value>${QUOTED}${SHELL_END}|${SINGLE_QUOTED}${SHELL_END}|[^\s"'\\,;&|)}\]<>\x60]{1,1024})`,
     "gu",
   ),
   // name = "…", name: '…', name := "…", 'name' => '…', ["name"] = "…": quoted values only.
   new RegExp(
-    String.raw`(?<prefix>(?<![\w$.-])(?<quote>["']?)(?<name>${hint(String.raw`[\w$.-]`)}[A-Za-z_$][\w$.-]{0,63})\k<quote>\]?[ \t]*(?::=|=>|=|:)[ \t]*)(?<value>${escapedString("{0,1024}")}|${QUOTED}(?=[\s,;.)\]}>']|$)|${SINGLE_QUOTED}(?=[\s,;.)\]}>"]|$))`,
+    String.raw`(?<prefix>(?<![\w$.-])(?<quote>["']?)(?<name>${hint(String.raw`[\w$.-]`)}[A-Za-z_$][\w$.-]{0,63})\k<quote>\]?[ \t]*(?::=|=>|=|:)[ \t]*)(?<value>${escapedString("{0,1024}", OPENS)}(?=[\s,;.)\]}>"]|\\[nrt]|$)|${QUOTED}${CODE_END("'")}|${SINGLE_QUOTED}${CODE_END('"')})`,
     "gu",
   ),
   // Header lines, at the start of a line or a quoted string: the scheme and one credential. The
@@ -138,13 +143,20 @@ export function learnSecrets(text: string, into: KnownSecrets): void {
     }
 }
 
-/** Adds the values of environment variables with credential names. */
+/**
+ * An absolute path without spaces, such as `GOOGLE_APPLICATION_CREDENTIALS` holds: where a
+ * credential is, not the credential, and learning it would blank every path under it.
+ */
+const ABSOLUTE_PATH = /^(?:\/|[A-Za-z]:\\|\\\\)\S*$/u;
+
+/** Adds the values of environment variables with credential names, except absolute paths. */
 export function learnEnvironmentSecrets(
   environment: Readonly<Record<string, string | undefined>>,
   into: KnownSecrets,
 ): void {
   for (const [name, value] of Object.entries(environment))
-    if (value !== undefined && secretName(name)) addKnownSecret(into, value);
+    if (value !== undefined && secretName(name) && !ABSOLUTE_PATH.test(value))
+      addKnownSecret(into, value);
 }
 
 type Pass = (text: string) => Iterable<Replacement>;
@@ -167,12 +179,40 @@ const assignment = (match: RegExpExecArray) => {
   return secretName(name) ? `${prefix}${hidden(value)}` : match[0];
 };
 
+const PEM_BEGIN = /-----BEGIN ((?:[A-Z]+ )*)PRIVATE KEY-----/gu;
+const PEM_END = /-----END ((?:[A-Z]+ )*)PRIVATE KEY-----/gu;
+/** The longest PEM key body that is looked for. */
+const PEM_BODY = 16_384;
+
+/**
+ * PEM private key blocks, each up to its first END of the same kind. The ENDs are found once,
+ * so a text full of BEGINs without an END costs no more than reading it.
+ */
+function* pemKeys(text: string): Iterable<Replacement> {
+  const ends = new Map<string, { readonly at: number[]; next: number }>();
+  for (const { index, 1: kind } of text.matchAll(PEM_END)) {
+    const found = ends.get(String(kind));
+    if (found === undefined) ends.set(String(kind), { at: [index], next: 0 });
+    else found.at.push(index);
+  }
+  let from = 0;
+  for (const { index, 0: begin, 1: group } of text.matchAll(PEM_BEGIN)) {
+    // The group always takes part, if only as "".
+    const kind = String(group);
+    const body = index + begin.length;
+    const found = ends.get(kind);
+    if (index < from || found === undefined) continue;
+    while ((found.at[found.next] ?? Infinity) < body) found.next += 1;
+    const end = found.at[found.next] ?? Infinity;
+    if (end - body > PEM_BODY) continue;
+    // Only the body goes; the END line stays as it is.
+    from = end;
+    yield { start: body, end, text: REDACTED };
+  }
+}
+
 const RULES: readonly Pass[] = [
-  rule(
-    /-----BEGIN (?<kind>(?:[A-Z]+ )*)PRIVATE KEY-----[\s\S]{0,16384}?-----END \k<kind>PRIVATE KEY-----/gu,
-    ([, kind]) =>
-      `-----BEGIN ${String(kind)}PRIVATE KEY-----${REDACTED}-----END ${String(kind)}PRIVATE KEY-----`,
-  ),
+  pemKeys,
   ...[...STRUCTURAL, ...IN_PLACE].map((pattern) => rule(pattern, assignment)),
   // Credential-shaped values only: with a digit, and never a path such as `token /usr/bin`.
   rule(
@@ -216,43 +256,74 @@ function applied(
 /** Redacts a whole text, and returns the redacted text from where `from` was. */
 export type Redactor = (text: string, from?: number) => string;
 
-/** Known secrets go first, the longest at each place, then each rule in turn. */
-export function createRedactor(secrets: ReadonlySet<string>): Redactor {
-  const passes = [knownSecretMatcher(secrets, REDACTED), ...RULES];
-  return (text, from = 0) => {
+const redactor =
+  (passes: readonly Pass[]): Redactor =>
+  (text, from = 0) => {
     let current = text;
     let cut = from;
     for (const pass of passes) [current, cut] = applied(current, cut, pass(current));
     return current.slice(cut);
   };
-}
+
+/** Known secrets go first, the longest at each place, then each rule in turn. */
+export const createRedactor = (secrets: ReadonlySet<string>): Redactor =>
+  redactor([knownSecretMatcher(secrets, REDACTED), ...RULES]);
+
+/** Known secrets only: for names, such as paths and keys, which no other rule reads. */
+export const createNameRedactor = (secrets: ReadonlySet<string>): Redactor =>
+  redactor([knownSecretMatcher(secrets, REDACTED)]);
 
 /** What every text becomes when the known secrets could not all be kept: nothing is trusted. */
 export const withheld: Redactor = (text) => (text === "" ? text : REDACTED);
 
-/** Every text inside a JSON-like value, redacted; values under credential names go. */
+/** How a report redacts its texts, and the names of its keys and files. */
+export interface Redaction {
+  readonly text: Redactor;
+  readonly name: Redactor;
+}
+
+/** Object entries with redacted keys; keys that become the same get a number to stay apart. */
+function redactedEntries<T>(
+  entries: readonly (readonly [string, T])[],
+  name: Redactor,
+): [string, T][] {
+  const used = new Set<string>();
+  return entries.map(([key, value]) => {
+    const redacted = name(key);
+    let unique = redacted;
+    for (let count = 2; used.has(unique); count += 1) unique = `${redacted} (${String(count)})`;
+    used.add(unique);
+    return [unique, value];
+  });
+}
+
+/** Every text and key inside a JSON-like value, redacted; values under credential names go. */
 // Stryker disable next-line StringLiteral: no other default is a credential name either.
-export function redactValue(value: unknown, redact: Redactor, field = ""): unknown {
+export function redactValue(value: unknown, redaction: Redaction, field = ""): unknown {
   if (typeof value === "string")
-    return secretName(field) && value !== "" ? REDACTED : redact(value);
-  if (Array.isArray(value)) return value.map((item) => redactValue(item, redact, field));
+    return secretName(field) && value !== "" ? REDACTED : redaction.text(value);
+  if (Array.isArray(value)) return value.map((item) => redactValue(item, redaction, field));
   if (typeof value === "object" && value !== null)
     return Object.fromEntries(
-      Object.entries(value).map(([key, item]) => [key, redactValue(item, redact, key)]),
+      redactedEntries(
+        Object.entries(value).map(([key, item]) => [key, redactValue(item, redaction, key)]),
+        redaction.name,
+      ),
     );
   return value;
 }
 
-/** Environment variables keep their names, sorted; values under credential names go. */
+/** Environment variables, sorted by name; values under credential names go. */
 export function redactEnvironment(
   environment: Readonly<Record<string, string | undefined>>,
-  redact: Redactor,
+  redaction: Redaction,
 ): Record<string, string> {
-  const result: Record<string, string> = {};
-  for (const name of Object.keys(environment).sort()) {
-    const value = environment[name];
-    if (value === undefined) continue;
-    result[name] = secretName(name) ? REDACTED : redact(value);
-  }
-  return result;
+  const entries = Object.keys(environment)
+    .sort()
+    .flatMap((name): [string, string][] => {
+      const value = environment[name];
+      if (value === undefined) return [];
+      return [[name, secretName(name) ? REDACTED : redaction.text(value)]];
+    });
+  return Object.fromEntries(redactedEntries(entries, redaction.name));
 }

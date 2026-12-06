@@ -58,6 +58,14 @@ export function addKnownSecret(into: KnownSecrets, value: string): void {
   if (plain !== undefined) addVariant(into, plain);
 }
 
+/**
+ * Characters a text may cost in comparisons with secrets that share a beginning with it: a fixed
+ * allowance, and a few per character. Past it, the rest of the text is withheld rather than
+ * trusted, so secrets made to share long beginnings cannot make a report take hours.
+ */
+export const COMPARISON_ALLOWANCE = 65_536;
+export const COMPARISONS_PER_CHARACTER = 4;
+
 /** A span of a text and what replaces it. */
 export interface Replacement {
   readonly start: number;
@@ -65,7 +73,10 @@ export interface Replacement {
   readonly text: string;
 }
 
-/** Finds known secrets left to right, the longest first where several start at one place. */
+/**
+ * Finds known secrets left to right, the longest first where several start at one place; once
+ * the comparisons run out, the rest of the text is one replacement.
+ */
 export function knownSecretMatcher(
   secrets: ReadonlySet<string>,
   replacement: string,
@@ -88,12 +99,23 @@ export function knownSecretMatcher(
   // either way; this only saves walking the text.
   if (secrets.size === 0) return () => [];
   return function* (text) {
+    let budget = COMPARISON_ALLOWANCE + COMPARISONS_PER_CHARACTER * text.length;
     for (let at = 0; at + MIN_SECRET_LENGTH <= text.length; at += 1) {
       // Stryker disable next-line ConditionalExpression: the filter only saves work.
       if (pairs[pair(text, at)] === 0) continue;
-      const found = byPrefix
-        .get(text.slice(at, at + MIN_SECRET_LENGTH))
-        ?.find((secret) => text.startsWith(secret, at));
+      const shared = byPrefix.get(text.slice(at, at + MIN_SECRET_LENGTH)) ?? [];
+      let found: string | undefined;
+      for (const secret of shared) {
+        budget -= Math.min(secret.length, text.length - at);
+        if (budget < 0) {
+          yield { start: at, end: text.length, text: replacement };
+          return;
+        }
+        if (text.startsWith(secret, at)) {
+          found = secret;
+          break;
+        }
+      }
       if (found === undefined) continue;
       yield { start: at, end: at + found.length, text: replacement };
       at += found.length - 1;

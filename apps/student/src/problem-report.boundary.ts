@@ -14,13 +14,14 @@ import {
 } from "./report-files.boundary.js";
 import { createKnownSecrets } from "./report-known-secrets.js";
 import {
+  createNameRedactor,
   createRedactor,
   learnEnvironmentSecrets,
   learnSecrets,
   redactEnvironment,
   redactValue,
   withheld,
-  type Redactor,
+  type Redaction,
 } from "./report-redaction.boundary.js";
 import { existingStateDirectory } from "./student-state-directory.boundary.js";
 
@@ -142,16 +143,28 @@ function uncheckedState(files: readonly ReportFile[]): (path: string) => boolean
 function redactedFiles(
   files: readonly ReportFile[],
   unchecked: (path: string) => boolean,
-  redact: Redactor,
+  redaction: Redaction,
 ): ReportFile[] {
   // Only what a saved report holds: never the lead-in or what was learned. A collected file
   // without content always says why, so the default is never used.
   // Stryker disable next-line StringLiteral: the default only satisfies the types.
-  return files.map(({ path, bytes, text, truncated, omitted = "unreadable", leadIn }) => {
+  return files.map(({ path: found, bytes, text, truncated, omitted = "unreadable", leadIn }) => {
+    const path = redaction.name(found);
     if (text === undefined) return { path, bytes, omitted };
-    if (unchecked(path)) return { path, bytes, omitted: "unchecked" };
-    return { path, bytes, text: redact(text, leadIn), ...(truncated ? { truncated } : {}) };
+    if (unchecked(found)) return { path, bytes, omitted: "unchecked" };
+    return {
+      path,
+      bytes,
+      text: redaction.text(text, leadIn),
+      ...(truncated ? { truncated } : {}),
+    };
   });
+}
+
+/** At most `length` UTF-16 units, never half of a character. */
+function cutText(text: string, length: number): string {
+  const end = /[\uD800-\uDBFF]/u.test(text.charAt(length - 1)) ? length - 1 : length;
+  return text.slice(0, end);
 }
 
 function currentUser(runtime: ProblemReportRuntime): string | null {
@@ -224,27 +237,35 @@ export async function createProblemReport(
     learn,
     scan: limits.scan,
   });
-  // Past the most secrets that can be kept, no text at all is trusted to be free of the rest.
+  // Past the most secrets that can be kept, no text or name is trusted to be free of the rest.
+  // A state file that could not be read whole may hold a token that was never learned, which
+  // the student may have pasted anywhere: free text is then withheld too, but names stay.
   const overflow = secrets.overflow;
-  const redact = overflow ? withheld : createRedactor(secrets.values);
+  const unlearned = state.some((file) => file.unlearned);
+  const redaction: Redaction = {
+    text: overflow ? withheld : createRedactor(secrets.values),
+    name: overflow ? withheld : createNameRedactor(secrets.values),
+  };
+  const free: Redaction = unlearned ? { ...redaction, text: withheld } : redaction;
   const stateUnchecked = uncheckedState(state);
   return {
     format: PROBLEM_REPORT_FORMAT,
     formatVersion: 1,
     reportId: runtime.reportId(),
     createdAt: runtime.now().toISOString(),
-    message: request.message === null ? null : redact(request.message).slice(0, MAX_REPORT_MESSAGE),
+    message:
+      request.message === null ? null : cutText(free.text(request.message), MAX_REPORT_MESSAGE),
     client: redactValue(
       clientDescription(request, runtime, installRoot, stateRoot),
-      redact,
+      free,
     ) as Record<string, unknown>,
-    server: redactValue(request.server, redact) as Record<string, unknown>,
-    environment: redactEnvironment(runtime.environment, redact),
+    server: redactValue(request.server, free) as Record<string, unknown>,
+    environment: redactEnvironment(runtime.environment, free),
     installation: redactedFiles(
       installation,
       (path) => overflow || installation.some((file) => file.unlearned && file.path === path),
-      redact,
+      redaction,
     ),
-    state: redactedFiles(state, (path) => overflow || stateUnchecked(path), redact),
+    state: redactedFiles(state, (path) => overflow || stateUnchecked(path), redaction),
   };
 }

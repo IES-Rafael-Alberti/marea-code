@@ -9,12 +9,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   createProblemReport,
-  installationFilter,
   MAX_REPORT_MESSAGE,
   REPORT_FILE_BYTES,
   REPORT_LIMITS,
   REPORT_TOTAL_BYTES,
-  stateFilter,
   stateRank,
   type ProblemReportRequest,
   type ProblemReportRuntime,
@@ -83,40 +81,6 @@ function request(overrides: Partial<ProblemReportRequest> = {}): ProblemReportRe
     ...overrides,
   };
 }
-
-describe("filters", () => {
-  it.each([
-    ["preview.json", "read"],
-    ["notes.txt", "read"],
-    ["programs/active.json", "read"],
-    ["programs/active.txt", "read"],
-    ["programs/student-1.0.0/manifest.json", "read"],
-    ["bin/marea", "read"],
-    ["bin/marea-report.cmd", "read"],
-    ["programs/student-1.0.0/marea", "skip"],
-    ["programs/student-1.0.0/sub/manifest.json", "skip"],
-    ["programs/other.json", "skip"],
-    ["student-state/settings.json", "skip"],
-    ["bin/nested/x", "skip"],
-    ["preview.jsonl", "skip"],
-    ["xpreview.json/y", "skip"],
-  ])("the installation reads %s: %s", (path, decision) => {
-    expect(installationFilter(path)).toBe(decision);
-  });
-
-  it.each([
-    ["reports", "skip"],
-    ["reports/marea-report-1.json", "skip"],
-    ["reportsx/file", "read"],
-    ["student/abc/credential.json", "list"],
-    ["credential.json", "list"],
-    ["student/abc/credential.json.bak", "read"],
-    ["student/abc/session.json", "read"],
-    ["client-log.jsonl", "read"],
-  ])("the state reads %s: %s", (path, decision) => {
-    expect(stateFilter(path)).toBe(decision);
-  });
-});
 
 describe("createProblemReport", () => {
   it("describes the client, the server answer and the environment", async () => {
@@ -205,11 +169,60 @@ describe("createProblemReport", () => {
     expect(JSON.stringify(report)).not.toContain(RUN_TOKEN);
   });
 
-  it("keeps going when a credential cannot be read", async () => {
-    const stateRoot = folder({ "credential.json": JSON.stringify({ token: SESSION_TOKEN }) });
+  it("withholds free text, but keeps names, when a credential cannot be read", async () => {
+    // Marea's tokens have no shape of their own: one never learned is only known as a secret
+    // where it is declared, so wherever the student may have pasted it, nothing is trusted.
+    const stateRoot = folder({
+      "credential.json": JSON.stringify({ token: SESSION_TOKEN }),
+      "notes.txt": "kept",
+    });
     opensLeft.set(join(stateRoot, "credential.json"), 0);
-    const report = await createProblemReport(request({ stateRoot }), runtime());
-    expect(report.state).toEqual([{ path: "credential.json", bytes: 52, omitted: "excluded" }]);
+    const report = await createProblemReport(
+      request({ stateRoot, message: `my token ${SESSION_TOKEN}`, server: { origin: "o" } }),
+      runtime({ environment: { NOTE: SESSION_TOKEN, HOME: "/home/student" } }),
+    );
+    expect(report.state).toEqual([
+      { path: "credential.json", bytes: 52, omitted: "excluded" },
+      { path: "notes.txt", bytes: 4, omitted: "unchecked" },
+    ]);
+    expect(report.message).toBe("[redacted]");
+    expect(report.environment).toEqual({ HOME: "[redacted]", NOTE: "[redacted]" });
+    expect(report.server).toEqual({ origin: "[redacted]" });
+    expect(report.client.version).toBe("[redacted]");
+    expect(JSON.stringify(report)).not.toContain(SESSION_TOKEN);
+  });
+
+  it("trusts free text again once every credential was read", async () => {
+    const stateRoot = folder({ "credential.json": JSON.stringify({ token: SESSION_TOKEN }) });
+    const report = await createProblemReport(
+      request({ stateRoot, message: `my token ${SESSION_TOKEN}` }),
+      runtime({ environment: { NOTE: SESSION_TOKEN } }),
+    );
+    expect(report.message).toBe("my token [redacted]");
+    expect(report.environment).toEqual({ NOTE: "[redacted]" });
+  });
+
+  it("removes known secrets from file names and keys too, keeping each apart", async () => {
+    const stateRoot = folder({
+      "student/abc/credential.json": JSON.stringify({ token: SESSION_TOKEN }),
+      [`student/abc/${SESSION_TOKEN}.log`]: "x",
+      [`${ENV_TOKEN}.log`]: "y",
+    });
+    const installRoot = folder({ [`${ENV_TOKEN}.txt`]: "z" });
+    const report = await createProblemReport(
+      request({ stateRoot, installRoot, server: { [ENV_TOKEN]: 1, "[redacted]": 2 } }),
+      runtime({ environment: { GITHUB_TOKEN: ENV_TOKEN, [SESSION_TOKEN]: "v" } }),
+    );
+    expect(report.installation.map((file) => file.path)).toEqual(["[redacted].txt"]);
+    expect(report.state.map((file) => file.path)).toEqual([
+      "[redacted].log",
+      "student/abc/[redacted].log",
+      "student/abc/credential.json",
+    ]);
+    expect(report.server).toEqual({ "[redacted]": 1, "[redacted] (2)": 2 });
+    expect(report.environment).toEqual({ GITHUB_TOKEN: "[redacted]", "[redacted]": "v" });
+    expect(JSON.stringify(report)).not.toContain(SESSION_TOKEN);
+    expect(JSON.stringify(report)).not.toContain(ENV_TOKEN);
   });
 
   it("learns secrets from whole files, even when the report keeps only their end", async () => {
@@ -307,21 +320,40 @@ describe("createProblemReport", () => {
       (_, index) => `{"token":"${String(index).padStart(16, "t")}"}`,
     );
     const installRoot = folder({ "a.json": "{}" });
-    const stateRoot = folder({ "a.log": lines.join("\n"), "b.log": "later" });
+    const stateRoot = folder({
+      "a.log": lines.join("\n"),
+      "b.log": "later",
+      [`${ENV_TOKEN}.log`]: ENV_TOKEN,
+    });
     const report = await createProblemReport(
-      request({ installRoot, stateRoot, message: "it froze", server: { origin: "o", n: 1 } }),
-      runtime({ environment: { HOME: "/home/student", EMPTY: "" } }),
+      request({
+        installRoot,
+        stateRoot,
+        message: `it froze ${ENV_TOKEN}`,
+        server: { origin: "o", n: 1, [ENV_TOKEN]: ENV_TOKEN },
+      }),
+      runtime({ environment: { HOME: "/home/student", EMPTY: "", GITHUB_TOKEN: ENV_TOKEN } }),
     );
-    expect(report.installation).toEqual([{ path: "a.json", bytes: 2, omitted: "unchecked" }]);
+    expect(report.installation).toEqual([{ path: "[redacted]", bytes: 2, omitted: "unchecked" }]);
     expect(report.state.map((file) => [file.path, file.text])).toEqual([
-      ["a.log", undefined],
-      ["b.log", undefined],
+      ["[redacted]", undefined],
+      ["[redacted]", undefined],
+      ["[redacted]", undefined],
     ]);
-    expect(report.state[1]?.omitted).toBe("unchecked");
+    expect(report.state[2]?.omitted).toBe("unchecked");
     expect(report.message).toBe("[redacted]");
-    expect(report.environment).toEqual({ EMPTY: "", HOME: "[redacted]" });
-    expect(report.server).toEqual({ origin: "[redacted]", n: 1 });
-    expect(report.client.version).toBe("[redacted]");
+    expect(report.environment).toEqual({
+      "[redacted]": "",
+      "[redacted] (2)": "[redacted]",
+      "[redacted] (3)": "[redacted]",
+    });
+    expect(report.server).toEqual({
+      "[redacted]": "[redacted]",
+      "[redacted] (2)": 1,
+      "[redacted] (3)": "[redacted]",
+    });
+    expect(Object.values(report.client)[0]).toBe("[redacted]");
+    expect(JSON.stringify(report)).not.toContain(ENV_TOKEN);
   });
 
   it("removes the values of credential variables wherever they were copied", async () => {
@@ -415,6 +447,12 @@ describe("createProblemReport", () => {
       runtime(),
     );
     expect(long.message).toBe("m".repeat(MAX_REPORT_MESSAGE));
+    const split = `${"m".repeat(MAX_REPORT_MESSAGE - 1)}😀`;
+    const whole = `${"m".repeat(MAX_REPORT_MESSAGE - 2)}😀`;
+    expect((await createProblemReport(request({ message: split }), runtime())).message).toBe(
+      "m".repeat(MAX_REPORT_MESSAGE - 1),
+    );
+    expect((await createProblemReport(request({ message: whole }), runtime())).message).toBe(whole);
     expect((await createProblemReport(request({ message: null }), runtime())).message).toBeNull();
   });
 

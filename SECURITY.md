@@ -231,25 +231,38 @@ structure.
 Precision comes first, and the report separates what it guarantees from what it tries:
 
 - **Guaranteed:** Marea's own tokens and the values of environment variables with credential
-  names, when they are at least 16 characters long, are removed everywhere they appear, keys
-  included, as written, escaped inside a JSON string or decoded from one. Shorter values cannot
-  be told apart from ordinary text, so they are not guaranteed to go (Marea's tokens are far
-  longer). Known secrets are learned only from the environment and from JSON string fields with
+  names, when they are at least 16 characters long, are removed everywhere they appear, file
+  names and keys included (keys that become the same are numbered, `[redacted] (2)`), as
+  written, escaped inside a JSON string or decoded from one. Shorter values cannot be told apart
+  from ordinary text, so they are not guaranteed to go (Marea's tokens are far longer). A
+  credential variable that holds an absolute path without spaces (`/…`, `C:\…`, `\\server\…`),
+  such as `GOOGLE_APPLICATION_CREDENTIALS` or `PASSWORD_STORE_DIR`, says where a credential is
+  rather than holding one: its value is still hidden in the environment section, but it is not
+  removed elsewhere, where it would blank every path under it. Known secrets are learned only from the environment and from JSON string fields with
   credential names (every saved `credential.json`, which is only listed with its size, and every
   token field in the student's state), from every byte of every collected file while it is read,
   including the parts a truncated file leaves out; a file that grew in the meantime is read
   whole as it is now. When a file cannot be read whole (an error, a file that shrinks or ends
   early while it is read), the report keeps only the names and sizes of the files in that
   project folder and of the top-level logs; an installation file loses only its own content.
+  Marea's tokens have no shape of their own, so a state file that could not be read whole may
+  hold one that is known nowhere else: the message, every environment value and every text in
+  the client and server sections then become `[redacted]` as well. A missing file needs none of
+  this. Finding secrets that share long beginnings costs a text at most a few comparisons per
+  character; past that, the rest of that text becomes `[redacted]`.
   Up to 10,000 secrets, 2 MiB in all, are kept; past that, nothing free-form is trusted: no file
-  keeps its content, and the message, every environment value and every text in the client and
-  server sections become `[redacted]`. The report itself is always created.
+  keeps its content, and the message, every file name, environment name and value, and every
+  key and text in the client and server sections become `[redacted]` (numbered where keys would
+  repeat). The report itself is always created.
 - **Best effort, for other credentials, removed only where they stand:** a JSON string under a
   credential name (also inside an array, or escaped inside another JSON string; never `null`,
   numbers, booleans or objects); an `UPPER_CASE` variable assignment, whose bare value stops at
   whitespace, quotes, a backslash or `, ; & | ) } ] < >` and a backtick, so `TOKEN=abc;echo x`
   keeps `;echo x`; a quoted value of up to 1,024 characters assigned in code (`name = "…"`,
-  `name: '…'`, `name := "…"`, `'name' => '…'`, `["name"] = "…"`); the scheme and credential of
+  `name: '…'`, `name := "…"`, `'name' => '…'`, `["name"] = "…"`), where a quoted value is never
+  one that starts with `, : + . ) ] }` (the quote then closes a string, as in
+  `'TOKEN=' + token`) and always ends where a value can end (a space, a separator or a closing
+  bracket); the scheme and credential of
   an `Authorization`, `Proxy-Authorization` or `X-Api-Key` header line (at the start of a line
   or of a quoted string); `Bearer`, `Basic` and `Token` followed by 16 or more credential
   characters including a digit; `sk-…`, GitHub (`ghp_`, `gho_`, `ghu_`, `ghs_`, `ghr_`,

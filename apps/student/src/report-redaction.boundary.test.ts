@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { createKnownSecrets, MIN_SECRET_LENGTH } from "./report-known-secrets.js";
 import {
+  createNameRedactor,
   createRedactor,
   learnEnvironmentSecrets,
   learnSecrets,
@@ -26,6 +27,10 @@ function learned(text: string): string[] {
 
 const redactor = (...secrets: string[]) => createRedactor(new Set(secrets));
 const plain = redactor();
+const redaction = (...secrets: string[]) => ({
+  text: redactor(...secrets),
+  name: createNameRedactor(new Set(secrets)),
+});
 
 describe("secretName", () => {
   it.each([
@@ -115,10 +120,15 @@ describe("learnEnvironmentSecrets", () => {
         SHORT_TOKEN: "s".repeat(MIN_SECRET_LENGTH - 1),
         EMPTY_TOKEN: undefined,
         MAX_TOKENS: "4".repeat(16),
+        GOOGLE_APPLICATION_CREDENTIALS: "/home/ana/.config/gcloud/key.json",
+        PASSWORD_STORE_DIR: "C:\\Users\\ana\\password-store",
+        CREDENTIALS_DIRECTORY: "\\\\server\\share\\credentials",
+        SPACED_TOKEN: "/not a path but a phrase",
+        RELATIVE_TOKEN: `x/${SECRET}`,
       },
       secrets,
     );
-    expect([...secrets.values]).toEqual([SECRET, LONG]);
+    expect([...secrets.values]).toEqual([SECRET, LONG, "/not a path but a phrase", `x/${SECRET}`]);
   });
 });
 
@@ -146,11 +156,8 @@ describe("createRedactor", () => {
     [`OPENROUTER_KEY="a b" x`, `OPENROUTER_KEY="${R}" x`],
     [`export GITHUB_TOKEN='x y'`, `export GITHUB_TOKEN='${R}'`],
     [`PASSWORD="abc\\"def ghi" rest`, `PASSWORD="${R}" rest`],
-    [`API_KEY=",abc" next`, `API_KEY="${R}" next`],
-    [`API_KEY=":abc"`, `API_KEY="${R}"`],
     [`API_KEY=:abc`, `API_KEY=${R}`],
-    [`API_KEY="}abc"`, `API_KEY="${R}"`],
-    [`API_KEY="]abc"`, `API_KEY="${R}"`],
+    [`TOKEN="a"|x and TOKEN='b' && y`, `TOKEN="${R}"|x and TOKEN='${R}' && y`],
     [`api_key="abc def",x`, `api_key="${R}",x`],
     [`api_key="abc def"}`, `api_key="${R}"}`],
     [`api_key="abc def">`, `api_key="${R}">`],
@@ -162,7 +169,9 @@ describe("createRedactor", () => {
     [`password := "abc"`, `password := "${R}"`],
     [`'password' => 'abc'`, `'password' => '${R}'`],
     [`headers["x-api-key"] = "abc"`, `headers["x-api-key"] = "${R}"`],
-    [`config.secretKey = ",}]"`, `config.secretKey = "${R}"`],
+    [`config.secretKey = "a,}]"`, `config.secretKey = "${R}"`],
+    [String.raw`{\"password\": \"abc\"}`, String.raw`{\"password\": \"${R}\"}`],
+    [String.raw`password = \"abc\"\n`, String.raw`password = \"${R}\"\n`],
     [
       JSON.stringify({ text: "name: 'a' and password: 'x' and const apiKey = env.KEY;" }),
       JSON.stringify({ text: `name: 'a' and password: '${R}' and const apiKey = env.KEY;` }),
@@ -263,11 +272,44 @@ describe("createRedactor", () => {
     `token /usr/local/bin/tool12345678 and token .cache/file12345678 and Bearer ${LONG}`,
     `ghp_${"a".repeat(35)} xoxq-${"b".repeat(10)} https://short@host`,
     `TOKEN='it"s' and TOKEN='a\\b'`,
+    `API_KEY=",abc" API_KEY=":abc" API_KEY="}abc" API_KEY="]abc" API_KEY=")x" API_KEY=".x"`,
+    `config.secretKey = ",}]" and TOKEN='x'y and password = "x"y and password = 'x'y`,
+    String.raw`{"arguments":"{\"command\":\"API_KEY=\",\"next\":\"v\"}"}`,
+    String.raw`[{\"q\":\"Enter password:\"},{\"q\":\"x\"}]`,
+    "const line = 'TOKEN=' + token + '\\n'",
+    `"API_KEY=" + key + " "`,
+    String.raw`print(\"Password: \" + pw + \"!\")`,
+    String.raw`password = \"x\"y`,
     JSON.stringify({
       command: `TOKEN="${"a".repeat(1_025)}" and password = "${"b".repeat(1_025)}"`,
     }),
   ])("keeps %j as it is", (text) => {
     expect(plain(text)).toBe(text);
+  });
+
+  it("removes each PEM key up to the first end of its own kind, near enough", () => {
+    const key = (kind: string, body: string) =>
+      `-----BEGIN ${kind}PRIVATE KEY-----${body}-----END ${kind}PRIVATE KEY-----`;
+    const text = [
+      "-----END EC PRIVATE KEY----- before",
+      key("RSA ", `a${key("", "inner")}b`),
+      key("EC ", "x".repeat(16_384)),
+      key("EC ", "x".repeat(16_385)),
+      `-----BEGIN DSA PRIVATE KEY-----x-----END RSA PRIVATE KEY-----`,
+      "-----BEGIN EC PRIVATE KEY----- without an end",
+      key("", ""),
+    ].join("\n");
+    expect(plain(text)).toBe(
+      [
+        "-----END EC PRIVATE KEY----- before",
+        key("RSA ", R),
+        key("EC ", R),
+        key("EC ", "x".repeat(16_385)),
+        `-----BEGIN DSA PRIVATE KEY-----x-----END RSA PRIVATE KEY-----`,
+        "-----BEGIN EC PRIVATE KEY----- without an end",
+        key("", R),
+      ].join("\n"),
+    );
   });
 
   it("returns the text from where it was asked, after redacting all of it", () => {
@@ -303,11 +345,26 @@ describe("createRedactor", () => {
     learned(blob);
     expect(performance.now() - started).toBeLessThan(10_000);
   }, 60_000);
+
+  it("stays fast on many PEM beginnings without an end", () => {
+    const text = `${"-----BEGIN PRIVATE KEY-----\n".repeat(200_000)}-----END RSA PRIVATE KEY-----`;
+    const started = performance.now();
+    expect(plain(text)).toBe(text);
+    expect(performance.now() - started).toBeLessThan(10_000);
+  }, 60_000);
 });
 
 describe("withheld", () => {
   it("trusts no text once the known secrets could not all be kept", () => {
     expect([withheld("anything"), withheld("")]).toEqual([R, ""]);
+  });
+});
+
+describe("createNameRedactor", () => {
+  it("removes known secrets only", () => {
+    const name = createNameRedactor(new Set([SECRET]));
+    expect(name(`logs/${SECRET}.log`)).toBe(`logs/${R}.log`);
+    expect(name(`API_KEY=abc Bearer ${CRED}`)).toBe(`API_KEY=abc Bearer ${CRED}`);
   });
 });
 
@@ -320,15 +377,29 @@ describe("redactValue", () => {
           b: { c: SECRET, token: "abc", password: "", key: "k" },
           d: undefined,
         },
-        redactor(SECRET),
+        redaction(SECRET),
       ),
     ).toEqual({
       a: [`x ${R}`, 1, true, null],
       b: { c: R, token: R, password: "", key: "k" },
       d: undefined,
     });
-    expect(redactValue(7, plain)).toBe(7);
-    expect(redactValue(null, plain)).toBeNull();
+    expect(redactValue(7, redaction())).toBe(7);
+    expect(redactValue(null, redaction())).toBeNull();
+  });
+
+  it("redacts keys, keeping apart those that become the same", () => {
+    const value = redactValue(
+      { [SECRET]: 1, [`${R} (2)`]: 2, [LONG]: { [`x${SECRET}`]: SECRET }, "API_KEY=abc": 4 },
+      redaction(SECRET, LONG),
+    );
+    expect(value).toEqual({
+      [R]: 1,
+      [`${R} (2)`]: 2,
+      [`${R} (3)`]: { [`x${R}`]: R },
+      "API_KEY=abc": 4,
+    });
+    expect(Object.keys(value as object)).toEqual([R, `${R} (2)`, `${R} (3)`, "API_KEY=abc"]);
   });
 });
 
@@ -345,7 +416,7 @@ describe("redactEnvironment", () => {
           EMPTY: undefined,
           A_FIRST: `Bearer ${CRED}`,
         },
-        redactor(SECRET),
+        redaction(SECRET),
       ),
     ).toEqual({
       A_FIRST: `Bearer ${R}`,
@@ -355,10 +426,20 @@ describe("redactEnvironment", () => {
       OPENROUTER_KEY: R,
       PATH: `/bin:${R}`,
     });
-    expect(Object.keys(redactEnvironment({ b: "1", a: "2", C: "3" }, plain))).toEqual([
+    expect(Object.keys(redactEnvironment({ b: "1", a: "2", C: "3" }, redaction()))).toEqual([
       "C",
       "a",
       "b",
+    ]);
+    const environment = Object.fromEntries([
+      [SECRET, SECRET],
+      [LONG, "x"],
+      ["__proto__", "p"],
+    ]);
+    expect(Object.entries(redactEnvironment(environment, redaction(SECRET, LONG)))).toEqual([
+      [R, "x"],
+      ["__proto__", "p"],
+      [`${R} (2)`, R],
     ]);
   });
 });
