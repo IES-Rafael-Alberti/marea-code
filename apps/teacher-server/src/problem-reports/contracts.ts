@@ -1,6 +1,8 @@
 import {
   MAX_PROBLEM_REPORT_BYTES,
   MAX_PROBLEM_REPORT_UPLOAD_BYTES,
+  MAX_UNIDENTIFIED_PROBLEM_REPORT_BYTES,
+  MAX_UNIDENTIFIED_PROBLEM_REPORT_UPLOAD_BYTES,
   type ProblemReportEnvelope,
   type ProblemReportReceipt,
 } from "@marea/protocol";
@@ -28,8 +30,8 @@ export const IDENTIFIED_UPLOAD_LIMITS: ProblemReportUploadLimits = {
 
 /** Anyone can send without a session, so those uploads cost less memory, CPU and time. */
 export const UNIDENTIFIED_UPLOAD_LIMITS: ProblemReportUploadLimits = {
-  compressedBytes: 4 * MIB,
-  rawBytes: 16 * MIB,
+  compressedBytes: MAX_UNIDENTIFIED_PROBLEM_REPORT_UPLOAD_BYTES,
+  rawBytes: MAX_UNIDENTIFIED_PROBLEM_REPORT_BYTES,
   stallMs: 15_000,
   // 4 MiB in a minute needs about 0.55 Mbit/s.
   totalMs: 60_000,
