@@ -10,6 +10,7 @@ import {
   collectReportFiles,
   contentBytes,
   encodedBytes,
+  LEAD_IN_BYTES,
   readTail,
   scanFile,
   type ReportFile,
@@ -22,6 +23,8 @@ const blocked = vi.hoisted(() => new Set<string>());
 const shrinking = vi.hoisted(() => new Set<string>());
 /** Files read one byte per call, as a slow file system may. */
 const trickling = vi.hoisted(() => new Set<string>());
+/** How many more times a file opens before it is refused. */
+const opensLeft = vi.hoisted(() => new Map<string, number>());
 
 vi.mock("node:fs/promises", async (importOriginal) => {
   const actual = await importOriginal<typeof FileSystem>();
@@ -40,6 +43,9 @@ vi.mock("node:fs/promises", async (importOriginal) => {
     },
     open: async (path: string, flags: string) => {
       refuse(path);
+      const left = opensLeft.get(path);
+      if (left === 0) throw Object.assign(new Error(`EACCES: ${path}`), { code: "EACCES" });
+      if (left !== undefined) opensLeft.set(path, left - 1);
       const handle = await actual.open(path, flags);
       if (!shrinking.has(path) && !trickling.has(path)) return handle;
       const grown = shrinking.has(path) ? 3 : 0;
@@ -57,6 +63,7 @@ afterEach(() => {
   blocked.clear();
   shrinking.clear();
   trickling.clear();
+  opensLeft.clear();
 });
 
 const folder = reportFolders("marea-report-files-");
@@ -66,6 +73,19 @@ const select = (
   filter: ReportFileSelection["filter"] = () => "read",
   rank: ReportFileSelection["rank"] = () => 0,
 ): ReportFileSelection => ({ filter, rank, limits });
+
+/** A selection that records every text shown to learn from. */
+function learning(limits: ReportFileSelection["limits"], filter?: ReportFileSelection["filter"]) {
+  const seen: string[] = [];
+  const selection: ReportFileSelection = {
+    ...select(limits, filter),
+    learn: (text) => {
+      seen.push(text);
+      return true;
+    },
+  };
+  return { seen, selection };
+}
 const roomy = select({ fileBytes: 1_000, totalBytes: 10_000 });
 
 describe("collectReportFiles", () => {
@@ -110,16 +130,95 @@ describe("collectReportFiles", () => {
     ]);
   });
 
-  it("keeps the newest whole lines of a file over the per-file limit", async () => {
+  it("keeps the newest part of a large file after a lead-in that starts on a whole line", async () => {
     const root = folder({
       "exact.log": "1234567890",
       "lines.log": "first\nsecond\nthird",
       "one.log": "12345678901",
     });
-    expect(await collectReportFiles(root, select({ fileBytes: 10, totalBytes: 100 }))).toEqual([
+    const files = await collectReportFiles(root, select({ fileBytes: 10, totalBytes: 100 }));
+    expect(files).toEqual([
       { path: "exact.log", bytes: 10, text: "1234567890" },
-      { path: "lines.log", bytes: 18, text: "third", truncated: true },
-      { path: "one.log", bytes: 11, text: "", truncated: true },
+      { path: "lines.log", bytes: 18, text: "first\nsecond\nthird", truncated: true, leadIn: 6 },
+      { path: "one.log", bytes: 11, text: "12345678901", truncated: true, leadIn: 1 },
+    ]);
+    expect(contentBytes(files)).toBe(12 + 15 + 12);
+  });
+
+  it("reads at most the lead-in before the tail", async () => {
+    const root = folder({ "big.log": `${"x".repeat(LEAD_IN_BYTES + 5)}\nend` });
+    const [file] = await collectReportFiles(root, select({ fileBytes: 4, totalBytes: 100 }));
+    expect(file?.text).toBe(`${"x".repeat(LEAD_IN_BYTES)}\nend`);
+    expect(file?.leadIn).toBe(LEAD_IN_BYTES);
+  });
+
+  it("shows whatever learns secrets every byte of every file, read or listed", async () => {
+    const root = folder({
+      "a.log": "first\nsecond\nthird",
+      "b.bin": Buffer.from([65, 0, 66]),
+      "c.json": "listed",
+      "d.txt": "over budget",
+    });
+    const { seen, selection } = learning({ fileBytes: 10, totalBytes: 20 }, (path) =>
+      path === "c.json" ? "list" : "read",
+    );
+    expect(await collectReportFiles(root, selection)).toEqual([
+      { path: "a.log", bytes: 18, text: "first\nsecond\nthird", truncated: true, leadIn: 6 },
+      { path: "b.bin", bytes: 3, omitted: "binary" },
+      { path: "c.json", bytes: 6, omitted: "excluded" },
+      { path: "d.txt", bytes: 11, omitted: "budget" },
+    ]);
+    expect(seen).toEqual([
+      "first\nsecond\nthird",
+      "first\nsecond\nthird",
+      "A\u0000B",
+      "listed",
+      "over budget",
+      "over budget",
+    ]);
+  });
+
+  it("stops reading a file once nothing more can be learned", async () => {
+    const root = folder({ "a.log": "first\nsecond\nthird", "b.json": "listed" });
+    const learn = vi.fn().mockReturnValue(false);
+    await collectReportFiles(root, {
+      ...select({ fileBytes: 10, totalBytes: 100 }, (path) =>
+        path === "b.json" ? "list" : "read",
+      ),
+      learn,
+    });
+    expect(learn.mock.calls).toEqual([["first\nsecond\nthird"], ["listed"]]);
+  });
+
+  it("marks every file it could not learn from whole", async () => {
+    const root = folder({
+      "closed/x.txt": "x",
+      "locked.txt": "l",
+      "listed.json": "{}",
+      "long.log": "first\nsecond\nthird",
+      "gone.json": "{}",
+    });
+    blocked.add(join(root, "closed"));
+    blocked.add(join(root, "locked.txt"));
+    opensLeft.set(join(root, "listed.json"), 0);
+    opensLeft.set(join(root, "long.log"), 1);
+    blocked.add(join(root, "gone.json"));
+    const { selection } = learning({ fileBytes: 10, totalBytes: 100 }, (path) =>
+      path.endsWith(".json") ? "list" : "read",
+    );
+    expect(await collectReportFiles(root, selection)).toEqual([
+      { path: "closed", bytes: 0, omitted: "unreadable", unlearned: true },
+      { path: "gone.json", bytes: 0, omitted: "unreadable", unlearned: true },
+      { path: "listed.json", bytes: 2, omitted: "excluded", unlearned: true },
+      { path: "locked.txt", bytes: 0, omitted: "unreadable", unlearned: true },
+      {
+        path: "long.log",
+        bytes: 18,
+        text: "first\nsecond\nthird",
+        truncated: true,
+        leadIn: 6,
+        unlearned: true,
+      },
     ]);
   });
 
@@ -208,9 +307,7 @@ describe("scanFile", () => {
     await scanFile(
       join(root, "f.txt"),
       Buffer.byteLength(content),
-      (text) => {
-        seen.push(text);
-      },
+      (text) => seen.push(text) > 0,
       sizes,
     );
     return seen;
@@ -231,14 +328,28 @@ describe("scanFile", () => {
     expect(await parts("abcdefghi", sizes, true)).toEqual(["abcd", "cdef", "efgh", "ghi"]);
   });
 
-  it("fails when the file cannot be opened, changed size or ended early", async () => {
+  it("stops when nothing more can be learned", async () => {
+    const root = folder({ "f.txt": "abcdefghij" });
+    const visit = vi.fn().mockReturnValue(false);
+    await scanFile(join(root, "f.txt"), 0, visit, {
+      wholeBytes: 4,
+      chunkBytes: 4,
+      overlapBytes: 2,
+    });
+    expect(visit.mock.calls).toEqual([["abcd"]]);
+  });
+
+  it("reads all of a file that grew, and fails when it shrank, cannot open or ends early", async () => {
     const root = folder({ "f.txt": "abc" });
     const path = join(root, "f.txt");
-    await expect(scanFile(path, 4, vi.fn())).rejects.toThrow("changed");
+    const visit = vi.fn().mockReturnValue(true);
+    await scanFile(path, 2, visit);
+    expect(visit.mock.calls).toEqual([["abc"]]);
+    await expect(scanFile(path, 4, visit)).rejects.toThrow("shrank");
     shrinking.add(path);
-    await expect(scanFile(path, 6, vi.fn())).rejects.toThrow("ended");
+    await expect(scanFile(path, 6, visit)).rejects.toThrow("ended");
     blocked.add(path);
-    await expect(scanFile(path, 3, vi.fn())).rejects.toThrow("EACCES");
+    await expect(scanFile(path, 3, visit)).rejects.toThrow("EACCES");
   });
 });
 
@@ -246,8 +357,24 @@ describe("readTail", () => {
   it("reads until every byte is in, however the reads are split", async () => {
     const root = folder({ "log.txt": "abcdef" });
     trickling.add(join(root, "log.txt"));
-    const tail = await readTail(join(root, "log.txt"), 4);
-    expect(tail).toEqual({ bytes: 6, content: Buffer.from("cdef"), truncated: true });
+    expect(await readTail(join(root, "log.txt"), 4)).toEqual({
+      bytes: 6,
+      content: Buffer.from("cdef"),
+      leadBytes: 0,
+      truncated: true,
+    });
+    expect(await readTail(join(root, "log.txt"), 4, 1)).toEqual({
+      bytes: 6,
+      content: Buffer.from("bcdef"),
+      leadBytes: 1,
+      truncated: true,
+    });
+    expect(await readTail(join(root, "log.txt"), 4, 9)).toEqual({
+      bytes: 6,
+      content: Buffer.from("abcdef"),
+      leadBytes: 2,
+      truncated: true,
+    });
   });
 
   it("treats a file that ends while it is read as unreadable", async () => {
@@ -266,8 +393,9 @@ describe("contentBytes", () => {
       { path: "a", bytes: 9, text: "ñ" },
       { path: "b", bytes: 9, omitted: "binary" },
       { path: "c", bytes: 9, text: 'a"' },
+      { path: "d", bytes: 9, text: "dropped kept", leadIn: 8 },
     ];
-    expect(contentBytes(files)).toBe(9);
+    expect(contentBytes(files)).toBe(9 + 6);
     expect(contentBytes([])).toBe(0);
     expect(encodedBytes("\n")).toBe(4);
   });

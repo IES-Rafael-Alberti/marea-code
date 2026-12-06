@@ -1,21 +1,20 @@
 import { randomUUID } from "node:crypto";
 import { arch, hostname, platform, release, userInfo, version as osVersion } from "node:os";
-import { join, relative, resolve, sep } from "node:path";
+import { relative, resolve, sep } from "node:path";
 
 import { CURRENT_PROTOCOL_VERSION, PROBLEM_REPORT_FORMAT } from "@marea/protocol";
 
 import {
   collectReportFiles,
   contentBytes,
-  scanFile,
   type ReportFile,
   type ReportFileFilter,
 } from "./report-files.boundary.js";
+import { createKnownSecrets } from "./report-known-secrets.js";
 import {
   createRedactor,
   learnEnvironmentSecrets,
   learnSecrets,
-  MAX_KNOWN_SECRETS,
   redactEnvironment,
   redactValue,
   type Redactor,
@@ -103,53 +102,20 @@ function currentStateFolder(request: ProblemReportRequest, stateRoot: string): s
   return relative(stateRoot, directory).split(sep).join("/");
 }
 
-/** What learning the secrets of the collected files left unsure. */
-interface Discovery {
-  /** Installation files, or state folders, whose secrets could not all be learned. */
-  readonly failed: Set<string>;
-  /** More secrets than a redactor takes. */
-  overflow: boolean;
-}
-
 /** A state path's project folder (`student/<id>`), or the path itself at the top. */
 const stateFolderOf = (path: string) => path.split("/").slice(0, 2).join("/");
 
 /**
- * Learns the secrets in every collected file, each read whole and unchanged since it was
- * collected, whatever the report keeps of it. A file that cannot be read that way is recorded,
- * under `folderOf`, instead of failing the report.
- */
-async function learnFileSecrets(
-  root: string,
-  files: readonly ReportFile[],
-  folderOf: (path: string) => string,
-  into: Set<string>,
-  discovery: Discovery,
-): Promise<void> {
-  for (const file of files) {
-    if (discovery.overflow) return;
-    try {
-      if (file.omitted === "unreadable") throw new Error("The file could not be read.");
-      await scanFile(join(root, file.path), file.bytes, (text) => {
-        learnSecrets(text, into);
-      });
-    } catch {
-      discovery.failed.add(folderOf(file.path));
-    }
-    discovery.overflow = into.size > MAX_KNOWN_SECRETS;
-  }
-}
-
-/**
  * The state files whose content stays out: none when every secret was learned; otherwise the
- * top-level logs and every file in a folder that could not be checked; all of them on overflow.
+ * top-level logs and every file in a folder with a file whose secrets could not all be learned.
  */
-function uncheckedState(discovery: Discovery): (path: string) => boolean {
+function uncheckedState(files: readonly ReportFile[]): (path: string) => boolean {
+  const failed = new Set(
+    files.filter((file) => file.unlearned).map((file) => stateFolderOf(file.path)),
+  );
   return (path) =>
-    discovery.overflow ||
-    (discovery.failed.size > 0 &&
-      (!path.includes("/") ||
-        [...discovery.failed].some((folder) => path.startsWith(`${folder}/`))));
+    failed.size > 0 &&
+    (!path.includes("/") || [...failed].some((folder) => path.startsWith(`${folder}/`)));
 }
 
 /** The files as they go into the report: redacted, or without content when left unchecked. */
@@ -158,10 +124,12 @@ function redactedFiles(
   unchecked: (path: string) => boolean,
   redact: Redactor,
 ): ReportFile[] {
-  return files.map((file) => {
-    if (file.text === undefined) return file;
-    if (unchecked(file.path)) return { path: file.path, bytes: file.bytes, omitted: "unchecked" };
-    return { ...file, text: redact(file.text) };
+  // Only what a saved report holds: never the lead-in or what was learned. A collected file
+  // without content always says why, so the default is never used.
+  return files.map(({ path, bytes, text, truncated, omitted = "unreadable", leadIn }) => {
+    if (text === undefined) return { path, bytes, omitted };
+    if (unchecked(path)) return { path, bytes, omitted: "unchecked" };
+    return { path, bytes, text: redact(text, leadIn), ...(truncated ? { truncated } : {}) };
   });
 }
 
@@ -204,6 +172,13 @@ export async function createProblemReport(
 ): Promise<ProblemReport> {
   const stateRoot = resolve(request.stateRoot);
   const installRoot = request.installRoot === undefined ? null : resolve(request.installRoot);
+  // Secrets are learned from every file while it is collected, whatever the report keeps of it.
+  const secrets = createKnownSecrets();
+  learnEnvironmentSecrets(runtime.environment, secrets);
+  const learn = (text: string) => {
+    learnSecrets(text, secrets);
+    return !secrets.overflow;
+  };
   const installation =
     installRoot === null
       ? []
@@ -211,6 +186,7 @@ export async function createProblemReport(
           filter: installationFilter,
           rank: () => 0,
           limits: { fileBytes: REPORT_FILE_BYTES, totalBytes: REPORT_TOTAL_BYTES },
+          learn,
         });
   const state = await collectReportFiles(stateRoot, {
     filter: stateFilter,
@@ -219,17 +195,12 @@ export async function createProblemReport(
       fileBytes: REPORT_FILE_BYTES,
       totalBytes: REPORT_TOTAL_BYTES - contentBytes(installation),
     },
+    learn,
   });
-  const secrets = new Set<string>();
-  learnEnvironmentSecrets(runtime.environment, secrets);
-  const installed: Discovery = { failed: new Set(), overflow: false };
-  const stated: Discovery = { failed: new Set(), overflow: false };
-  if (installRoot !== null)
-    await learnFileSecrets(installRoot, installation, (path) => path, secrets, installed);
-  await learnFileSecrets(stateRoot, state, stateFolderOf, secrets, stated);
-  installed.overflow ||= stated.overflow;
-  stated.overflow ||= installed.overflow;
-  const redact = createRedactor(new Set([...secrets].slice(0, MAX_KNOWN_SECRETS)));
+  const redact = createRedactor(secrets.values);
+  // Past the most secrets that can be kept, no file content is trusted to be free of the rest.
+  const overflow = secrets.overflow;
+  const stateUnchecked = uncheckedState(state);
   return {
     format: PROBLEM_REPORT_FORMAT,
     formatVersion: 1,
@@ -244,9 +215,9 @@ export async function createProblemReport(
     environment: redactEnvironment(runtime.environment, redact),
     installation: redactedFiles(
       installation,
-      (path) => installed.overflow || installed.failed.has(path),
+      (path) => overflow || installation.some((file) => file.unlearned && file.path === path),
       redact,
     ),
-    state: redactedFiles(state, uncheckedState(stated), redact),
+    state: redactedFiles(state, (path) => overflow || stateUnchecked(path), redact),
   };
 }

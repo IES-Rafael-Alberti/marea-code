@@ -11,7 +11,20 @@ export interface ReportFile {
   readonly truncated?: true;
   /** `unchecked`: its secrets could not all be learned, so its content is left out. */
   readonly omitted?: "binary" | "budget" | "excluded" | "unreadable" | "unchecked";
+  /**
+   * Collection only, never saved: the characters at the start of `text` read only so that the
+   * rules see what comes before the tail, dropped once the text is redacted.
+   */
+  readonly leadIn?: number;
+  /** Collection only, never saved: the secrets in this file could not all be learned. */
+  readonly unlearned?: true;
 }
+
+/** Shows a text to whatever learns secrets; false once nothing more can be learned. */
+export type LearnSecrets = (text: string) => boolean;
+
+/** Read before the tail of a truncated file, so that its first line is redacted in context. */
+export const LEAD_IN_BYTES = 65_536;
 
 interface ReportFileLimits {
   readonly fileBytes: number;
@@ -27,6 +40,8 @@ export interface ReportFileSelection {
   /** Lower ranks are read first, so they keep their content when the budget runs out. */
   readonly rank: (path: string) => number;
   readonly limits: ReportFileLimits;
+  /** Sees every byte of every file found, read or listed; a file it cannot see is unlearned. */
+  readonly learn?: LearnSecrets;
 }
 
 interface Found {
@@ -76,18 +91,23 @@ async function readRange(
   }
 }
 
-/** Reads the last `limit` bytes, where logs keep their newest records. */
+/**
+ * Reads the last `limit` bytes, where logs keep their newest records, after up to `leadIn` bytes
+ * of what comes before them, at the start of `content`.
+ */
 export async function readTail(
   path: string,
   limit: number,
-): Promise<{ bytes: number; content: Buffer; truncated: boolean }> {
+  leadIn = 0,
+): Promise<{ bytes: number; content: Buffer; leadBytes: number; truncated: boolean }> {
   const handle = await open(path, "r");
   try {
     const { size } = await handle.stat();
     const length = Math.min(size, limit);
-    const content = Buffer.alloc(length);
-    await readRange(handle, content, length, size - length);
-    return { bytes: size, content, truncated: size > limit };
+    const leadBytes = Math.min(leadIn, size - length);
+    const content = Buffer.alloc(leadBytes + length);
+    await readRange(handle, content, content.length, size - content.length);
+    return { bytes: size, content, leadBytes, truncated: size > limit };
   } finally {
     await handle.close();
   }
@@ -109,26 +129,26 @@ const SCAN_SIZES: ScanSizes = {
 };
 
 /**
- * Shows `visit` the whole file, in one piece or in overlapping parts, keeping one in memory. It
- * fails unless the file still has `expectedBytes` and every byte of it could be read.
+ * Shows `visit` the whole file as it is now, in one piece or in overlapping parts, keeping one in
+ * memory, until `visit` answers false. A file that grew since `minimumBytes` was seen is read
+ * whole; one that shrank, or that ends before its size, is an error.
  */
 export async function scanFile(
   path: string,
-  expectedBytes: number,
-  visit: (text: string) => void,
+  minimumBytes: number,
+  visit: LearnSecrets,
   sizes: ScanSizes = SCAN_SIZES,
 ): Promise<void> {
   const handle = await open(path, "r");
   try {
     const { size } = await handle.stat();
-    if (size !== expectedBytes) throw new Error("The file changed while it was being read.");
+    if (size < minimumBytes) throw new Error("The file shrank while it was being read.");
     const length = size <= sizes.wholeBytes ? size : sizes.chunkBytes;
     const buffer = Buffer.alloc(length);
     for (let position = 0; ; position += length - sizes.overlapBytes) {
       const part = Math.min(length, size - position);
       await readRange(handle, buffer, part, position);
-      visit(buffer.toString("utf8", 0, part));
-      if (position + length >= size) return;
+      if (!visit(buffer.toString("utf8", 0, part)) || position + length >= size) return;
     }
   } finally {
     await handle.close();
@@ -138,39 +158,80 @@ export async function scanFile(
 /** What a text adds to the report once written as a JSON string. */
 export const encodedBytes = (text: string): number => Buffer.byteLength(JSON.stringify(text));
 
+const unlearned = (learn: LearnSecrets | undefined) =>
+  learn === undefined ? {} : { unlearned: true as const };
+
+/**
+ * Learns from what was read and, for a truncated file, from all of it as it is now, which holds
+ * at least what was read when the file only grew since.
+ */
+async function learnRead(
+  path: string,
+  text: string,
+  tail: { bytes: number; truncated: boolean },
+  learn: LearnSecrets | undefined,
+): Promise<Pick<ReportFile, "unlearned">> {
+  if (learn === undefined || !learn(text) || !tail.truncated) return {};
+  try {
+    await scanFile(path, tail.bytes, learn);
+    return {};
+  } catch {
+    return unlearned(learn);
+  }
+}
+
 async function readEntry(
   root: string,
   path: string,
   available: number,
   fileBytes: number,
+  learn: LearnSecrets | undefined,
 ): Promise<ReportFile> {
   let tail;
   try {
-    tail = await readTail(join(root, path), fileBytes);
+    tail = await readTail(join(root, path), fileBytes, LEAD_IN_BYTES);
   } catch {
-    return { path, bytes: 0, omitted: "unreadable" };
+    return { path, bytes: 0, omitted: "unreadable", ...unlearned(learn) };
   }
-  const { bytes, content, truncated } = tail;
-  if (content.includes(0)) return { path, bytes, omitted: "binary" };
-  const whole = content.toString("utf8");
-  // A tail starts in the middle of a record: only whole lines go in.
-  const newline = whole.indexOf("\n");
-  const text = !truncated ? whole : newline === -1 ? "" : whole.slice(newline + 1);
-  if (encodedBytes(text) > available) return { path, bytes, omitted: "budget" };
-  return { path, bytes, text, ...(truncated ? { truncated } : {}) };
+  const { bytes, content, leadBytes, truncated } = tail;
+  const lead = content.toString("utf8", 0, leadBytes);
+  const text = lead + content.toString("utf8", leadBytes);
+  const learned = await learnRead(join(root, path), text, tail, learn);
+  if (content.includes(0)) return { path, bytes, omitted: "binary", ...learned };
+  // A tail starts in the middle of a record: the lead-in keeps from its first whole line.
+  const newline = lead.indexOf("\n");
+  const leadIn = newline === -1 ? lead.length : newline + 1;
+  if (encodedBytes(text.slice(leadIn)) > available)
+    return { path, bytes, omitted: "budget", ...learned };
+  return { path, bytes, text, ...(truncated ? { truncated, leadIn } : {}), ...learned };
 }
 
-async function listedEntry(root: string, path: string): Promise<ReportFile> {
+async function listedEntry(
+  root: string,
+  path: string,
+  learn: LearnSecrets | undefined,
+): Promise<ReportFile> {
+  let bytes;
   try {
-    return { path, bytes: (await lstat(join(root, path))).size, omitted: "excluded" };
+    bytes = (await lstat(join(root, path))).size;
   } catch {
-    return { path, bytes: 0, omitted: "unreadable" };
+    return { path, bytes: 0, omitted: "unreadable", ...unlearned(learn) };
+  }
+  try {
+    if (learn !== undefined) await scanFile(join(root, path), 0, learn);
+    return { path, bytes, omitted: "excluded" };
+  } catch {
+    return { path, bytes, omitted: "excluded", ...unlearned(learn) };
   }
 }
 
 /** What the content of a list of collected files adds to the report, encoded as JSON. */
 export const contentBytes = (files: readonly ReportFile[]): number =>
-  files.reduce((total, file) => total + (file.text === undefined ? 0 : encodedBytes(file.text)), 0);
+  files.reduce(
+    (total, file) =>
+      total + (file.text === undefined ? 0 : encodedBytes(file.text.slice(file.leadIn ?? 0))),
+    0,
+  );
 
 /**
  * Every file under `root` the filter keeps, the lowest rank first and then by path. Listed files
@@ -193,11 +254,12 @@ export async function collectReportFiles(
     .sort((left, right) => selection.rank(left.path) - selection.rank(right.path));
   const files: ReportFile[] = [];
   let available = selection.limits.totalBytes;
+  const { learn } = selection;
   for (const { path, unreadable, decision } of kept) {
-    if (unreadable) files.push({ path, bytes: 0, omitted: "unreadable" });
-    else if (decision === "list") files.push(await listedEntry(root, path));
+    if (unreadable) files.push({ path, bytes: 0, omitted: "unreadable", ...unlearned(learn) });
+    else if (decision === "list") files.push(await listedEntry(root, path, learn));
     else {
-      const file = await readEntry(root, path, available, selection.limits.fileBytes);
+      const file = await readEntry(root, path, available, selection.limits.fileBytes, learn);
       available -= contentBytes([file]);
       files.push(file);
     }
