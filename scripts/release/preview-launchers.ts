@@ -109,3 +109,12 @@ export function windowsLauncher(selected: string): string {
     "",
   ].join("\r\n");
 }
+
+/** `marea-report "what happened"` is `marea report "what happened"`, beside the `marea` launcher. */
+export const REPORT_LAUNCHER = "marea-report";
+
+export const posixReportLauncher = (): string =>
+  `#!/bin/sh\nexec "$(dirname "$0")/marea" report "$@"\n`;
+
+/** Without `call`, cmd.exe hands over to `marea.cmd`, which ends with Marea's exit code. */
+export const windowsReportLauncher = (): string => `@echo off\r\n"%~dp0marea.cmd" report %*\r\n`;
