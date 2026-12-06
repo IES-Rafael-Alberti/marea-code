@@ -235,20 +235,23 @@ Precision comes first, and the report separates what it guarantees from what it 
   names and keys included (keys that become the same are numbered, `[redacted] (2)`), as
   written, escaped inside a JSON string or decoded from one. Shorter values cannot be told apart
   from ordinary text, so they are not guaranteed to go (Marea's tokens are far longer). A
-  credential variable that holds an absolute path without spaces (`/…`, `C:\…`, `\\server\…`),
-  such as `GOOGLE_APPLICATION_CREDENTIALS` or `PASSWORD_STORE_DIR`, says where a credential is
+  credential variable named for a place (its last part is `FILE`, `PATH`, `DIR`, `DIRECTORY`,
+  `HOME` or `CREDENTIALS`, as in `GOOGLE_APPLICATION_CREDENTIALS` or `PASSWORD_STORE_DIR`) that
+  holds an absolute path without spaces (`/…`, `C:\…`, `\\server\…`) says where a credential is
   rather than holding one: its value is still hidden in the environment section, but it is not
-  removed elsewhere, where it would blank every path under it. Known secrets are learned only from the environment and from JSON string fields with
-  credential names (every saved `credential.json`, which is only listed with its size, and every
-  token field in the student's state), from every byte of every collected file while it is read,
-  including the parts a truncated file leaves out; a file that grew in the meantime is read
-  whole as it is now. When a file cannot be read whole (an error, a file that shrinks or ends
+  removed elsewhere, where it would blank every path under it. Any other value is learned, even
+  one that starts with `/`, as base64 may. Known secrets are learned only from the environment
+  and from JSON string fields with credential names (every saved `credential.json`, which is
+  only listed with its size, and every token field in the student's state, also one cut off at
+  the end of a file), from every byte of every collected file while it is read, including the
+  parts a truncated file leaves out; a file that grew in the meantime is read whole as it is
+  now. When a file cannot be read whole (an error, a file that shrinks or ends
   early while it is read), the report keeps only the names and sizes of the files in that
   project folder and of the top-level logs; an installation file loses only its own content.
   Marea's tokens have no shape of their own, so a state file that could not be read whole may
-  hold one that is known nowhere else: the message, every environment value and every text in
-  the client and server sections then become `[redacted]` as well. A missing file needs none of
-  this. Finding secrets that share long beginnings costs a text at most a few comparisons per
+  hold one that is known nowhere else: the free text then becomes `[redacted]` as well (the
+  message, every environment value, the current folder and the server's answer or error), while
+  the versions, the system and the server's origin stay. A missing file needs none of this. Finding secrets that share long beginnings costs a text at most a few comparisons per
   character; past that, the rest of that text becomes `[redacted]`.
   Up to 10,000 secrets, 2 MiB in all, are kept; past that, nothing free-form is trusted: no file
   keeps its content, and the message, every file name, environment name and value, and every
@@ -259,7 +262,8 @@ Precision comes first, and the report separates what it guarantees from what it 
   numbers, booleans or objects); an `UPPER_CASE` variable assignment, whose bare value stops at
   whitespace, quotes, a backslash or `, ; & | ) } ] < >` and a backtick, so `TOKEN=abc;echo x`
   keeps `;echo x`; a quoted value of up to 1,024 characters assigned in code (`name = "…"`,
-  `name: '…'`, `name := "…"`, `'name' => '…'`, `["name"] = "…"`), where a quoted value is never
+  `name: '…'`, `name := "…"`, `'name' => '…'`, `["name"] = "…"`, also single-quoted inside a
+  JSON string, as in `"export DB_PASSWORD='…'\npsql"`), where a quoted value is never
   one that starts with `, : + . ) ] }` (the quote then closes a string, as in
   `'TOKEN=' + token`) and always ends where a value can end (a space, a separator or a closing
   bracket); the scheme and credential of

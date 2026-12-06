@@ -161,6 +161,19 @@ function redactedFiles(
   });
 }
 
+/** The value with the free text in `fields` withheld. */
+function withheldFields(
+  value: Readonly<Record<string, unknown>>,
+  fields: readonly string[],
+): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(value).map(([key, item]) => [
+      key,
+      fields.includes(key) ? withheld(String(item)) : item,
+    ]),
+  );
+}
+
 /** At most `length` UTF-16 units, never half of a character. */
 function cutText(text: string, length: number): string {
   const end = /[\uD800-\uDBFF]/u.test(text.charAt(length - 1)) ? length - 1 : length;
@@ -239,7 +252,7 @@ export async function createProblemReport(
   });
   // Past the most secrets that can be kept, no text or name is trusted to be free of the rest.
   // A state file that could not be read whole may hold a token that was never learned, which
-  // the student may have pasted anywhere: free text is then withheld too, but names stay.
+  // the student may have pasted into any free text: that text is then withheld too.
   const overflow = secrets.overflow;
   const unlearned = state.some((file) => file.unlearned);
   const redaction: Redaction = {
@@ -247,6 +260,8 @@ export async function createProblemReport(
     name: overflow ? withheld : createNameRedactor(secrets.values),
   };
   const free: Redaction = unlearned ? { ...redaction, text: withheld } : redaction;
+  const withFreeText = (value: Readonly<Record<string, unknown>>, fields: readonly string[]) =>
+    unlearned ? withheldFields(value, fields) : value;
   const stateUnchecked = uncheckedState(state);
   return {
     format: PROBLEM_REPORT_FORMAT,
@@ -256,10 +271,15 @@ export async function createProblemReport(
     message:
       request.message === null ? null : cutText(free.text(request.message), MAX_REPORT_MESSAGE),
     client: redactValue(
-      clientDescription(request, runtime, installRoot, stateRoot),
-      free,
+      withFreeText(clientDescription(request, runtime, installRoot, stateRoot), [
+        "currentDirectory",
+      ]),
+      redaction,
     ) as Record<string, unknown>,
-    server: redactValue(request.server, free) as Record<string, unknown>,
+    server: redactValue(withFreeText(request.server, ["body", "error"]), redaction) as Record<
+      string,
+      unknown
+    >,
     environment: redactEnvironment(runtime.environment, free),
     installation: redactedFiles(
       installation,

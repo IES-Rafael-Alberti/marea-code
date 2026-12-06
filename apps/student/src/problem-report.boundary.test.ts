@@ -169,17 +169,26 @@ describe("createProblemReport", () => {
     expect(JSON.stringify(report)).not.toContain(RUN_TOKEN);
   });
 
-  it("withholds free text, but keeps names, when a credential cannot be read", async () => {
+  it("withholds only free text when a credential cannot be read", async () => {
     // Marea's tokens have no shape of their own: one never learned is only known as a secret
-    // where it is declared, so wherever the student may have pasted it, nothing is trusted.
+    // where it is declared, so no text the student or a server wrote is trusted.
     const stateRoot = folder({
       "credential.json": JSON.stringify({ token: SESSION_TOKEN }),
       "notes.txt": "kept",
     });
     opensLeft.set(join(stateRoot, "credential.json"), 0);
     const report = await createProblemReport(
-      request({ stateRoot, message: `my token ${SESSION_TOKEN}`, server: { origin: "o" } }),
+      request({
+        stateRoot,
+        message: `my token ${SESSION_TOKEN}`,
+        currentDirectory: `/courses/${SESSION_TOKEN}`,
+        server: { origin: "https://teacher.example", status: 500, body: SESSION_TOKEN },
+      }),
       runtime({ environment: { NOTE: SESSION_TOKEN, HOME: "/home/student" } }),
+    );
+    const unreachable = await createProblemReport(
+      request({ stateRoot, server: { origin: "https://teacher.example", error: SESSION_TOKEN } }),
+      runtime(),
     );
     expect(report.state).toEqual([
       { path: "credential.json", bytes: 52, omitted: "excluded" },
@@ -187,9 +196,21 @@ describe("createProblemReport", () => {
     ]);
     expect(report.message).toBe("[redacted]");
     expect(report.environment).toEqual({ HOME: "[redacted]", NOTE: "[redacted]" });
-    expect(report.server).toEqual({ origin: "[redacted]" });
-    expect(report.client.version).toBe("[redacted]");
+    expect(report.server).toEqual({
+      origin: "https://teacher.example",
+      status: 500,
+      body: "[redacted]",
+    });
+    expect(unreachable.server).toEqual({ origin: "https://teacher.example", error: "[redacted]" });
+    expect(report.client).toMatchObject({
+      version: "1.2.3",
+      platform: platform(),
+      osRelease: release(),
+      runtime: process.versions,
+      currentDirectory: "[redacted]",
+    });
     expect(JSON.stringify(report)).not.toContain(SESSION_TOKEN);
+    expect(JSON.stringify(unreachable)).not.toContain(SESSION_TOKEN);
   });
 
   it("trusts free text again once every credential was read", async () => {

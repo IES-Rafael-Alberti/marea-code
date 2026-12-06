@@ -101,6 +101,17 @@ describe("learnSecrets", () => {
     expect(learned(text)).toEqual(["a", "b", "c", "d"].map((letter) => letter.repeat(16)));
   });
 
+  it("learns a value cut off at the end of the text, when it is long enough", () => {
+    expect(learned(`{"a":1}\n{"note":"x","token":"${SECRET}`)).toEqual([SECRET]);
+    expect(learned(`{"token" : "a\\"b${SECRET}`)).toEqual(
+      [`a\\\\\\"b${SECRET}`, `a\\"b${SECRET}`, `a"b${SECRET}`].sort(),
+    );
+    expect(learned(`{"token":"${SECRET.slice(1)}`)).toEqual([]);
+    expect(learned(`{"note":"${SECRET}`)).toEqual([]);
+    expect(learned(`{"token":"${SECRET}\n"}`)).toEqual([]);
+    expect(learned(`{"token":"${SECRET}"}`)).toEqual([SECRET]);
+  });
+
   it("stops once the secrets overflow", () => {
     const secrets = createKnownSecrets();
     secrets.overflow = true;
@@ -123,12 +134,26 @@ describe("learnEnvironmentSecrets", () => {
         GOOGLE_APPLICATION_CREDENTIALS: "/home/ana/.config/gcloud/key.json",
         PASSWORD_STORE_DIR: "C:\\Users\\ana\\password-store",
         CREDENTIALS_DIRECTORY: "\\\\server\\share\\credentials",
-        SPACED_TOKEN: "/not a path but a phrase",
-        RELATIVE_TOKEN: `x/${SECRET}`,
+        api_token_file: "/run/secrets/api-token",
+        TOKEN_HOME: "/home/ana/.tokens",
+        TOKEN_PATH: "/var/lib/token",
+        AWS_SECRET_ACCESS_KEY: "/aB3dE5fG7hI9jK1lM3nO5pQ7rS9tU1vW3xY5zA7",
+        TOKEN_DIR: "/a folder/with spaces",
+        RELATIVE_TOKEN_FILE: `x/${SECRET}`,
+        TOKENDIR: "/home/ana/tokendir",
+        PASSWORD_FILENAME: "/home/ana/password",
       },
       secrets,
     );
-    expect([...secrets.values]).toEqual([SECRET, LONG, "/not a path but a phrase", `x/${SECRET}`]);
+    expect([...secrets.values]).toEqual([
+      SECRET,
+      LONG,
+      "/aB3dE5fG7hI9jK1lM3nO5pQ7rS9tU1vW3xY5zA7",
+      "/a folder/with spaces",
+      `x/${SECRET}`,
+      "/home/ana/tokendir",
+      "/home/ana/password",
+    ]);
   });
 });
 
@@ -172,6 +197,14 @@ describe("createRedactor", () => {
     [`config.secretKey = "a,}]"`, `config.secretKey = "${R}"`],
     [String.raw`{\"password\": \"abc\"}`, String.raw`{\"password\": \"${R}\"}`],
     [String.raw`password = \"abc\"\n`, String.raw`password = \"${R}\"\n`],
+    [
+      String.raw`{"command":"export DB_PASSWORD='hunter2'\npsql -c x","b":"TOKEN='a'"}`,
+      String.raw`{"command":"export DB_PASSWORD='${R}'\npsql -c x","b":"TOKEN='${R}'"}`,
+    ],
+    [
+      String.raw`{"c":"password = 'x'\t","d":"password: 'y'\r","e":"\"TOKEN='z'\""}`,
+      String.raw`{"c":"password = '${R}'\t","d":"password: '${R}'\r","e":"\"TOKEN='${R}'\""}`,
+    ],
     [
       JSON.stringify({ text: "name: 'a' and password: 'x' and const apiKey = env.KEY;" }),
       JSON.stringify({ text: `name: 'a' and password: '${R}' and const apiKey = env.KEY;` }),
@@ -280,6 +313,7 @@ describe("createRedactor", () => {
     `"API_KEY=" + key + " "`,
     String.raw`print(\"Password: \" + pw + \"!\")`,
     String.raw`password = \"x\"y`,
+    String.raw`"export DB_PASSWORD='x'\qy" and "password = 'x'\qy"`,
     JSON.stringify({
       command: `TOKEN="${"a".repeat(1_025)}" and password = "${"b".repeat(1_025)}"`,
     }),
@@ -401,6 +435,19 @@ describe("redactValue", () => {
     });
     expect(Object.keys(value as object)).toEqual([R, `${R} (2)`, `${R} (3)`, "API_KEY=abc"]);
   });
+
+  it("numbers many keys that become the same without slowing down", () => {
+    const secrets = Array.from({ length: 10_000 }, (_, index) => String(index).padStart(16, "k"));
+    const started = performance.now();
+    const value = redactValue(
+      Object.fromEntries(secrets.map((secret) => [secret, 1])),
+      redaction(...secrets),
+    );
+    expect(performance.now() - started).toBeLessThan(5_000);
+    const keys = Object.keys(value as object);
+    expect(keys).toHaveLength(10_000);
+    expect(keys.at(-1)).toBe(`${R} (10000)`);
+  }, 60_000);
 });
 
 describe("redactEnvironment", () => {

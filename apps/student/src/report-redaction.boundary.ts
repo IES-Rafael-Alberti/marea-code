@@ -69,6 +69,11 @@ const SINGLE_QUOTED = String.raw`'${OPENS}[^'"\\\n]{0,1024}'`;
 /** What may follow a value's closing quote in a shell, and in code. */
 const SHELL_END = String.raw`(?=[\s;&|)]|$)`;
 const CODE_END = (quote: string) => String.raw`(?=[\s,;.)\]}>${quote}]|$)`;
+/**
+ * A single-quoted value may also end where the JSON string it is written in has an escape or
+ * ends, as in `"export DB_PASSWORD='x'\npsql"`.
+ */
+const ESCAPED_END = String.raw`(?=\\[nrt"]|")`;
 
 /** Rules that read JSON, whose values are learned as secrets wherever else they appear. */
 const STRUCTURAL = [
@@ -90,12 +95,12 @@ const IN_PLACE = [
   // that shells and JSON give a meaning, so `TOKEN=abc;echo x` keeps `;echo x`. An escaped
   // value, TOKEN=\"…\", is the next rule's.
   new RegExp(
-    String.raw`(?<prefix>(?<![\w$.-])(?<name>${hint("[A-Z0-9_]")}[A-Z][A-Z0-9_]{0,63})=)(?<value>${QUOTED}${SHELL_END}|${SINGLE_QUOTED}${SHELL_END}|[^\s"'\\,;&|)}\]<>\x60]{1,1024})`,
+    String.raw`(?<prefix>(?<![\w$.-])(?<name>${hint("[A-Z0-9_]")}[A-Z][A-Z0-9_]{0,63})=)(?<value>${QUOTED}${SHELL_END}|${SINGLE_QUOTED}(?:${SHELL_END}|${ESCAPED_END})|[^\s"'\\,;&|)}\]<>\x60]{1,1024})`,
     "gu",
   ),
   // name = "…", name: '…', name := "…", 'name' => '…', ["name"] = "…": quoted values only.
   new RegExp(
-    String.raw`(?<prefix>(?<![\w$.-])(?<quote>["']?)(?<name>${hint(String.raw`[\w$.-]`)}[A-Za-z_$][\w$.-]{0,63})\k<quote>\]?[ \t]*(?::=|=>|=|:)[ \t]*)(?<value>${escapedString("{0,1024}", OPENS)}(?=[\s,;.)\]}>"]|\\[nrt]|$)|${QUOTED}${CODE_END("'")}|${SINGLE_QUOTED}${CODE_END('"')})`,
+    String.raw`(?<prefix>(?<![\w$.-])(?<quote>["']?)(?<name>${hint(String.raw`[\w$.-]`)}[A-Za-z_$][\w$.-]{0,63})\k<quote>\]?[ \t]*(?::=|=>|=|:)[ \t]*)(?<value>${escapedString("{0,1024}", OPENS)}(?=[\s,;.)\]}>"]|\\[nrt]|$)|${QUOTED}${CODE_END("'")}|${SINGLE_QUOTED}(?:${CODE_END('"')}|${ESCAPED_END}))`,
     "gu",
   ),
   // Header lines, at the start of a line or a quoted string: the scheme and one credential. The
@@ -131,6 +136,12 @@ function hidden(value: string): string {
   return value.length === 2 * quote.length ? value : `${quote}${REDACTED}${quote}`;
 }
 
+/** A JSON string field whose value runs to the end of the text. */
+const UNTERMINATED = new RegExp(
+  String.raw`(?<![\w\\])"${JSON_NAME}"[ \t]*:[ \t]*"(?<value>(?:[^"\\\n]|\\.)*)$`,
+  "u",
+);
+
 /** Adds the values a text stores in JSON fields with credential names, such as Marea's tokens. */
 export function learnSecrets(text: string, into: KnownSecrets): void {
   for (const pattern of STRUCTURAL)
@@ -141,21 +152,31 @@ export function learnSecrets(text: string, into: KnownSecrets): void {
       const { name, value } = partsOf(match);
       if (secretName(name)) for (const content of contents(value)) addKnownSecret(into, content);
     }
+  // A file cut off inside a value, `{"token":"abc…`, still declares it.
+  // Stryker disable next-line MethodExpression: no match crosses a line, so only the last line
+  // can hold one; reading only that line saves work.
+  const cut = UNTERMINATED.exec(text.slice(text.lastIndexOf("\n") + 1))?.groups;
+  if (cut !== undefined && secretName(String(cut.name))) addKnownSecret(into, String(cut.value));
 }
 
 /**
- * An absolute path without spaces, such as `GOOGLE_APPLICATION_CREDENTIALS` holds: where a
- * credential is, not the credential, and learning it would blank every path under it.
+ * A variable named for a place (`*_FILE`, `*_PATH`, `*_DIR`, `*_DIRECTORY`, `*_HOME`,
+ * `*_CREDENTIALS`) that holds an absolute path without spaces, such as
+ * `GOOGLE_APPLICATION_CREDENTIALS`: where a credential is, not the credential, and learning it
+ * would blank every path under it. Any other value is learned, even one that starts with `/`, as
+ * base64 may.
  */
+const PLACE_NAME = /(?:^|_)(?:FILE|PATH|DIR|DIRECTORY|HOME|CREDENTIALS)$/iu;
 const ABSOLUTE_PATH = /^(?:\/|[A-Za-z]:\\|\\\\)\S*$/u;
+const isPlace = (name: string, value: string) => PLACE_NAME.test(name) && ABSOLUTE_PATH.test(value);
 
-/** Adds the values of environment variables with credential names, except absolute paths. */
+/** Adds the values of environment variables with credential names, except places. */
 export function learnEnvironmentSecrets(
   environment: Readonly<Record<string, string | undefined>>,
   into: KnownSecrets,
 ): void {
   for (const [name, value] of Object.entries(environment))
-    if (value !== undefined && secretName(name) && !ABSOLUTE_PATH.test(value))
+    if (value !== undefined && secretName(name) && !isPlace(name, value))
       addKnownSecret(into, value);
 }
 
@@ -288,10 +309,17 @@ function redactedEntries<T>(
   name: Redactor,
 ): [string, T][] {
   const used = new Set<string>();
+  // The last number given to each name, so many keys that become the same cost no more each.
+  const numbered = new Map<string, number>();
   return entries.map(([key, value]) => {
     const redacted = name(key);
+    let count = numbered.get(redacted) ?? 1;
     let unique = redacted;
-    for (let count = 2; used.has(unique); count += 1) unique = `${redacted} (${String(count)})`;
+    while (used.has(unique)) {
+      count += 1;
+      unique = `${redacted} (${String(count)})`;
+    }
+    numbered.set(redacted, count);
     used.add(unique);
     return [unique, value];
   });
