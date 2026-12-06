@@ -1,9 +1,9 @@
-import { chmodSync } from "node:fs";
+import type * as FileSystem from "node:fs/promises";
 import { arch, hostname, platform, release, version } from "node:os";
-import { join } from "node:path";
+import { join, relative, sep } from "node:path";
 
 import { CURRENT_PROTOCOL_VERSION } from "@marea/protocol";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   createProblemReport,
@@ -12,20 +12,46 @@ import {
   REPORT_FILE_BYTES,
   REPORT_TOTAL_BYTES,
   stateFilter,
+  stateRank,
   type ProblemReportRequest,
   type ProblemReportRuntime,
 } from "./problem-report.boundary.js";
 import { reportFolders } from "./report-folders.fixture.js";
+import { canonicalStateDirectory } from "./student-state-directory.boundary.js";
+
+/** Files the mocked file system refuses to open, though it still measures them. */
+const unopenable = vi.hoisted(() => new Set<string>());
+
+vi.mock("node:fs/promises", async (importOriginal) => {
+  const actual = await importOriginal<typeof FileSystem>();
+  return {
+    ...actual,
+    open: async (path: string, flags: string) => {
+      if (unopenable.has(path)) throw new Error(`EACCES: ${path}`);
+      return actual.open(path, flags);
+    },
+  };
+});
+
+afterEach(() => {
+  unopenable.clear();
+});
 
 const folder = reportFolders("marea-problem-report-");
 
 const SESSION_TOKEN = "S".repeat(40);
 const RUN_TOKEN = "R".repeat(40);
+const ENV_TOKEN = "E".repeat(24);
 
 const runtime = (overrides: Partial<ProblemReportRuntime> = {}): ProblemReportRuntime => ({
   now: () => new Date("2026-12-06T10:11:12.345Z"),
   reportId: () => "report:00000000-0000-4000-8000-000000000001",
-  environment: { HOME: "/home/student", OPENROUTER_API_KEY: "secret", NOTE: SESSION_TOKEN },
+  environment: {
+    HOME: "/home/student",
+    OPENROUTER_API_KEY: "secret",
+    NOTE: SESSION_TOKEN,
+    GITHUB_TOKEN: ENV_TOKEN,
+  },
   user: () => "student",
   ...overrides,
 });
@@ -38,6 +64,7 @@ function request(overrides: Partial<ProblemReportRequest> = {}): ProblemReportRe
     currentDirectory: "/courses/project",
     installRoot: undefined,
     stateRoot: folder(),
+    serverUrl: undefined,
     server: { origin: null },
     ...overrides,
   };
@@ -90,7 +117,12 @@ describe("createProblemReport", () => {
       createdAt: "2026-12-06T10:11:12.345Z",
       message: "It froze",
       server: { origin: "https://teacher.example", status: 200 },
-      environment: { HOME: "/home/student", OPENROUTER_API_KEY: "[redacted]", NOTE: SESSION_TOKEN },
+      environment: {
+        GITHUB_TOKEN: "[redacted]",
+        HOME: "/home/student",
+        OPENROUTER_API_KEY: "[redacted]",
+        NOTE: SESSION_TOKEN,
+      },
       installation: [],
       state: [],
     });
@@ -159,20 +191,72 @@ describe("createProblemReport", () => {
     expect(JSON.stringify(report)).not.toContain(RUN_TOKEN);
   });
 
-  it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
-    "keeps going when a credential cannot be read",
-    async () => {
-      const stateRoot = folder({ "credential.json": JSON.stringify({ token: SESSION_TOKEN }) });
-      chmodSync(join(stateRoot, "credential.json"), 0o000);
-      const report = await createProblemReport(request({ stateRoot }), runtime());
-      expect(report.state).toEqual([{ path: "credential.json", bytes: 52, omitted: "excluded" }]);
-    },
-  );
+  it("keeps going when a credential cannot be read", async () => {
+    const stateRoot = folder({ "credential.json": JSON.stringify({ token: SESSION_TOKEN }) });
+    unopenable.add(join(stateRoot, "credential.json"));
+    const report = await createProblemReport(request({ stateRoot }), runtime());
+    expect(report.state).toEqual([{ path: "credential.json", bytes: 52, omitted: "excluded" }]);
+  });
+
+  it("learns secrets from whole files, even when the report keeps only their end", async () => {
+    const conversation = `${"x".repeat(REPORT_FILE_BYTES)} pasted ${RUN_TOKEN} end`;
+    const stateRoot = folder({
+      "client-log.jsonl": `{"event":"start","detail":"run ${RUN_TOKEN}"}\n`,
+      "session.json": `{"runToken":"${RUN_TOKEN}","conversation":"${conversation}"}`,
+    });
+    const report = await createProblemReport(request({ stateRoot }), runtime());
+    expect(report.state.map((file) => file.truncated)).toEqual([undefined, true]);
+    expect(report.state[1]?.text?.endsWith(' pasted [redacted] end"}')).toBe(true);
+    expect(JSON.stringify(report)).not.toContain(RUN_TOKEN);
+  });
+
+  it("removes the values of credential variables wherever they were copied", async () => {
+    const stateRoot = folder({ "notes.txt": `export GH=${ENV_TOKEN}` });
+    const report = await createProblemReport(
+      request({ stateRoot, message: `my key ${ENV_TOKEN}` }),
+      runtime(),
+    );
+    expect(report.state).toEqual([{ path: "notes.txt", bytes: 34, text: "export GH=[redacted]" }]);
+    expect(report.message).toBe("my key [redacted]");
+  });
+
+  it("puts the state root's files and the current project's folder first", async () => {
+    const serverUrl = "https://teacher.example";
+    // The folder's name does not depend on the state root.
+    const current = relative("/state", canonicalStateDirectory("/state", serverUrl, "/p"))
+      .split(sep)
+      .join("/");
+    const files = {
+      "student/0/session.json": "other",
+      [`${current}/session.json`]: "current",
+      "client-log.jsonl": "log",
+    };
+    const root = folder(files);
+    const ordered = async (url: string | undefined) =>
+      (
+        await createProblemReport(
+          request({ stateRoot: root, serverUrl: url, currentDirectory: "/p" }),
+          runtime(),
+        )
+      ).state.map((file) => file.text);
+    expect(current.startsWith("student/")).toBe(true);
+    expect(await ordered(undefined)).toEqual(["log", "other", "current"]);
+    expect(await ordered(serverUrl)).toEqual(["log", "current", "other"]);
+  });
+
+  it("ranks state paths", () => {
+    const rank = stateRank("student/abc");
+    expect(
+      ["x.json", "student/abc/s.json", "student/abcd/s.json", "student/abc"].map(rank),
+    ).toEqual([0, 1, 2, 2]);
+    expect(stateRank(undefined)("student/abc/s.json")).toBe(2);
+  });
 
   it("shares one content budget between the installation and the state", async () => {
     expect(REPORT_FILE_BYTES).toBe(4 * 1_048_576);
     expect(REPORT_TOTAL_BYTES).toBe(24 * 1_048_576);
-    const big = "i".repeat(REPORT_FILE_BYTES);
+    // Each file, written as a JSON string with its quotes, takes exactly a sixth of the budget.
+    const big = "i".repeat(REPORT_FILE_BYTES - 2);
     const installRoot = folder(
       Object.fromEntries(Array.from({ length: 6 }, (_, index) => [`${String(index)}.txt`, big])),
     );

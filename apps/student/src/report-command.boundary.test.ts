@@ -91,6 +91,7 @@ describe("runReportCommand", () => {
       currentDirectory: "/courses/project",
       installRoot: "/install",
       stateRoot: "/state",
+      serverUrl: SERVER,
       server: probe.description,
     });
     expect(runtime.save).toHaveBeenCalledWith(report, {

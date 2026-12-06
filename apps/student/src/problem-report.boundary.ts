@@ -1,29 +1,33 @@
 import { randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
 import { arch, hostname, platform, release, userInfo, version as osVersion } from "node:os";
-import { join, resolve } from "node:path";
+import { join, relative, resolve, sep } from "node:path";
 
 import { CURRENT_PROTOCOL_VERSION, PROBLEM_REPORT_FORMAT } from "@marea/protocol";
 
 import {
   collectReportFiles,
   contentBytes,
+  readTail,
   type ReportFile,
   type ReportFileFilter,
 } from "./report-files.boundary.js";
 import {
+  createRedactor,
+  learnEnvironmentSecrets,
+  learnSecrets,
   redactEnvironment,
-  redactText,
   redactValue,
-  secretsIn,
 } from "./report-redaction.boundary.js";
+import { canonicalStateDirectory } from "./student-state-directory.boundary.js";
 
 /** Saved reports live here, inside the state root, and are never part of a later report. */
 export const REPORT_DIRECTORY = "reports";
 const CREDENTIAL_FILE = "credential.json";
 export const REPORT_FILE_BYTES = 4 * 1_048_576;
-/** Shared by the installation and the state, well below what a server accepts once encoded. */
+/** Shared by the installation and the state, encoded as JSON, below what a server accepts. */
 export const REPORT_TOTAL_BYTES = 24 * 1_048_576;
+/** Secrets are learned from whole files, however much of them the report keeps. */
+const SECRET_SCAN_BYTES = 20 * 1_048_576;
 /** The longest message a server accepts. */
 export const MAX_REPORT_MESSAGE = 16_384;
 
@@ -36,7 +40,7 @@ export interface ProblemReport {
   readonly client: Readonly<Record<string, unknown>>;
   readonly server: Readonly<Record<string, unknown>>;
   readonly environment: Readonly<Record<string, string>>;
-  /** Paths are relative to `client.installRoot` and `client.stateRoot`. */
+  /** Paths are relative to `client.installRoot` and `client.stateRoot`, most useful first. */
   readonly installation: readonly ReportFile[];
   readonly state: readonly ReportFile[];
 }
@@ -49,6 +53,8 @@ export interface ProblemReportRequest {
   /** The managed installation folder, or undefined when Marea runs without one. */
   readonly installRoot: string | undefined;
   readonly stateRoot: string;
+  /** The selected server, whose state for the current project comes first. */
+  readonly serverUrl: string | undefined;
   /** What the server answered, or `{ origin: null }` when there is no server to ask. */
   readonly server: Readonly<Record<string, unknown>>;
 }
@@ -79,17 +85,40 @@ export const stateFilter: ReportFileFilter = (path) => {
   return path.split("/").at(-1) === CREDENTIAL_FILE ? "list" : "read";
 };
 
-/** Saved credentials, read only so their values can be removed wherever else they appear. */
-async function credentialSecrets(root: string, files: readonly ReportFile[]): Promise<string[]> {
-  const secrets: string[] = [];
-  for (const file of files.filter(({ omitted }) => omitted === "excluded")) {
+/**
+ * The state root's own files (settings, server, logs) first, then the folder of the current
+ * project on the selected server, then every other project.
+ */
+export function stateRank(current: string | undefined): (path: string) => number {
+  return (path) => {
+    if (!path.includes("/")) return 0;
+    return current !== undefined && path.startsWith(`${current}/`) ? 1 : 2;
+  };
+}
+
+/** The current project's state folder, relative to the state root, without moving anything. */
+function currentStateFolder(request: ProblemReportRequest, stateRoot: string): string | undefined {
+  if (request.serverUrl === undefined) return undefined;
+  const directory = canonicalStateDirectory(stateRoot, request.serverUrl, request.currentDirectory);
+  return relative(stateRoot, directory).split(sep).join("/");
+}
+
+/** Every secret in the collected files, read whole up to a bound, whatever the report keeps. */
+async function learnFileSecrets(
+  root: string,
+  files: readonly ReportFile[],
+  into: Set<string>,
+): Promise<void> {
+  for (const file of files) {
     try {
-      secrets.push(...secretsIn(await readFile(join(root, file.path), "utf8")));
+      learnSecrets(
+        (await readTail(join(root, file.path), SECRET_SCAN_BYTES)).content.toString(),
+        into,
+      );
     } catch {
-      // A credential that cannot be read cannot leak either.
+      // A file that cannot be read cannot leak either.
     }
   }
-  return secrets;
 }
 
 function currentUser(runtime: ProblemReportRuntime): string | null {
@@ -134,36 +163,38 @@ export async function createProblemReport(
   const installation =
     installRoot === null
       ? []
-      : await collectReportFiles(installRoot, installationFilter, {
-          fileBytes: REPORT_FILE_BYTES,
-          totalBytes: REPORT_TOTAL_BYTES,
+      : await collectReportFiles(installRoot, {
+          filter: installationFilter,
+          rank: () => 0,
+          limits: { fileBytes: REPORT_FILE_BYTES, totalBytes: REPORT_TOTAL_BYTES },
         });
-  const state = await collectReportFiles(stateRoot, stateFilter, {
-    fileBytes: REPORT_FILE_BYTES,
-    totalBytes: REPORT_TOTAL_BYTES - contentBytes(installation),
+  const state = await collectReportFiles(stateRoot, {
+    filter: stateFilter,
+    rank: stateRank(currentStateFolder(request, stateRoot)),
+    limits: {
+      fileBytes: REPORT_FILE_BYTES,
+      totalBytes: REPORT_TOTAL_BYTES - contentBytes(installation),
+    },
   });
-  const secrets = await credentialSecrets(stateRoot, state);
-  for (const file of [...installation, ...state])
-    if (file.text !== undefined) secrets.push(...secretsIn(file.text));
+  const secrets = new Set<string>();
+  if (installRoot !== null) await learnFileSecrets(installRoot, installation, secrets);
+  await learnFileSecrets(stateRoot, state, secrets);
+  learnEnvironmentSecrets(runtime.environment, secrets);
+  const redact = createRedactor(secrets);
   const redactFiles = (files: readonly ReportFile[]) =>
-    files.map((file) =>
-      file.text === undefined ? file : { ...file, text: redactText(file.text, secrets) },
-    );
+    files.map((file) => (file.text === undefined ? file : { ...file, text: redact(file.text) }));
   return {
     format: PROBLEM_REPORT_FORMAT,
     formatVersion: 1,
     reportId: runtime.reportId(),
     createdAt: runtime.now().toISOString(),
-    message:
-      request.message === null
-        ? null
-        : redactText(request.message, secrets).slice(0, MAX_REPORT_MESSAGE),
+    message: request.message === null ? null : redact(request.message).slice(0, MAX_REPORT_MESSAGE),
     client: redactValue(
       clientDescription(request, runtime, installRoot, stateRoot),
-      secrets,
+      redact,
     ) as Record<string, unknown>,
-    server: redactValue(request.server, secrets) as Record<string, unknown>,
-    environment: redactEnvironment(runtime.environment, secrets),
+    server: redactValue(request.server, redact) as Record<string, unknown>,
+    environment: redactEnvironment(runtime.environment, redact),
     installation: redactFiles(installation),
     state: redactFiles(state),
   };

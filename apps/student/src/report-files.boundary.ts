@@ -12,13 +12,21 @@ export interface ReportFile {
   readonly omitted?: "binary" | "budget" | "excluded" | "unreadable";
 }
 
-export interface ReportFileLimits {
+interface ReportFileLimits {
   readonly fileBytes: number;
+  /** What the content of every collected file may add to the report, encoded as JSON. */
   readonly totalBytes: number;
 }
 
 /** What to do with a path relative to the collected folder: read it, list it only, or skip it. */
 export type ReportFileFilter = (path: string) => "read" | "list" | "skip";
+
+export interface ReportFileSelection {
+  readonly filter: ReportFileFilter;
+  /** Lower ranks are read first, so they keep their content when the budget runs out. */
+  readonly rank: (path: string) => number;
+  readonly limits: ReportFileLimits;
+}
 
 interface Found {
   readonly path: string;
@@ -52,7 +60,7 @@ async function walkFolder(root: string, path: string): Promise<Found[]> {
 }
 
 /** Reads the last `limit` bytes, where logs keep their newest records. */
-async function readTail(
+export async function readTail(
   path: string,
   limit: number,
 ): Promise<{ bytes: number; content: Buffer; truncated: boolean }> {
@@ -60,13 +68,15 @@ async function readTail(
   try {
     const { size } = await handle.stat();
     const length = Math.min(size, limit);
-    const content = Buffer.alloc(length);
-    await handle.read(content, 0, length, size - length);
-    return { bytes: size, content, truncated: size > limit };
+    const { bytesRead, buffer } = await handle.read(Buffer.alloc(length), 0, length, size - length);
+    return { bytes: size, content: buffer.subarray(0, bytesRead), truncated: size > limit };
   } finally {
     await handle.close();
   }
 }
+
+/** What a text adds to the report once written as a JSON string. */
+export const encodedBytes = (text: string): number => Buffer.byteLength(JSON.stringify(text));
 
 async function readEntry(
   root: string,
@@ -82,8 +92,9 @@ async function readEntry(
   }
   const { bytes, content, truncated } = tail;
   if (content.includes(0)) return { path, bytes, omitted: "binary" };
-  if (content.length > available) return { path, bytes, omitted: "budget" };
-  return { path, bytes, text: content.toString("utf8"), ...(truncated ? { truncated } : {}) };
+  const text = content.toString("utf8");
+  if (encodedBytes(text) > available) return { path, bytes, omitted: "budget" };
+  return { path, bytes, text, ...(truncated ? { truncated } : {}) };
 }
 
 async function listedEntry(root: string, path: string): Promise<ReportFile> {
@@ -94,19 +105,18 @@ async function listedEntry(root: string, path: string): Promise<ReportFile> {
   }
 }
 
-/** The bytes of file content a list of collected files carries. */
+/** What the content of a list of collected files adds to the report, encoded as JSON. */
 export const contentBytes = (files: readonly ReportFile[]): number =>
-  files.reduce((total, file) => total + Buffer.byteLength(file.text ?? ""), 0);
+  files.reduce((total, file) => total + (file.text === undefined ? 0 : encodedBytes(file.text)), 0);
 
 /**
- * Every file under `root` the filter keeps, in a stable order. Listed files keep their size only;
- * once the total budget is spent, the remaining files are listed without content. A missing
- * folder has no files.
+ * Every file under `root` the filter keeps, the lowest rank first and then by path. Listed files
+ * keep their size only; once the budget is spent, the remaining files are listed without
+ * content. A missing folder has no files.
  */
 export async function collectReportFiles(
   root: string,
-  filter: ReportFileFilter,
-  limits: ReportFileLimits,
+  selection: ReportFileSelection,
 ): Promise<readonly ReportFile[]> {
   let found: Found[];
   try {
@@ -114,15 +124,17 @@ export async function collectReportFiles(
   } catch {
     return [];
   }
+  const kept = found
+    .map((entry) => ({ ...entry, decision: selection.filter(entry.path) }))
+    .filter(({ decision }) => decision !== "skip")
+    .sort((left, right) => selection.rank(left.path) - selection.rank(right.path));
   const files: ReportFile[] = [];
-  let available = limits.totalBytes;
-  for (const { path, unreadable } of found) {
-    const decision = filter(path);
-    if (decision === "skip") continue;
+  let available = selection.limits.totalBytes;
+  for (const { path, unreadable, decision } of kept) {
     if (unreadable) files.push({ path, bytes: 0, omitted: "unreadable" });
     else if (decision === "list") files.push(await listedEntry(root, path));
     else {
-      const file = await readEntry(root, path, available, limits.fileBytes);
+      const file = await readEntry(root, path, available, selection.limits.fileBytes);
       available -= contentBytes([file]);
       files.push(file);
     }

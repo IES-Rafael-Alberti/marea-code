@@ -175,6 +175,7 @@ async function createAndDeliver(
     currentDirectory: options.currentDirectory,
     installRoot: options.installRoot,
     stateRoot: options.stateRoot,
+    serverUrl,
     server: probe?.description ?? { origin: null },
   });
   const path = await runtime.save(report, {
