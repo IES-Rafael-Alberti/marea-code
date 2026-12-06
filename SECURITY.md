@@ -134,15 +134,19 @@ sensitive as the student's conversation plus their computer's environment.
 The teacher server accepts reports without a valid session so that a student who cannot
 sign in can still send one. Such reports are marked unidentified and cost less: at most
 4 MiB compressed and 16 MiB decompressed, three uploads at a time and one per remote
-address, 20 uploads per remote address and hour (stored reports plus uploads that failed),
-and 16 MiB and 200 reports in total, which a signed-in student's report may reclaim.
-Signed-in students have their own two upload slots, 16 MiB / 32 MiB per report, 30 reports
-a day and 20 MiB of stored reports each; a student's new report replaces that student's
-oldest ones first. An upload that sends nothing for 15 seconds is abandoned, as is one still
-arriving after 5 minutes (2 minutes without a session). All reports together are limited to
-64 MiB and 1000 reports, and no report is accepted once the database's pages in use would
-pass 192 MiB, so backups stay below their 256 MiB limit. Refusals for lack of room are
-logged to standard error with their reason and without report content.
+address, 30 uploads per remote address and hour, and 16 MiB and 200 reports in total, which
+a signed-in student's report may reclaim. While that share is full, unidentified bodies are
+refused unread. Signed-in students have their own two upload slots, 16 MiB / 32 MiB per
+report, 60 uploads a day and 20 MiB and 40 stored reports each; a student's new report
+replaces that student's own reports older than 24 hours first, never more recent ones.
+Every upload whose body is read counts against its sender whatever its outcome, retries
+included. These counts are kept in memory, for at most 10,000 senders of each kind, and a
+restart resets them. An upload that sends nothing for 15 seconds is abandoned, as is one
+still arriving after 5 minutes (2 minutes without a session). All reports together are
+limited to 64 MiB and 1000 reports, and no report is accepted once the database's pages in
+use would pass 192 MiB, so backups stay below their 256 MiB limit. Refusals for lack of room
+and deleted reports are logged to standard error, at most one line per reason and minute,
+without report content.
 
 The recorded address comes from the listener, never from a header, so a client cannot
 choose it. Behind the documented reverse proxy, or a school NAT, every sender shares one
