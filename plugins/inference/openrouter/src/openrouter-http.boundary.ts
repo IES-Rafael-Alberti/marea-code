@@ -29,6 +29,8 @@ const metadataText = (length: number) =>
 
 const chunkSchema = z
   .object({
+    // The generation id of the response, the reference OpenRouter support and logs know it by.
+    id: metadataText(128),
     provider: metadataText(128),
     model: metadataText(256),
     choices: z
@@ -73,6 +75,7 @@ const chunkSchema = z
         ? {}
         : { origin: { provider: chunk.provider, model: chunk.model } }),
       ...(chunk.error === undefined ? {} : { errorCode: safeCode(chunk.error.code) }),
+      ...(chunk.id === undefined ? {} : { reference: chunk.id }),
       usage:
         chunk.usage == null
           ? undefined
