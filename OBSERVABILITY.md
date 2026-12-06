@@ -193,28 +193,50 @@ every ten minutes until a check succeeds again, so a long outage stays a few lin
 
 Servers on database schema 19 announce `marea.reports` and accept one complete problem
 report per `POST /v1/reports`: the client's report as gzip-compressed JSON
-(`application/gzip`), at most 16 MiB compressed and 32 MiB decompressed. The server reads
-the body as it arrives and stops at either limit (`413`); a wrong content type answers `415`
-and anything that is not gzip, UTF-8 JSON or a valid report envelope answers `400`. Only the
-envelope (`format`, `formatVersion`, `reportId`, `createdAt`, `message`) is checked; the rest
-is stored exactly as sent. `client.version` and `client.platform`, when they are texts of at
-most 128 characters, are indexed beside it.
+(`application/gzip`). Only the envelope (`format`, `formatVersion`, `reportId`, `createdAt`,
+`message`) is checked; the rest is stored exactly as sent. `client.version` and
+`client.platform`, when they are texts of at most 128 characters, are indexed beside it.
 
 A valid student `Authorization: Bearer` session attaches the report to that student, the
 selected class and the student's most recently active session. A missing, invalid, expired
 or teacher credential never rejects the report: it is stored as unidentified and the receipt
-says `identified: false`. Each report records the server's UTC reception time and the
-address the listener saw (the proxy's address behind a proxy).
+says `identified: false`. So is a report whose student account was deleted while it was
+being sent. Each report records the server's UTC reception time and the address the listener
+saw. Behind a reverse proxy or a school NAT that is the proxy's or router's address, shared
+by everyone behind it; the server never trusts a forwarded-address header.
 
-Sending the same `reportId` again returns the original receipt; a different report under an
-existing `reportId` answers `409`. Limits, checked in the same transaction as the write:
+The server reads the body as it arrives and stops at the first limit it passes:
 
-| Limit                                   | Value                   | Answer                           |
-| --------------------------------------- | ----------------------- | -------------------------------- |
-| Unidentified reports per remote address | 10 per rolling hour     | `429 request.invalid`, retryable |
-| Reports per signed-in student           | 30 per rolling 24 hours | `429 request.invalid`, retryable |
-| Compressed size of all stored reports   | 64 MiB                  | `503 server.error`, retryable    |
-| Uploads read at the same time           | 2                       | `503 server.error`, retryable    |
+| Upload                                           | Signed-in student | Without a session |
+| ------------------------------------------------ | ----------------- | ----------------- |
+| Compressed body (`413`)                          | 16 MiB            | 4 MiB             |
+| Decompressed report (`413`)                      | 32 MiB            | 16 MiB            |
+| Time for the whole body (`408`, retryable)       | 60 s              | 60 s              |
+| Uploads read at the same time (`503`, retryable) | 2                 | 1                 |
+
+A `Content-Length` that is not plain digits, or that differs from the body, answers `400`,
+as does anything that is not gzip, UTF-8 JSON or a valid report envelope; a wrong content
+type answers `415`. Sending the same `reportId` again returns the original receipt; a
+different report under an existing `reportId` answers `409`.
+
+Stored reports have these limits, checked in the same transaction as the write. A report
+counts its compressed body, its message in UTF-8 bytes and 1 KiB for the other columns.
+
+| Limit                                                  | Value                   | Answer                           |
+| ------------------------------------------------------ | ----------------------- | -------------------------------- |
+| Unidentified reports per remote address                | 20 per rolling hour     | `429 request.invalid`, retryable |
+| Reports per signed-in student                          | 30 per rolling 24 hours | `429 request.invalid`, retryable |
+| Unidentified reports, all together                     | 16 MiB and 200 reports  | `503 server.error`, retryable    |
+| All reports together                                   | 64 MiB and 1000 reports | `503 server.error`, retryable    |
+| Database pages in use, so a backup stays below 256 MiB | 192 MiB                 | `503 server.error`, retryable    |
+
+A sender already over its rate limit is refused before its body is read, even when it is
+resending a report the server already has; the client keeps its local copy either way. When
+a signed-in student's report does not fit in the 64 MiB or 1000 reports, the oldest
+unidentified reports are deleted until it fits; it is refused only when the students'
+reports alone fill them. Unidentified reports never delete anything. The per-address count
+is a courtesy to a whole classroom behind one address: the 16 MiB share is what keeps
+anonymous senders from taking the students' room.
 
 Reports are kept 30 days after reception. Older ones are deleted when a report arrives and
 when the server starts. The teacher's daily bundle reads them by reception interval; nothing

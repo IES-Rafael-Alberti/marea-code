@@ -132,14 +132,24 @@ sends the report; the server does not inspect or redact it again. Treat a report
 sensitive as the student's conversation plus their computer's environment.
 
 The teacher server accepts reports without a valid session so that a student who cannot
-sign in can still send one. Such reports are marked unidentified, are limited to 10 per
-remote address and hour, and share the server-wide 64 MiB storage cap and the 16 MiB
-compressed / 32 MiB decompressed size limits with identified reports (30 per student and
-day). A client cannot choose the recorded address: it comes from the listener, never from a
-header. Reports are stored compressed in the application database, so they follow its file
-protection, backups and restores; they are deleted 30 days after reception, and deleting a
-student account deletes the reports attached to it. Unidentified reports stay until their 30
-days end.
+sign in can still send one. Such reports are marked unidentified and cost less: at most
+4 MiB compressed and 16 MiB decompressed, one upload at a time, 20 per remote address and
+hour, and 16 MiB and 200 reports in total, which a signed-in student's report may reclaim.
+Signed-in students have their own two upload slots, 16 MiB / 32 MiB per report and 30
+reports a day. Every upload must arrive within 60 seconds. All reports together are limited
+to 64 MiB and 1000 reports, and no report is accepted once the database's pages in use
+would pass 192 MiB, so backups stay below their 256 MiB limit.
+
+The recorded address comes from the listener, never from a header, so a client cannot
+choose it. Behind the documented reverse proxy, or a school NAT, every sender shares one
+address and therefore one hourly count; the anonymous byte and report share, not the
+address, is the protection that holds there.
+
+Reports are stored compressed in the application database, so they follow its file
+protection, backups and restores. They are deleted 30 days after reception. Session
+retention deletes the reports sent during each deleted session, and deleting a student
+account deletes every report attached to it. Unidentified reports stay until their 30 days
+end or a student's report needs their room.
 
 ## Private state file protection
 
