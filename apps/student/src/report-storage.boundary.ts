@@ -25,7 +25,7 @@ const production: ReportStorageRuntime = {
   createDirectory: (path) => mkdir(path, { recursive: true, mode: 0o700 }),
   write: writePrivateFileAtomically,
   list: (path) => readdir(path),
-  remove: (path) => rm(path, { force: true }),
+  remove: (path) => rm(path),
 };
 
 const reportFileName = (report: ProblemReport) =>
@@ -80,6 +80,8 @@ export type SavedReport =
 export async function readSavedReport(path: string): Promise<SavedReport> {
   try {
     const text = await readPrivateTextFile(resolve(path), MAX_PROBLEM_REPORT_BYTES);
+    // Stryker disable next-line ConditionalExpression: JSON.parse(null) reads null, which is no
+    // report either.
     if (text === null) return { kind: "invalid" };
     const parsed = ProblemReportEnvelopeSchema.safeParse(JSON.parse(text));
     return parsed.success ? { kind: "report", report: parsed.data } : { kind: "invalid" };

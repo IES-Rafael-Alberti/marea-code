@@ -100,6 +100,7 @@ function announcedCapabilities(status: number, body: string): readonly string[] 
   }
 }
 
+// Stryker disable BlockStatement: an empty catch also returns undefined.
 /** The server's origin, under the same rules as every other request to it. */
 function serverBase(serverUrl: string): URL | undefined {
   try {
@@ -108,6 +109,7 @@ function serverBase(serverUrl: string): URL | undefined {
     return undefined;
   }
 }
+// Stryker restore BlockStatement
 
 export async function probeReportServer(
   serverUrl: string,
@@ -150,6 +152,7 @@ export async function probeReportServer(
  * The session token saved for this server and project, so the teacher sees whose report it is.
  * A missing or damaged credential sends the report without one.
  */
+// Stryker disable BlockStatement: an empty catch also returns undefined.
 export async function savedSessionToken(
   stateRoot: string,
   serverUrl: string,
@@ -165,20 +168,23 @@ export async function savedSessionToken(
     return undefined;
   }
 }
+// Stryker restore BlockStatement
 
 type TrimmableFile = Record<string, unknown>;
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
-
 /** The files whose content can be left out, the least useful (the last collected) first. */
 function trimmableFiles(report: unknown): TrimmableFile[] {
-  if (!isRecord(report)) return [];
-  const files = (section: unknown) =>
-    (Array.isArray(section) ? section : [])
-      .filter((file): file is TrimmableFile => isRecord(file) && typeof file.text === "string")
-      .reverse();
-  return [...files(report.state), ...files(report.installation)];
+  const sections = report as { readonly state?: unknown; readonly installation?: unknown } | null;
+  const files = (section: unknown): TrimmableFile[] =>
+    Array.isArray(section)
+      ? section
+          .filter(
+            (file): file is TrimmableFile =>
+              typeof (file as { readonly text?: unknown } | null)?.text === "string",
+          )
+          .reverse()
+      : [];
+  return [...files(sections?.state), ...files(sections?.installation)];
 }
 
 /** Leaves out the content of files, least useful first, until about `excess` bytes are gone. */
@@ -330,12 +336,11 @@ export async function uploadProblemReport(
     [PROBLEM_REPORT_ID_HEADER]: reportId,
     ...(request.token === undefined ? {} : { authorization: `Bearer ${request.token}` }),
   };
+  const signal = AbortSignal.timeout(UPLOAD_TIMEOUT_MS);
+  const outgoing = createBinaryRequest(base, PROBLEM_REPORT_PATH, fitted.body, headers, signal);
   let response: Response;
   try {
-    const signal = AbortSignal.timeout(UPLOAD_TIMEOUT_MS);
-    response = await runtime.fetch(
-      createBinaryRequest(base, PROBLEM_REPORT_PATH, fitted.body, headers, signal),
-    );
+    response = await runtime.fetch(outgoing);
   } catch (error) {
     return failedDelivery(error);
   }

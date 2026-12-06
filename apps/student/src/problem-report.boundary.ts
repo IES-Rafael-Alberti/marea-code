@@ -109,6 +109,8 @@ export const stateFilter: ReportFileFilter = (path) => {
 export function stateRank(current: string | undefined): (path: string) => number {
   return (path) => {
     if (!path.includes("/")) return 0;
+    // Stryker disable next-line ConditionalExpression: without a current folder the prefix would
+    // be "undefined/", which no state folder is called.
     return current !== undefined && path.startsWith(`${current}/`) ? 1 : 2;
   };
 }
@@ -144,6 +146,7 @@ function redactedFiles(
 ): ReportFile[] {
   // Only what a saved report holds: never the lead-in or what was learned. A collected file
   // without content always says why, so the default is never used.
+  // Stryker disable next-line StringLiteral: the default only satisfies the types.
   return files.map(({ path, bytes, text, truncated, omitted = "unreadable", leadIn }) => {
     if (text === undefined) return { path, bytes, omitted };
     if (unchecked(path)) return { path, bytes, omitted: "unchecked" };
@@ -198,6 +201,8 @@ export async function createProblemReport(
     learnSecrets(text, secrets);
     return !secrets.overflow;
   };
+  // Stryker disable ConditionalExpression,ArrowFunction: a missing installation folder has no
+  // files either way, and one rank for every file keeps their order whatever it returns.
   const installation =
     installRoot === null
       ? []
@@ -208,6 +213,7 @@ export async function createProblemReport(
           learn,
           scan: limits.scan,
         });
+  // Stryker restore ConditionalExpression,ArrowFunction
   const state = await collectReportFiles(stateRoot, {
     filter: stateFilter,
     rank: stateRank(currentStateFolder(request, stateRoot)),

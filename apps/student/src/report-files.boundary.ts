@@ -229,11 +229,13 @@ async function listedEntry(
   } catch {
     return { path, bytes: 0, omitted: "unreadable", ...unlearned(learn) };
   }
+  const listed: ReportFile = { path, bytes, omitted: "excluded" };
+  if (learn === undefined) return listed;
   try {
-    if (learn !== undefined) await scanFile(join(root, path), 0, learn, scan);
-    return { path, bytes, omitted: "excluded" };
+    await scanFile(join(root, path), 0, learn, scan);
+    return listed;
   } catch {
-    return { path, bytes, omitted: "excluded", ...unlearned(learn) };
+    return { ...listed, unlearned: true };
   }
 }
 

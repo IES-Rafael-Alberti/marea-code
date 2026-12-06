@@ -23,11 +23,11 @@ export const REDACTED = "[redacted]";
 
 const SECRET_WORD =
   /token(?!s)|secret|passw(?:or)?d|(?<![a-z0-9])pwd(?![a-z0-9])|api[_-]?key|authorization|credential|private[_-]?key|access[_-]?key/iu;
-/** Names that look like credentials but hold ids, URLs, counts or the working directory. */
+/**
+ * Names that look like credentials but hold ids, URLs, counts or the working directory. Marea's
+ * ids `key`, `eventKeys` and `idempotencyKey` need no entry: a bare `key` is no credential word.
+ */
 const NOT_SECRET = new Set([
-  "key",
-  "eventKeys",
-  "idempotencyKey",
   "tokenBasis",
   "authorizationUrl",
   "inputTokenCeiling",
@@ -82,9 +82,10 @@ const STRUCTURAL = [
 /** Rules that remove a value where it stands, and nowhere else. */
 const IN_PLACE = [
   // UPPER_NAME=value; a quoted value ends the assignment, a bare one stops before punctuation
-  // that shells and JSON give a meaning, so `TOKEN=abc;echo x` keeps `;echo x`.
+  // that shells and JSON give a meaning, so `TOKEN=abc;echo x` keeps `;echo x`. An escaped
+  // value, TOKEN=\"…\", is the next rule's.
   new RegExp(
-    String.raw`(?<prefix>(?<![\w$.-])(?<name>${hint("[A-Z0-9_]")}[A-Z][A-Z0-9_]{0,63})=)(?<value>${escapedString("{0,1024}")}|${QUOTED}(?=[\s;&|)]|$)|${SINGLE_QUOTED}|[^\s"'\\,;&|)}\]<>\x60]{1,1024})`,
+    String.raw`(?<prefix>(?<![\w$.-])(?<name>${hint("[A-Z0-9_]")}[A-Z][A-Z0-9_]{0,63})=)(?<value>${QUOTED}(?=[\s;&|)]|$)|${SINGLE_QUOTED}|[^\s"'\\,;&|)}\]<>\x60]{1,1024})`,
     "gu",
   ),
   // name = "…", name: '…', name := "…", 'name' => '…', ["name"] = "…": quoted values only.
@@ -105,6 +106,8 @@ interface Parts {
 }
 
 const partsOf = (match: RegExpExecArray) => match.groups as unknown as Parts;
+// Stryker disable next-line Regex: every quoted value starts with its quote, and an unquoted one
+// holds none.
 const openingQuote = (value: string) => /^(?:\\"|["'])/u.exec(value)?.[0] ?? "";
 
 /** The secret texts of a value: each string of an array, or the value without its quotes. */
@@ -127,6 +130,8 @@ function hidden(value: string): string {
 export function learnSecrets(text: string, into: KnownSecrets): void {
   for (const pattern of STRUCTURAL)
     for (const match of text.matchAll(pattern)) {
+      // Stryker disable next-line ConditionalExpression: after an overflow nothing more is kept
+      // either way; this only stops reading.
       if (into.overflow) return;
       const { name, value } = partsOf(match);
       if (secretName(name)) for (const content of contents(value)) addKnownSecret(into, content);
@@ -149,6 +154,8 @@ function rule(pattern: RegExp, replace: (match: RegExpExecArray) => string): Pas
   return function* (text) {
     for (const match of text.matchAll(pattern)) {
       const replacement = replace(match);
+      // Stryker disable next-line ConditionalExpression: a replacement equal to its match changes
+      // nothing; skipping it only saves work.
       if (replacement !== match[0])
         yield { start: match.index, end: match.index + match[0].length, text: replacement };
     }
@@ -177,9 +184,10 @@ const RULES: readonly Pass[] = [
     /(?<![\w-])(?:sk-[\w-]{16,1024}|gh[pousr]_[A-Za-z0-9]{36,255}|github_pat_\w{22,255}|AIza[\w-]{35}|hf_[A-Za-z0-9]{30,255}|xox[abpr]-[A-Za-z0-9-]{10,255}|eyJ[\w-]{4,4096}\.eyJ[\w-]{4,4096}\.[\w-]{0,4096})(?![\w-])/gu,
     () => REDACTED,
   ),
-  // scheme://user:password@, scheme://:password@ and a token alone, scheme://<token>@.
+  // scheme://user:password@, scheme://:password@ and a token alone, scheme://<token>@. The
+  // scheme stays as it is, so only its last letter is matched.
   rule(
-    /(?<![\w+.-])([a-z][\w+.-]{0,31}:\/\/)(?:[^\s/?#@:"'\\]{0,256}:[^\s/?#@"'\\]{0,1024}|[\w.~+=-]{16,1024})@/giu,
+    /([a-z]:\/\/)(?:[^\s/?#@:"'\\]{0,256}:[^\s/?#@"'\\]{0,1024}|[\w.~+=-]{16,1024})@/giu,
     ([, scheme]) => `${String(scheme)}${REDACTED}@`,
   ),
 ];
@@ -223,6 +231,7 @@ export function createRedactor(secrets: ReadonlySet<string>): Redactor {
 export const withheld: Redactor = (text) => (text === "" ? text : REDACTED);
 
 /** Every text inside a JSON-like value, redacted; values under credential names go. */
+// Stryker disable next-line StringLiteral: no other default is a credential name either.
 export function redactValue(value: unknown, redact: Redactor, field = ""): unknown {
   if (typeof value === "string")
     return secretName(field) && value !== "" ? REDACTED : redact(value);

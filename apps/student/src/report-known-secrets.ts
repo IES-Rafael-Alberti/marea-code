@@ -40,6 +40,7 @@ function addVariant(into: KnownSecrets, value: string): void {
   into.characters += value.length;
 }
 
+// Stryker disable BlockStatement: an empty catch also returns undefined.
 function decoded(value: string): string | undefined {
   try {
     return JSON.parse(`"${value}"`) as string;
@@ -47,6 +48,7 @@ function decoded(value: string): string | undefined {
     return undefined;
   }
 }
+// Stryker restore BlockStatement
 
 /** Keeps a secret as found, as written inside a JSON string, and as decoded from one. */
 export function addKnownSecret(into: KnownSecrets, value: string): void {
@@ -69,8 +71,10 @@ export function knownSecretMatcher(
   replacement: string,
 ): (text: string) => Iterable<Replacement> {
   const byPrefix = new Map<string, string[]>();
-  // A quick filter on the first two characters, before a prefix is cut and looked up.
+  // A quick filter on the first two characters, before a prefix is cut and looked up. It only
+  // saves work: the prefix map alone finds the same secrets.
   const pairs = new Uint8Array(65_536);
+  // Stryker disable next-line ArrowFunction: a constant pair lets every place through the filter.
   const pair = (text: string, at: number) =>
     ((text.charCodeAt(at) & 255) << 8) | (text.charCodeAt(at + 1) & 255);
   for (const secret of [...secrets].sort((left, right) => right.length - left.length)) {
@@ -80,8 +84,12 @@ export function knownSecretMatcher(
     else shared.push(secret);
     pairs[pair(secret, 0)] = 1;
   }
+  // Stryker disable next-line ConditionalExpression: without secrets the scan finds nothing
+  // either way; this only saves walking the text.
+  if (secrets.size === 0) return () => [];
   return function* (text) {
     for (let at = 0; at + MIN_SECRET_LENGTH <= text.length; at += 1) {
+      // Stryker disable next-line ConditionalExpression: the filter only saves work.
       if (pairs[pair(text, at)] === 0) continue;
       const found = byPrefix
         .get(text.slice(at, at + MIN_SECRET_LENGTH))
