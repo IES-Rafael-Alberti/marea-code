@@ -68,9 +68,12 @@ const escapedString = (most: string, opens = "") =>
 const QUOTED = String.raw`"${OPENS}(?:[^"\\\n]|\\.){0,1024}"`;
 /** A single-quoted value, never across a double quote or backslash of the text around it. */
 const SINGLE_QUOTED = String.raw`'${OPENS}[^'"\\\n]{0,1024}'`;
-/** What may follow a value's closing quote in a shell, and in code. */
+/**
+ * What may follow a value's closing quote in a shell, and in code; in code, also the other quote,
+ * of a string the assignment is written in (a double one is the escaped end below).
+ */
 const SHELL_END = String.raw`(?=[\s;&|)]|$)`;
-const CODE_END = (quote: string) => String.raw`(?=[\s,;.)\]}>${quote}]|$)`;
+const CODE_END = String.raw`(?=[\s,;.)\]}>]|$)`;
 /**
  * A single-quoted value may also end where the JSON string it is written in has an escape or
  * ends, as in `"export DB_PASSWORD='x'\npsql"`.
@@ -102,7 +105,7 @@ const IN_PLACE = [
   ),
   // name = "…", name: '…', name := "…", 'name' => '…', ["name"] = "…": quoted values only.
   new RegExp(
-    String.raw`(?<prefix>(?<![\w$.-])(?<quote>["']?)(?<name>${hint(String.raw`[\w$.-]`)}[A-Za-z_$][\w$.-]{0,63})\k<quote>\]?[ \t]*(?::=|=>|=|:)[ \t]*)(?<value>${escapedString("{0,1024}", OPENS)}(?=[\s,;.)\]}>"]|\\[nrt]|$)|${QUOTED}${CODE_END("'")}|${SINGLE_QUOTED}(?:${CODE_END('"')}|${ESCAPED_END}))`,
+    String.raw`(?<prefix>(?<![\w$.-])(?<quote>["']?)(?<name>${hint(String.raw`[\w$.-]`)}[A-Za-z_$][\w$.-]{0,63})\k<quote>\]?[ \t]*(?::=|=>|=|:)[ \t]*)(?<value>${escapedString("{0,1024}", OPENS)}(?=[\s,;.)\]}>"]|\\[nrt]|$)|${QUOTED}(?:${CODE_END}|(?='))|${SINGLE_QUOTED}(?:${CODE_END}|${ESCAPED_END}))`,
     "gu",
   ),
   // Header lines, at the start of a line or a quoted string: the scheme and one credential. The
@@ -259,7 +262,7 @@ export function learnSecrets(text: string, into: KnownSecrets, atEnd = false): n
  */
 const PLACE_NAME = /(?:^|_)(?:FILE|PATH|DIR|DIRECTORY|HOME|CREDENTIALS)$/iu;
 const ABSOLUTE_PATH = /^(?:\/|[A-Za-z]:\\|\\\\)\S*$/u;
-const NETWORK_PATH = /^[\\/]{2}[^\\/]+/u;
+const NETWORK_PATH = /^[\\/]{2}[^\\/]/u;
 
 function exists(path: string): boolean {
   // On Windows, a network path (`\\server…`, `//server…`) is taken as a place unasked: asking

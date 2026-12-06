@@ -81,6 +81,9 @@ describe("learnSecrets", () => {
     ]);
     // Only strings of the array itself: not what follows it, nor what follows a single value.
     expect(learned(`{"token":["${first}"], "${second}"}`)).toEqual([SECRET]);
+    expect(learned(String.raw`{"c":"{\"token\":[\"${first}\"], \"${second}\":1}"}`)).toEqual([
+      SECRET,
+    ]);
     expect(learned(`{"token":"${first}", "${second}"}`)).toEqual([SECRET]);
     // Nor anything once a string runs to the end.
     expect(learned(`,"${LONG}" {"token":["${SECRET}`, true)).toEqual([SECRET]);
@@ -129,6 +132,12 @@ describe("learnSecrets", () => {
     expect(unfinished('{"c":"{\\"token\\":\\n[ \\')).toBe(7);
     expect(unfinished('{"authorizationUrl": ')).toBe(21);
     expect(unfinished('{"token":"{\\"apiKey\\": ')).toBe(1);
+    // Names are counted in characters, not in halves of them.
+    const wide = `token${"😀".repeat(30)}`;
+    expect(unfinished(`{"${wide}": `)).toBe(1);
+    expect(unfinished(`{"c":"{\\"${wide}\\": `)).toBe(7);
+    const closed = String.raw`{"c":"{\"token\":[\"a\"]}"}`;
+    expect(unfinished(closed)).toBe(closed.length);
   });
 });
 
@@ -158,6 +167,7 @@ describe("learnEnvironmentSecrets", () => {
         EMPTY_TOKEN: undefined,
         MAX_TOKENS: "4".repeat(16),
         GOOGLE_APPLICATION_CREDENTIALS: "/home/ana/.config/gcloud/key.json",
+        CREDENTIALS: "/run/secrets/api-token",
         PASSWORD_STORE_DIR: "C:\\Users\\ana\\password-store",
         CREDENTIALS_DIRECTORY: "\\\\server\\share\\credentials",
         api_token_file: "/run/secrets/api-token",
@@ -201,21 +211,27 @@ describe("learnEnvironmentSecrets", () => {
   });
 
   it("takes a network path for a place without asking for it only on Windows", () => {
-    const paths = ["\\\\nowhere-invalid-server", "//nowhere-invalid/x", "/nowhere-invalid-path"];
+    const paths = [
+      "\\\\nowhere-invalid-server",
+      "//nowhere-invalid/x",
+      "/nowhere-invalid-path",
+      "/nowhere-invalid//path",
+    ];
     const learnedOn = (platform: string) => {
       const original = process.platform;
       Object.defineProperty(process, "platform", { value: platform });
       try {
         const secrets = createKnownSecrets();
-        const [TOKEN_DIR, TOKEN_FILE, SECRET_PATH] = paths;
-        learnEnvironmentSecrets({ TOKEN_DIR, TOKEN_FILE, SECRET_PATH }, secrets);
+        const [TOKEN_DIR, TOKEN_FILE, SECRET_PATH, SECRET_FILE] = paths;
+        learnEnvironmentSecrets({ TOKEN_DIR, TOKEN_FILE, SECRET_PATH, SECRET_FILE }, secrets);
         return paths.map((value) => secrets.values.has(value));
       } finally {
         Object.defineProperty(process, "platform", { value: original });
       }
     };
-    // Elsewhere network paths are asked for, and are not found; one slash is no network path.
-    expect(learnedOn("win32")).toEqual([false, false, true]);
-    expect(learnedOn("linux")).toEqual([true, true, true]);
+    // Elsewhere network paths are asked for, and are not found; a network path starts with two
+    // slashes, wherever else they stand.
+    expect(learnedOn("win32")).toEqual([false, false, true, true]);
+    expect(learnedOn("linux")).toEqual([true, true, true, true]);
   });
 });

@@ -120,6 +120,7 @@ describe("createRedactor", () => {
     [`{ token: 'abc def' }`, `{ token: '${R}' }`],
     [`{'api_key': 'abc def'}`, `{'api_key': '${R}'}`],
     [`password := "abc"`, `password := "${R}"`],
+    [`run('password = "abc"')`, `run('password = "${R}"')`],
     [`'password' => 'abc'`, `'password' => '${R}'`],
     [`headers["x-api-key"] = "abc"`, `headers["x-api-key"] = "${R}"`],
     [`config.secretKey = "a,}]"`, `config.secretKey = "${R}"`],
