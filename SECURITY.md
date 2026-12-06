@@ -122,6 +122,25 @@ student exit. A refused run answers `run.unavailable` with the optional header
 `x-marea-run-closed-reason`, which older clients ignore; the student application then
 explains that the session ended and starts a new run the next time `marea` runs.
 
+## Problem reports
+
+A problem report (`marea report`) is meant to contain everything needed to debug a failure:
+the full conversation and state files, local logs, environment, user and host details and a
+server probe. The client removes Marea's own tokens and key-looking values (`sk-…`,
+`Bearer …`, variables named `*KEY`, `*TOKEN`, `*SECRET` or `*PASSWORD`) before it saves or
+sends the report; the server does not inspect or redact it again. Treat a report as being as
+sensitive as the student's conversation plus their computer's environment.
+
+The teacher server accepts reports without a valid session so that a student who cannot
+sign in can still send one. Such reports are marked unidentified, are limited to 10 per
+remote address and hour, and share the server-wide 64 MiB storage cap and the 16 MiB
+compressed / 32 MiB decompressed size limits with identified reports (30 per student and
+day). A client cannot choose the recorded address: it comes from the listener, never from a
+header. Reports are stored compressed in the application database, so they follow its file
+protection, backups and restores; they are deleted 30 days after reception, and deleting a
+student account deletes the reports attached to it. Unidentified reports stay until their 30
+days end.
+
 ## Private state file protection
 
 Student state, credentials and input history are stored outside the project

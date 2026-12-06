@@ -189,6 +189,37 @@ category (`presence/<origin>` or `lease-renewal/<origin>`, for example
 delivered with the next events of the session. The same failure is recorded at most once
 every ten minutes until a check succeeds again, so a long outage stays a few lines.
 
+## Problem reports
+
+Servers on database schema 19 announce `marea.reports` and accept one complete problem
+report per `POST /v1/reports`: the client's report as gzip-compressed JSON
+(`application/gzip`), at most 16 MiB compressed and 32 MiB decompressed. The server reads
+the body as it arrives and stops at either limit (`413`); a wrong content type answers `415`
+and anything that is not gzip, UTF-8 JSON or a valid report envelope answers `400`. Only the
+envelope (`format`, `formatVersion`, `reportId`, `createdAt`, `message`) is checked; the rest
+is stored exactly as sent. `client.version` and `client.platform`, when they are texts of at
+most 128 characters, are indexed beside it.
+
+A valid student `Authorization: Bearer` session attaches the report to that student, the
+selected class and the student's most recently active session. A missing, invalid, expired
+or teacher credential never rejects the report: it is stored as unidentified and the receipt
+says `identified: false`. Each report records the server's UTC reception time and the
+address the listener saw (the proxy's address behind a proxy).
+
+Sending the same `reportId` again returns the original receipt; a different report under an
+existing `reportId` answers `409`. Limits, checked in the same transaction as the write:
+
+| Limit                                   | Value                   | Answer                           |
+| --------------------------------------- | ----------------------- | -------------------------------- |
+| Unidentified reports per remote address | 10 per rolling hour     | `429 request.invalid`, retryable |
+| Reports per signed-in student           | 30 per rolling 24 hours | `429 request.invalid`, retryable |
+| Compressed size of all stored reports   | 64 MiB                  | `503 server.error`, retryable    |
+| Uploads read at the same time           | 2                       | `503 server.error`, retryable    |
+
+Reports are kept 30 days after reception. Older ones are deleted when a report arrives and
+when the server starts. The teacher's daily bundle reads them by reception interval; nothing
+is sent anywhere else.
+
 ## Developer acceptance
 
 The trace extension belongs to `@marea/plugin-api`. Installed telemetry exporters
