@@ -211,15 +211,18 @@ Before reading a body the server checks, in this order, and answers without read
 1. Upload slots (`503 server.error`, retryable): 2 for students, one per student; 3 without a
    session, one per remote address.
 2. Uploads started by the sender (`429 request.invalid`, retryable): 60 per student and rolling
-   day; 30 per remote address and rolling hour without a session.
-3. Without a session only: whether the report could be stored (`503 server.error`,
-   retryable). The estimate is the declared `Content-Length` (at most the 4 MiB upload limit)
-   plus 1 KiB, or 1 KiB when no length is declared, checked against the unidentified share,
-   all reports and the database pages, leaving out what an unidentified report may delete.
-   A smaller body can still be refused once read.
+   day; 30 per remote address and rolling hour without a session. An upload that passes this
+   check is counted at once, whatever happens next.
+3. A declared `Content-Length` over the sender's upload limit (`413 request.invalid`, not
+   retryable).
+4. Without a session only: whether the report could be stored (`503 server.error`,
+   retryable). The estimate is the declared `Content-Length` plus 1 KiB, or 1 KiB when no
+   length is declared, checked against the unidentified share, all reports and the database
+   pages, leaving out what an unidentified report may delete. A smaller body can still be
+   refused once read.
 
-Every upload whose body is read counts against its sender, whatever its outcome: stored,
-repeated, invalid, timed out, conflicting or refused for lack of room. The counts live in
+Every upload that passes the second check counts against its sender, whatever its outcome:
+stored, repeated, invalid, timed out, conflicting or refused for lack of room, read or not. The counts live in
 memory, so a restart forgets them; at most 10,000 senders of each kind are tracked, and
 while that many are active a new sender is refused with `429`.
 
@@ -238,7 +241,7 @@ type answers `415`. Sending the same `reportId` again returns the original recei
 different report under an existing `reportId` answers `409`.
 
 A client may name the report in the optional `x-marea-report-id` header. When the server
-already stores that report, an unidentified retry skips the third check, so a retry whose
+already stores that report, an unidentified retry skips the fourth check, so a retry whose
 receipt was lost is still answered with the original receipt (or `409` if the body
 differs). It still counts as an upload, and its body's `reportId` must equal the header
 (`400` otherwise).
@@ -262,8 +265,9 @@ sender's own share, so `marea-teacher report --day` still finds yesterday's repo
   filling the store and evicting everyone else. If the store or the database is then still
   too full, the oldest unidentified reports, protected or not, are deleted until it fits.
 - An unidentified report deletes the oldest unprotected unidentified reports until it fits
-  the unidentified share, the store and the database. It never deletes a student's report,
-  and old anonymous reports cannot block session-less students for the whole retention.
+  the unidentified share, the store and the database. It never deletes a student's report.
+  Old anonymous reports therefore block session-less students only while they are
+  protected: from when the share fills, up to about 48 hours.
 
 If a report cannot fit even then, every deletion is undone and the report is refused. A
 student whose protected reports fill their share gets a non-retryable `429 request.invalid`:
@@ -273,7 +277,8 @@ on a later day. Every other lack of room is a retryable `503 server.error`.
 Refusals write a JSON line to the server's standard error, without report content:
 `{"component":"problem-reports","event":"report-refused","reason":…,"identified":…,"suppressed":…}`.
 `reason` is `sender-limit`, `sender-capacity`, `unidentified-share`, `student-share`,
-`stored` or `database`. At most one line per reason is written per minute; `suppressed`
+`stored` or `database`. At most one line per reason and value of `identified` is written per
+minute; `suppressed`
 says how many were left out since the previous one. Each upload that deleted reports writes
 one line, never throttled, since admission already bounds uploads:
 `{"component":"problem-reports","event":"report-evicted","reportIds":[…],"reasons":[…]}`.

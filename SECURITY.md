@@ -139,8 +139,9 @@ a signed-in student's report may reclaim. An unidentified body is refused unread
 estimate from its declared length (or a minimal report, when none is declared) shows it
 could not be stored; this is an estimate, and a body may still be refused once read.
 Signed-in students have their own two upload slots, one each, 16 MiB / 32 MiB per report,
-60 uploads a day and 20 MiB and 40 stored reports each. Every upload whose body is read
-counts against its sender whatever its outcome, retries included. These counts are kept in
+60 uploads a day and 20 MiB and 40 stored reports each. Every upload that passes the
+sender's count is charged at once, whatever its outcome, retries and uploads refused unread
+included. These counts are kept in
 memory, for at most 10,000 senders of each kind, and a restart resets them. An upload that
 sends nothing for 15 seconds is abandoned, as is one still arriving after 5 minutes
 (2 minutes without a session). All reports together are limited to 64 MiB and 1000 reports,
@@ -150,8 +151,12 @@ stay below their 256 MiB limit.
 Reports received since the start of the previous server-local day are never deleted to make
 room for the same sender: a student's new report replaces only that student's older reports,
 and an unidentified report only older unidentified ones. A signed-in student's report may
-still replace any unidentified report. Refusals are logged to standard error, at most one
-line per reason and minute, and every upload that deleted reports logs their ids; no line
+still replace any unidentified report. This leaves one residual lock-out: anonymous senders
+can fill the unidentified share with reports that stay protected, and session-less students
+are then refused until those reports leave the protection window, which takes up to about
+48 hours (the rest of the current local day and all of the next). Signed-in students are not
+affected. Refusals are logged to standard error, at most one line per reason and kind of
+sender and minute, and every upload that deleted reports logs their ids; no line
 carries report content.
 
 The recorded address comes from the listener, never from a header, so a client cannot
