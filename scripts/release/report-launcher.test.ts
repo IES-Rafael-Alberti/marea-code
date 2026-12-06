@@ -4,6 +4,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   statSync,
@@ -16,8 +17,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 const managed = vi.hoisted(() => ({ runManagedReport: vi.fn() }));
 vi.mock("../../apps/student/src/managed-report.boundary.js", () => managed);
-/** While set, writing any file fails, as in a read-only installation. Every write is recorded. */
-const readOnly = vi.hoisted(() => ({ active: false, writes: [] as unknown[][] }));
+/**
+ * While set, writing any file fails, as in a read-only installation. Every write is recorded, and
+ * the next `renames` renames fail, as Windows may refuse to rename over a file.
+ */
+const readOnly = vi.hoisted(() => ({ active: false, writes: [] as unknown[][], renames: 0 }));
 vi.mock("node:fs", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:fs")>();
   return {
@@ -26,6 +30,13 @@ vi.mock("node:fs", async (importOriginal) => {
       readOnly.writes.push(arguments_);
       if (readOnly.active) throw new Error("EROFS: read-only file system");
       actual.writeFileSync(...arguments_);
+    },
+    renameSync: (...arguments_: Parameters<typeof actual.renameSync>) => {
+      if (readOnly.renames > 0) {
+        readOnly.renames -= 1;
+        throw new Error("EPERM: operation not permitted, rename");
+      }
+      actual.renameSync(...arguments_);
     },
   };
 });
@@ -51,6 +62,7 @@ afterEach(() => {
   managed.runManagedReport.mockReset();
   readOnly.active = false;
   readOnly.writes.length = 0;
+  readOnly.renames = 0;
 });
 
 function installation(withBin = true): string {
@@ -89,7 +101,10 @@ describe("ensureReportLauncher", () => {
     const root = installation();
     ensureReportLauncher(root, "linux");
     const path = join(root, "bin", "marea-report");
-    expect(readOnly.writes).toEqual([[path, posixReportLauncher(), { mode: 0o700 }]]);
+    expect(readOnly.writes).toEqual([
+      [`${path}.${String(process.pid)}.tmp`, posixReportLauncher(), { mode: 0o700 }],
+    ]);
+    expect(readdirSync(join(root, "bin"))).toEqual(["marea-report"]);
     expect(readFileSync(path, "utf8")).toBe(posixReportLauncher());
     if (process.platform !== "win32") expect(statSync(path).mode & 0o777).toBe(0o700);
     expect(existsSync(join(root, "bin", "marea-report.cmd"))).toBe(false);
@@ -130,7 +145,35 @@ describe("ensureReportLauncher", () => {
     expect(() => {
       ensureReportLauncher(root, "linux");
     }).not.toThrow();
-    expect(existsSync(join(root, "bin", "marea-report"))).toBe(false);
+    expect(readdirSync(join(root, "bin"))).toEqual([]);
+  });
+
+  it("keeps the old launcher and no temporary file when it cannot be replaced", () => {
+    const root = installation();
+    const path = join(root, "bin", "marea-report");
+    writeFileSync(path, "old");
+    readOnly.renames = 1;
+    ensureReportLauncher(root, "linux");
+    expect(readFileSync(path, "utf8")).toBe("old");
+    expect(readdirSync(join(root, "bin"))).toEqual(["marea-report"]);
+  });
+
+  it("removes a Windows launcher that cannot be renamed over, and renames again", () => {
+    const root = installation();
+    const path = join(root, "bin", "marea-report.cmd");
+    writeFileSync(path, "old");
+    readOnly.renames = 1;
+    ensureReportLauncher(root, "win32");
+    expect(readFileSync(path, "utf8")).toBe(windowsReportLauncher());
+    expect(readdirSync(join(root, "bin"))).toEqual(["marea-report.cmd"]);
+    rmSync(path);
+    readOnly.renames = 1;
+    ensureReportLauncher(root, "win32");
+    expect(readFileSync(path, "utf8")).toBe(windowsReportLauncher());
+    readOnly.renames = 2;
+    writeFileSync(path, "old");
+    ensureReportLauncher(root, "win32");
+    expect(readdirSync(join(root, "bin"))).toEqual([]);
   });
 
   it("uses the current platform by default", () => {

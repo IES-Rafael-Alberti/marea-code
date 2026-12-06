@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { previewSettingsSchema, serverOrigin } from "./preview-channel.js";
@@ -8,9 +8,22 @@ import {
   windowsReportLauncher,
 } from "./preview-launchers.js";
 
+/** Replaces a file; Windows may refuse to rename over one, which then goes first. */
+function replaceFile(from: string, to: string, windows: boolean): void {
+  try {
+    renameSync(from, to);
+  } catch (error) {
+    if (!windows) throw error;
+    rmSync(to, { force: true });
+    renameSync(from, to);
+  }
+}
+
 /**
- * Students installed before `marea-report` existed get it the next time they run Marea. A launcher
- * that cannot be written changes nothing else: `marea report` still works.
+ * Students installed before `marea-report` existed get it the next time they run Marea. The
+ * launcher is written beside its place and renamed into it, so a running one is never seen half
+ * written. A launcher that cannot be written changes nothing else: `marea report` still works,
+ * and the next run tries again.
  */
 export function ensureReportLauncher(
   root: string,
@@ -21,12 +34,14 @@ export function ensureReportLauncher(
   const windows = platform === "win32";
   const path = join(bin, windows ? `${REPORT_LAUNCHER}.cmd` : REPORT_LAUNCHER);
   const content = windows ? windowsReportLauncher() : posixReportLauncher();
+  if (existsSync(path) && readFileSync(path, "utf8") === content) return;
+  const temporary = `${path}.${String(process.pid)}.tmp`;
   try {
-    if (existsSync(path) && readFileSync(path, "utf8") === content) return;
-    writeFileSync(path, content, { mode: 0o700 });
-    chmodSync(path, windows ? 0o600 : 0o700);
+    writeFileSync(temporary, content, { mode: 0o700 });
+    chmodSync(temporary, windows ? 0o600 : 0o700);
+    replaceFile(temporary, path, windows);
   } catch {
-    // The next run tries again.
+    rmSync(temporary, { force: true });
   }
 }
 
