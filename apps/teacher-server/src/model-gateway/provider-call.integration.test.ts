@@ -1,6 +1,11 @@
-import { InferenceProviderError, type InferenceProviderEvent } from "@marea/plugin-api";
+import {
+  InferenceProviderError,
+  type InferenceProvider,
+  type InferenceProviderEvent,
+} from "@marea/plugin-api";
+import { inferenceProviderCatalog } from "@marea/plugin-runtime";
 import { createProviderCallMigrationCatalog } from "@marea/sqlite-storage/catalogs";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { USAGE_REQUEST as request } from "../../test-support/usage-fixture.js";
 import { SqliteProviderAttemptRepository } from "../platform/persistence/sqlite-provider-attempts.js";
@@ -17,6 +22,7 @@ import {
 const opened: ReturnType<typeof fixture>["database"][] = [];
 afterEach(() => {
   for (const database of opened.splice(0)) database.close();
+  vi.restoreAllMocks();
 });
 
 const reference = (id: string): InferenceProviderEvent => ({
@@ -25,23 +31,40 @@ const reference = (id: string): InferenceProviderEvent => ({
   id,
 });
 
-/** A metered provider on the current schema whose attempts follow `scripts`, one per attempt. */
-function metered(
-  scripts: readonly (readonly (InferenceProviderEvent | Error)[])[],
-  providerInputTokenCeiling?: number,
-) {
+/** `provider` metered on the current schema, with the provider calls the ledger keeps. */
+function ledger(provider: InferenceProvider, providerInputTokenCeiling?: number) {
   const f = fixture();
   opened.push(f.database);
   for (const migration of createProviderCallMigrationCatalog().slice(8))
     for (const sql of migration.statements) f.database.executeScript(sql);
+  const repository = new SqliteProviderAttemptRepository(f.database);
+  return {
+    f,
+    provider: new BudgetedInferenceProvider({
+      ...f.options,
+      ...(providerInputTokenCeiling === undefined ? {} : { providerInputTokenCeiling }),
+      provider,
+    }),
+    calls: () =>
+      repository.find({ runId: "run:a" }).attempts.map(({ attempt: number, call }) => ({
+        attempt: number,
+        call,
+      })),
+  };
+}
+
+/** A metered provider whose attempts follow `scripts`, one per attempt. */
+function metered(
+  scripts: readonly (readonly (InferenceProviderEvent | Error)[])[],
+  providerInputTokenCeiling?: number,
+) {
   let attempt = 0;
-  const provider = new BudgetedInferenceProvider({
-    ...f.options,
-    ...(providerInputTokenCeiling === undefined ? {} : { providerInputTokenCeiling }),
-    provider: {
-      async *stream() {
+  const subject = ledger(
+    {
+      async *stream(received) {
         const script = scripts[attempt] ?? [];
         attempt += 1;
+        received.onDispatch?.();
         await Promise.resolve();
         for (const event of script) {
           if (event instanceof Error) throw event;
@@ -49,18 +72,9 @@ function metered(
         }
       },
     },
-  });
-  const repository = new SqliteProviderAttemptRepository(f.database);
-  return {
-    f,
-    provider,
-    sent: () => attempt,
-    calls: () =>
-      repository.find({ runId: "run:a" }).attempts.map(({ attempt: number, call }) => ({
-        attempt: number,
-        call,
-      })),
-  };
+    providerInputTokenCeiling,
+  );
+  return { ...subject, sent: () => attempt };
 }
 
 const ROUTE = { providerId: "openrouter", model: request.upstreamModel };
@@ -191,5 +205,27 @@ describe("provider calls in the usage ledger", () => {
       failure: { code: "unavailable", message: "The inference provider is unavailable." },
       references: [{ provider: "openrouter", id: "gen-1" }],
     });
+  });
+
+  it("records no provider call when OpenRouter's own admission refused it before sending", async () => {
+    const openrouter = inferenceProviderCatalog.find(
+      ({ manifest }) => manifest.id === "org.marea.openrouter",
+    );
+    if (openrouter === undefined) throw new Error("OpenRouter is not in the catalog.");
+    const fetch = vi.spyOn(globalThis, "fetch");
+    const subject = ledger(
+      openrouter.create({
+        apiKey: "synthetic-secret-key",
+        models: () =>
+          Promise.resolve([
+            { id: request.upstreamModel, name: "Model", pricing: null, contextWindowTokens: 100 },
+          ]),
+      }),
+    );
+    await expect(collect(subject.provider.stream(request, cancellation()))).rejects.toMatchObject({
+      code: "context-exceeded",
+    });
+    expect(fetch).not.toHaveBeenCalled();
+    expect(subject.calls()).toEqual([{ attempt: 1, call: null }]);
   });
 });

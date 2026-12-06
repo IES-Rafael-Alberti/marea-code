@@ -61,7 +61,10 @@ beside its usage (database schema 20, `provider_call_json` on the usage attempt)
 plugin and model route, the outcome (`completed`, `failed` or `cancelled`), the failure code and
 message Marea saw, and the provider's own identifiers of the call. With Marea's run id, the model
 request id (the `requestId` that `model-diagnostic` and `turn-diagnostic` events carry) and the
-attempt number, a failed turn can be found in the provider's logs or quoted to its support.
+attempt number, a failed turn can be found in the provider's logs or quoted to its support. An
+attempt refused before it left the server (Marea's budget, or the plugin's own context check) has
+no record: the provider never saw it. Plugins say a request is leaving with the request's
+`onDispatch` callback; a plugin that never calls it is taken as dispatched by its first event.
 
 OpenRouter identifies each call by its generation id (`gen-…`), sent in the `X-Generation-Id`
 response header and as the `id` of every stream chunk; a mid-stream error chunk carries the id
@@ -76,7 +79,7 @@ The record is part of the attempt, so it is deleted with its session by retentio
 the attempt's usage. Calls made before schema 20 have none. Traces carry the identifiers of each
 attempt as `providerReferences` (`provider:id`, space separated) when there are any. The teacher
 server reads attempts by a `[from, to)` UTC interval of their start or by run and model request
-for the daily problem report.
+for the daily problem report; that read needs schema 20 and fails on an older database.
 
 ## Configure an external destination
 

@@ -175,6 +175,7 @@ export class BudgetedInferenceProvider implements InferenceProvider {
               ? request
               : limitedRequest(request, reservation.policy.maxOutputTokens)),
             onOrigin: answer.from,
+            onDispatch: call.dispatched,
           },
           cancellation,
           requestDuration(reservation.policy),

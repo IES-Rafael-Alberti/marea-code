@@ -50,11 +50,17 @@ function outcomeOf(code: string): NonNullable<ProviderCall["outcome"]> {
   return code === "aborted" ? "cancelled" : "failed";
 }
 
+/** How an attempt ended: its gateway code and the message Marea saw. */
+interface CallEnd {
+  readonly code: string;
+  readonly message: string;
+}
+
 /**
  * Collects the provider's identifiers of one attempt. Each new one is saved at once, so a call the
  * server never finishes can still be found in the provider's logs. The last place is kept for the
- * reference a failure carries. Nothing is recorded for an attempt never sent to the provider, and
- * saving never fails a turn.
+ * reference a failure carries. Nothing is recorded for an attempt that never left for the
+ * provider (told by `dispatched`, or by any event from it), and saving never fails a turn.
  */
 export class ProviderCallRecord {
   private readonly references: InferenceProviderReference[] = [];
@@ -66,12 +72,17 @@ export class ProviderCallRecord {
     private readonly route: { readonly providerId: string; readonly model: string },
   ) {}
 
+  /** The provider's `onDispatch`: the request is leaving for the provider. */
+  public readonly dispatched = (): void => {
+    this.sent = true;
+  };
+
   /** The provider's events without its references, which are recorded instead of streamed. */
   public async *recorded(
     events: AsyncIterable<InferenceProviderEvent>,
   ): AsyncIterable<AnswerEvent> {
-    this.sent = true;
     for await (const event of events) {
+      this.sent = true;
       if (event.type !== "provider-reference") yield event;
       else if (this.add(event, MAX_REFERENCES - 1)) this.save(null);
     }
@@ -85,12 +96,11 @@ export class ProviderCallRecord {
     } catch {
       // A reference that cannot even be read is dropped; the outcome is still saved.
     }
-    this.save(code, message);
+    this.save({ code, message });
   }
 
   private add(received: InferenceProviderReference | undefined, room: number): boolean {
-    const parsed = ReceivedReferenceSchema.safeParse(received);
-    const reference = parsed.success ? parsed.data : undefined;
+    const reference = ReceivedReferenceSchema.safeParse(received).data;
     if (
       reference === undefined ||
       this.references.length >= room ||
@@ -103,18 +113,18 @@ export class ProviderCallRecord {
     return true;
   }
 
-  /** Without a code the attempt is still running. */
-  private save(code: string | null, message = ""): void {
+  /** Without an end the attempt is still running. */
+  private save(end: CallEnd | null): void {
     try {
       this.ledger.recordProviderCall(
         this.reservationId,
         ProviderCallSchema.parse({
           ...this.route,
-          outcome: code === null ? null : outcomeOf(code),
+          outcome: end === null ? null : outcomeOf(end.code),
           failure:
-            code === null || code === "completed"
+            end === null || end.code === "completed"
               ? null
-              : { code, message: message.slice(0, MAX_MESSAGE_LENGTH) },
+              : { code: end.code, message: end.message.slice(0, MAX_MESSAGE_LENGTH) },
           references: this.references,
         }),
       );

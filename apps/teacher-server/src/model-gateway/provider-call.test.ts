@@ -99,9 +99,9 @@ describe("provider call record", () => {
     ["completed", "completed", null],
     ["aborted", "cancelled", { code: "aborted", message: "Stopped." }],
     ["unavailable", "failed", { code: "unavailable", message: "Stopped." }],
-  ] as const)("records %s as %s", async (code, outcome, failure) => {
+  ] as const)("records %s as %s", (code, outcome, failure) => {
     const { subject, last } = record();
-    await pass(subject);
+    subject.dispatched();
     subject.finish(code, "Stopped.");
     expect(last()).toEqual({ ...ROUTE, outcome, failure, references: [] });
   });
@@ -112,9 +112,26 @@ describe("provider call record", () => {
     expect(saved).toEqual([]);
   });
 
-  it("bounds the failure message", async () => {
+  it("takes an attempt as sent once the provider dispatches it or answers", async () => {
+    const dispatched = record();
+    dispatched.subject.dispatched();
+    expect(dispatched.saved).toEqual([]);
+    dispatched.subject.finish("unavailable", "Down.");
+    expect(dispatched.last()).toMatchObject({ outcome: "failed" });
+    const answered = record();
+    await pass(answered.subject, [{ type: "text-delta", text: "Hi" }]);
+    expect(answered.saved).toEqual([]);
+    answered.subject.finish("completed", "");
+    expect(answered.last()).toMatchObject({ outcome: "completed" });
+    const silent = record();
+    await pass(silent.subject);
+    silent.subject.finish("unavailable", "Down.");
+    expect(silent.saved).toEqual([]);
+  });
+
+  it("bounds the failure message", () => {
     const { subject, last } = record();
-    await pass(subject);
+    subject.dispatched();
     subject.finish("unavailable", "x".repeat(1_025));
     expect(last()?.failure?.message).toBe("x".repeat(1_024));
     subject.finish("unavailable", "y".repeat(1_024));
@@ -152,6 +169,7 @@ describe("provider call record", () => {
   ])("drops a %s failure reference and still saves the outcome", async (_label, bad) => {
     for (const prior of [[], [reference("openrouter", "gen-1")]]) {
       const { subject, last } = record();
+      subject.dispatched();
       await pass(subject, prior);
       subject.finish("unavailable", "Down.", bad as never);
       expect(last()).toEqual({
@@ -199,7 +217,7 @@ describe("provider call record", () => {
       "attempt:1",
       { providerId: "", model: "m" },
     );
-    await pass(invalid);
+    invalid.dispatched();
     invalid.finish("completed", "");
     expect(saved).toEqual([]);
   });
