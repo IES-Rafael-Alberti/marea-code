@@ -7,6 +7,7 @@ import {
   CapabilitiesResponseSchema,
   CURRENT_PROTOCOL_VERSION,
   PROBLEM_REPORT_CONTENT_TYPE,
+  PROBLEM_REPORT_ID_HEADER,
   PROBLEM_REPORT_PATH,
   PROBLEM_REPORTS_CAPABILITY,
   ProblemReportReceiptSchema,
@@ -15,16 +16,29 @@ import {
 
 import { describeError } from "./client-log.boundary.js";
 import { createBinaryRequest, createRequest, parseBaseUrl } from "./http-request.js";
-import {
-  ANONYMOUS_REPORT_LIMITS,
-  IDENTIFIED_REPORT_LIMITS,
-  PROBLEM_REPORT_ID_HEADER,
-  type ReportUploadLimits,
-} from "./report-server-contract.js";
-import { locateStateDirectory } from "./student-state-directory.boundary.js";
+import { existingStateDirectory } from "./student-state-directory.boundary.js";
 
 const PROBE_TIMEOUT_MS = 5_000;
-const UPLOAD_TIMEOUT_MS = 60_000;
+/** The longest a signed-in student's upload may take on the server, receipt included. */
+const UPLOAD_TIMEOUT_MS = 300_000;
+
+export interface ReportUploadLimits {
+  /** The gzip-compressed body. */
+  readonly compressedBytes: number;
+  /** The JSON once decompressed. */
+  readonly rawBytes: number;
+}
+
+/**
+ * What a server accepts from a student without a session (see the teacher server's
+ * `UNIDENTIFIED_UPLOAD_LIMITS`). Every upload fits them, with a token or not: an expired token
+ * can then never make a report too large, and a saved report is always sent as the same bytes,
+ * which the server recognises however the student is signed in.
+ */
+export const REPORT_UPLOAD_LIMITS: ReportUploadLimits = {
+  compressedBytes: 4 * 1_048_576,
+  rawBytes: 16 * 1_048_576,
+};
 /** Enough of an unexpected answer to recognise it, without filling the report with a web page. */
 export const PROBE_BODY_BYTES = 16_384;
 /** A receipt is a few short fields. */
@@ -139,7 +153,7 @@ export async function savedSessionToken(
   projectRoot: string,
 ): Promise<string | undefined> {
   try {
-    const directory = locateStateDirectory(stateRoot, serverUrl, projectRoot);
+    const directory = existingStateDirectory(stateRoot, serverUrl, projectRoot);
     const content = JSON.parse(await readFile(join(directory, "credential.json"), "utf8")) as {
       readonly token?: unknown;
     };
@@ -191,7 +205,10 @@ export interface FittedReport {
  * least useful files is left out, round by round, until it fits; undefined when nothing is left
  * to leave out.
  */
-export function fitReport(report: unknown, limits: ReportUploadLimits): FittedReport | undefined {
+export function fitReport(
+  report: unknown,
+  limits: ReportUploadLimits = REPORT_UPLOAD_LIMITS,
+): FittedReport | undefined {
   const copy: unknown = structuredClone(report);
   const files = trimmableFiles(copy);
   // Every round leaves out at least one more file, so the rounds always end.
@@ -252,10 +269,16 @@ async function receiptOutcome(
 ): Promise<UploadOutcome> {
   const refusal = REFUSALS[response.status];
   if (refusal !== undefined) return refusal;
+  let answer;
   try {
-    const { text, complete } = await readBounded(response, RECEIPT_BYTES);
-    const receipt = ProblemReportReceiptSchema.parse(JSON.parse(text));
-    if (response.ok && complete && receipt.reportId === reportId)
+    answer = await readBounded(response, RECEIPT_BYTES);
+  } catch (error) {
+    // The report may have arrived; sending it again is safe, since its id is the same.
+    return failedDelivery(error);
+  }
+  try {
+    const receipt = ProblemReportReceiptSchema.parse(JSON.parse(answer.text));
+    if (response.ok && answer.complete && receipt.reportId === reportId)
       return { kind: "sent", reportId, identified: receipt.identified, trimmed };
   } catch {
     // An answer that is not this report's receipt is a rejection, whatever its status.
@@ -263,9 +286,15 @@ async function receiptOutcome(
   return { kind: "rejected", status: response.status };
 }
 
+/** A connection that failed: too slow when it ran out of time, unreachable otherwise. */
+const failedDelivery = (error: unknown): UploadOutcome =>
+  error instanceof Error && error.name === "TimeoutError"
+    ? { kind: "too-slow" }
+    : { kind: "unreachable" };
+
 /**
- * Sends a saved report, once, to a server that announced it accepts them. A session token raises
- * the server's limits; without one the report is fitted to the anonymous ones.
+ * Sends a saved report, once, to a server that announced it accepts them, always fitted to the
+ * limits of a student without a session. A token only tells the server whose report it is.
  */
 export async function uploadProblemReport(
   request: UploadRequest,
@@ -275,8 +304,7 @@ export async function uploadProblemReport(
   const base = serverBase(request.serverUrl);
   if (capabilities === undefined || base === undefined) return { kind: "unreachable" };
   if (!capabilities.includes(PROBLEM_REPORTS_CAPABILITY)) return { kind: "unsupported" };
-  const limits = request.token === undefined ? ANONYMOUS_REPORT_LIMITS : IDENTIFIED_REPORT_LIMITS;
-  const fitted = fitReport(request.report, limits);
+  const fitted = fitReport(request.report);
   if (fitted === undefined) return { kind: "too-large" };
   const { reportId } = request.report;
   const headers = {
@@ -290,8 +318,8 @@ export async function uploadProblemReport(
     response = await runtime.fetch(
       createBinaryRequest(base, PROBLEM_REPORT_PATH, fitted.body, headers, signal),
     );
-  } catch {
-    return { kind: "unreachable" };
+  } catch (error) {
+    return failedDelivery(error);
   }
   return receiptOutcome(response, reportId, fitted.trimmed);
 }

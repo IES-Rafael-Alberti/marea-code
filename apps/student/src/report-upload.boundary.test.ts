@@ -1,26 +1,21 @@
-import { randomBytes } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { gunzipSync, gzipSync } from "node:zlib";
+import { gunzipSync } from "node:zlib";
 
-import { CURRENT_PROTOCOL_VERSION } from "@marea/protocol";
+import { CURRENT_PROTOCOL_VERSION, PROBLEM_REPORT_ID_HEADER } from "@marea/protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
-  ANONYMOUS_REPORT_LIMITS,
-  IDENTIFIED_REPORT_LIMITS,
-  PROBLEM_REPORT_ID_HEADER,
-} from "./report-server-contract.js";
-import {
-  fitReport,
   PROBE_BODY_BYTES,
   probeReportServer,
   PRODUCTION_REPORT_SERVER,
   readBounded,
   RECEIPT_BYTES,
+  REPORT_UPLOAD_LIMITS,
   savedSessionToken,
   uploadProblemReport,
   type ReportServerRuntime,
@@ -234,6 +229,23 @@ describe("savedSessionToken", () => {
     expect(await savedSessionToken(stateRoot, "https://other.example", project)).toBeUndefined();
   });
 
+  it("reads a token from the legacy folder of a project without moving it", async () => {
+    const root = mkdtempSync(join(tmpdir(), "marea-report-legacy-"));
+    roots.push(root);
+    const real = join(root, "real");
+    const project = join(root, "link");
+    mkdirSync(real);
+    symlinkSync(real, project, "junction");
+    const stateRoot = join(root, "state");
+    const legacyName = createHash("sha256").update(SERVER).update("\0").update(project);
+    const legacy = join(stateRoot, "student", legacyName.digest("hex"));
+    mkdirSync(legacy, { recursive: true });
+    writeFileSync(join(legacy, "credential.json"), JSON.stringify({ token: TOKEN }));
+    expect(await savedSessionToken(stateRoot, SERVER, project)).toBe(TOKEN);
+    expect(existsSync(legacy)).toBe(true);
+    expect(existsSync(canonicalStateDirectory(stateRoot, SERVER, project))).toBe(false);
+  });
+
   it.each([
     ["no credential", undefined],
     ["a damaged file", "{"],
@@ -242,93 +254,6 @@ describe("savedSessionToken", () => {
   ])("has none with %s", async (_name, credential) => {
     const { stateRoot, project } = stateWith(credential);
     expect(await savedSessionToken(stateRoot, SERVER, project)).toBeUndefined();
-  });
-});
-
-describe("fitReport", () => {
-  const roomy = { compressedBytes: MIB, rawBytes: MIB };
-  const file = (path: string, text: string, extra: object = {}) => ({
-    path,
-    bytes: 1,
-    text,
-    ...extra,
-  });
-  const report = () => ({
-    reportId: REPORT_ID,
-    installation: [file("i", "I".repeat(100))],
-    state: [
-      null,
-      file("a", "A".repeat(100)),
-      { path: "x", bytes: 1 },
-      file("b", "B".repeat(100), { truncated: true }),
-    ],
-  });
-
-  it("compresses a report that fits as it is", () => {
-    const fitted = fitReport(report(), roomy);
-    expect(fitted?.trimmed).toBe(false);
-    expect(gunzipSync(fitted?.body ?? Buffer.alloc(0)).toString()).toBe(JSON.stringify(report()));
-  });
-
-  it("leaves out the least useful content until it fits, and only in the upload", () => {
-    const original = report();
-    const raw = Buffer.byteLength(JSON.stringify(original));
-    const fitted = fitReport(original, { ...roomy, rawBytes: raw - 50 });
-    expect(fitted?.trimmed).toBe(true);
-    const sent = JSON.parse(gunzipSync(fitted?.body ?? Buffer.alloc(0)).toString()) as ReturnType<
-      typeof report
-    >;
-    expect(sent.state).toEqual([
-      null,
-      file("a", "A".repeat(100)),
-      { path: "x", bytes: 1 },
-      { path: "b", bytes: 1, omitted: "budget" },
-    ]);
-    expect(sent.installation).toEqual(original.installation);
-    expect(original).toEqual(report());
-  });
-
-  it("leaves out installation content last, once the state has none left", () => {
-    const raw = Buffer.byteLength(JSON.stringify(report()));
-    const fitted = fitReport(report(), { ...roomy, rawBytes: raw - 230 });
-    const sent = JSON.parse(gunzipSync(fitted?.body ?? Buffer.alloc(0)).toString()) as ReturnType<
-      typeof report
-    >;
-    expect(sent.state.map((entry) => entry !== null && "text" in entry)).toEqual([
-      false,
-      false,
-      false,
-      false,
-    ]);
-    expect(sent.installation[0]).toEqual({ path: "i", bytes: 1, omitted: "budget" });
-  });
-
-  it("fits the compressed size too, keeping the most useful files", () => {
-    const random = (seed: string) => `${seed}${randomBytes(15_000).toString("base64")}`;
-    const big = {
-      reportId: REPORT_ID,
-      installation: [file("i", random("i"))],
-      state: [file("a", random("a")), file("b", random("b")), file("c", random("c"))],
-    };
-    const whole = gzipSync(JSON.stringify(big)).length;
-    const limit = whole - 5_000;
-    const fitted = fitReport(big, { rawBytes: MIB, compressedBytes: limit });
-    expect(fitted?.trimmed).toBe(true);
-    expect(fitted?.body.length).toBeLessThanOrEqual(limit);
-    const sent = JSON.parse(gunzipSync(fitted?.body ?? Buffer.alloc(0)).toString()) as typeof big;
-    expect(sent.installation).toEqual(big.installation);
-    expect(sent.state[0]).toEqual(big.state[0]);
-    expect(sent.state[2]).toEqual({ path: "c", bytes: 1, omitted: "budget" });
-  });
-
-  it("gives up when nothing is left to leave out", () => {
-    const limits = { compressedBytes: 10, rawBytes: 10 };
-    expect(fitReport({ message: "m".repeat(20) }, limits)).toBeUndefined();
-    expect(fitReport("m".repeat(20), limits)).toBeUndefined();
-    expect(fitReport({ state: "nope", installation: [file("i", "x")] }, limits)).toBeUndefined();
-    expect(
-      fitReport({ message: "m".repeat(20) }, { compressedBytes: 10, rawBytes: 100 }),
-    ).toBeUndefined();
   });
 });
 
@@ -379,16 +304,29 @@ describe("uploadProblemReport", () => {
     expect(sentRequest(fetch).headers.has("authorization")).toBe(false);
   });
 
-  it("fits a report without a session to the server's smaller anonymous limits", async () => {
-    expect(ANONYMOUS_REPORT_LIMITS).toEqual({ compressedBytes: 4 * MIB, rawBytes: 16 * MIB });
-    expect(IDENTIFIED_REPORT_LIMITS).toEqual({ compressedBytes: 16 * MIB, rawBytes: 32 * MIB });
+  it("fits every upload to the limits of a student without a session", async () => {
+    expect(REPORT_UPLOAD_LIMITS).toEqual({ compressedBytes: 4 * MIB, rawBytes: 16 * MIB });
     const large = { ...report, state: [{ path: "log", bytes: 1, text: "a".repeat(17 * MIB) }] };
-    const identified = vi.fn().mockResolvedValue(new Response(receipt(true)));
-    expect(await upload(identified, { report: large, token: TOKEN })).toMatchObject({
-      trimmed: false,
+    // A token the server no longer accepts makes the report unidentified, with smaller limits.
+    const stale = vi.fn().mockResolvedValue(new Response(receipt(false)));
+    expect(await upload(stale, { report: large, token: TOKEN })).toMatchObject({
+      kind: "sent",
+      trimmed: true,
     });
+    const sent = gunzipSync(Buffer.from(await sentRequest(stale).arrayBuffer()));
+    expect(sent.length).toBeLessThanOrEqual(16 * MIB);
+    expect(large.state[0]?.text).toHaveLength(17 * MIB);
+  });
+
+  it("sends a saved report as the same bytes whether or not the student is signed in", async () => {
+    const large = { ...report, state: [{ path: "log", bytes: 1, text: "a".repeat(17 * MIB) }] };
     const anonymous = vi.fn().mockResolvedValue(new Response(receipt(false)));
-    expect(await upload(anonymous, { report: large })).toMatchObject({ trimmed: true });
+    await upload(anonymous, { report: large });
+    const identified = vi.fn().mockResolvedValue(new Response(receipt(true)));
+    await upload(identified, { report: large, token: TOKEN });
+    const first = Buffer.from(await sentRequest(anonymous).arrayBuffer());
+    const second = Buffer.from(await sentRequest(identified).arrayBuffer());
+    expect(second.equals(first)).toBe(true);
   });
 
   it("does not post to a server that was unreachable, is invalid or does not accept reports", async () => {
@@ -414,6 +352,23 @@ describe("uploadProblemReport", () => {
     expect(await upload(vi.fn().mockRejectedValue(new Error("reset")))).toEqual({
       kind: "unreachable",
     });
+  });
+
+  it("is too slow when the upload runs out of time", async () => {
+    const timeout = new DOMException("The operation timed out.", "TimeoutError");
+    expect(await upload(vi.fn().mockRejectedValue(timeout))).toEqual({ kind: "too-slow" });
+  });
+
+  it.each([
+    [new Error("socket closed"), "unreachable"],
+    [new DOMException("The operation timed out.", "TimeoutError"), "too-slow"],
+  ])("does not call a receipt that broke off (%s) a rejection", async (failure, kind) => {
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        controller.error(failure);
+      },
+    });
+    expect(await upload(vi.fn().mockResolvedValue(new Response(body)))).toEqual({ kind });
   });
 
   it.each([
