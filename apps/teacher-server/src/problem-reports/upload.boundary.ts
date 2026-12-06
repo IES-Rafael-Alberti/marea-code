@@ -33,8 +33,9 @@ function declaredLength(request: Request): number | null {
 }
 
 /**
- * Reads at most `limits.compressedBytes` within `limits.deadlineMs`, cancelling the stream as soon
- * as it sends more or takes longer, so a slow or endless body cannot hold an upload slot.
+ * Reads at most `limits.compressedBytes`, cancelling the stream as soon as it sends more, stops
+ * sending for `limits.stallMs` or is still sending after `limits.totalMs`, so a slow or endless
+ * body cannot hold an upload slot.
  */
 async function readBounded(
   request: Request,
@@ -49,14 +50,19 @@ async function readBounded(
     });
   };
   const timeout = new AbortController();
-  const deadline = setTimeout(() => {
+  const expire = () => {
     timeout.abort();
     stop();
-  }, limits.deadlineMs);
+  };
+  const overall = setTimeout(expire, limits.totalMs);
+  let stall = setTimeout(expire, limits.stallMs);
   const chunks: Uint8Array[] = [];
   let total = 0;
+  let broken = false;
   try {
     for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) {
+      clearTimeout(stall);
+      stall = setTimeout(expire, limits.stallMs);
       total += chunk.value.byteLength;
       if (total > limits.compressedBytes) {
         stop();
@@ -64,13 +70,15 @@ async function readBounded(
       }
       chunks.push(chunk.value);
     }
-    // Stryker disable next-line BlockStatement: an undefined body then fails decompression with the same 400.
   } catch {
-    return 400;
+    // A stream may fail its pending read when cancelled at the deadline, or when the client leaves.
+    broken = true;
   } finally {
-    clearTimeout(deadline);
+    clearTimeout(overall);
+    clearTimeout(stall);
   }
   if (timeout.signal.aborted) return 408;
+  if (broken) return 400;
   if (declared !== null && declared !== total) return 400;
   return Buffer.concat(chunks, total);
 }

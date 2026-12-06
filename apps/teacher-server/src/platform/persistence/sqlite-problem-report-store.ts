@@ -2,12 +2,14 @@ import { promisify } from "node:util";
 import { gunzip } from "node:zlib";
 
 import { MAX_PROBLEM_REPORT_BYTES, ProblemReportReceiptSchema } from "@marea/protocol";
-import type { SqliteApplicationDatabase, SqliteRow } from "@marea/sqlite-storage";
+import type { SqliteApplicationDatabase, SqliteParameter, SqliteRow } from "@marea/sqlite-storage";
 
 import type { Clock } from "../../identity/contracts.js";
 import {
   PROBLEM_REPORT_ROW_BYTES,
   PROBLEM_REPORT_STORAGE_LIMITS,
+  UNIDENTIFIED_UPLOAD_LIMITS,
+  type ProblemReportFullReason,
   type ProblemReportOutcome,
   type ProblemReportReceiver,
   type ProblemReportStorageLimits,
@@ -50,6 +52,14 @@ function fits(usage: Usage, size: number, bytes: number, reports: number): boole
   return usage.bytes + size <= bytes && usage.reports < reports;
 }
 
+/** A student's report may be larger than anyone may send without a session. */
+function exceedsUnidentified(report: ReceivedProblemReport): boolean {
+  return (
+    report.compressed.byteLength > UNIDENTIFIED_UPLOAD_LIMITS.compressedBytes ||
+    report.rawBytes > UNIDENTIFIED_UPLOAD_LIMITS.rawBytes
+  );
+}
+
 function summaryOf(row: SqliteRow): ProblemReportSummary {
   return {
     reportId: rowText(row, "report_id"),
@@ -88,8 +98,21 @@ export class SqliteProblemReportStore implements ProblemReportReceiver {
     private readonly limits: ProblemReportStorageLimits = PROBLEM_REPORT_STORAGE_LIMITS,
   ) {}
 
-  public admits(student: ProblemReportStudent, remoteAddress: string | null): boolean {
-    return this.recentCount(student, remoteAddress, this.clock.now()) < this.allowed(student);
+  public has(reportId: string): boolean {
+    return (
+      this.database.readOne("SELECT 1 FROM marea_problem_reports WHERE report_id = ?1", [
+        reportId,
+      ]) !== undefined
+    );
+  }
+
+  public admits(
+    student: ProblemReportStudent,
+    remoteAddress: string | null,
+    failedUploads: number,
+  ): boolean {
+    const recent = this.recentCount(student, remoteAddress, this.clock.now());
+    return recent + failedUploads < this.allowed(student);
   }
 
   public receive(input: ReceivedProblemReport): ProblemReportOutcome {
@@ -104,13 +127,16 @@ export class SqliteProblemReportStore implements ProblemReportReceiver {
         return existing.content_sha256 === input.sha256
           ? { state: "repeated", receipt: receiptOf(existing) }
           : { state: "conflict" };
-      // The account may have been deleted since the session was checked.
+      // The account may have been deleted since the session was checked; its report is then
+      // held to what anyone may send without a session.
       const report = { ...input, student: this.liveStudent(input.student) };
+      if (report.student === null && exceedsUnidentified(report)) return { state: "too-large" };
       if (
         this.recentCount(report.student, report.remoteAddress, now) >= this.allowed(report.student)
       )
         return { state: "rate-limited" };
-      if (!this.makeRoom(report)) return { state: "full" };
+      const reason = this.makeRoom(report);
+      if (reason !== null) return { state: "full", reason };
       return { state: "stored", receipt: receiptOf(this.insert(report, now)) };
     });
   }
@@ -181,11 +207,12 @@ export class SqliteProblemReportStore implements ProblemReportReceiver {
     return rowInteger(requiredRow(row), "count");
   }
 
-  private usage(filter: "" | "WHERE student_id IS NULL"): Usage {
+  private usage(where: string, parameters: readonly SqliteParameter[]): Usage {
     const row = requiredRow(
       this.database.readOne(
         `SELECT COALESCE(SUM(${STORED_BYTES}), 0) AS bytes, COUNT(*) AS reports
-          FROM marea_problem_reports ${filter}`,
+          FROM marea_problem_reports WHERE ${where}`,
+        parameters,
       ),
     );
     return { bytes: rowInteger(row, "bytes"), reports: rowInteger(row, "reports") };
@@ -204,38 +231,68 @@ export class SqliteProblemReportStore implements ProblemReportReceiver {
     );
   }
 
-  /**
-   * Whether the report fits. Unidentified reports must fit their own share; an identified report
-   * deletes the oldest unidentified ones until it fits, and only when it can fit at all.
-   */
-  private makeRoom(report: ReceivedProblemReport): boolean {
-    const size = sizeOf(report);
-    if (this.databaseBytes() + size > this.limits.databaseBytes) return false;
-    const { storedBytes, storedReports } = this.limits;
-    let all = this.usage("");
-    const unidentified = this.usage("WHERE student_id IS NULL");
-    if (report.student === null)
-      return (
-        fits(unidentified, size, this.limits.unidentifiedBytes, this.limits.unidentifiedReports) &&
-        fits(all, size, storedBytes, storedReports)
-      );
-    const identified = {
-      bytes: all.bytes - unidentified.bytes,
-      reports: all.reports - unidentified.reports,
-    };
-    if (!fits(identified, size, storedBytes, storedReports)) return false;
+  /** Which shared limit, if any, a report of `size` bytes would exceed now. */
+  private storeLimit(size: number): "stored" | "database" | null {
+    if (!fits(this.usage("1", []), size, this.limits.storedBytes, this.limits.storedReports))
+      return "stored";
+    return this.databaseBytes() + size > this.limits.databaseBytes ? "database" : null;
+  }
+
+  /** Deletes the oldest matching reports, one at a time, until `fitsNow` holds. */
+  private evictUntil(
+    where: string,
+    parameters: readonly SqliteParameter[],
+    fitsNow: () => boolean,
+  ): boolean {
     const oldest = this.database.readAll(
-      `SELECT report_id, ${STORED_BYTES} AS bytes FROM marea_problem_reports
-        WHERE student_id IS NULL ORDER BY received_at, report_id`,
+      `SELECT report_id FROM marea_problem_reports WHERE ${where} ORDER BY received_at, report_id`,
+      parameters,
     );
     for (const row of oldest) {
-      if (fits(all, size, storedBytes, storedReports)) break;
+      if (fitsNow()) return true;
       this.database.execute("DELETE FROM marea_problem_reports WHERE report_id = ?1", [
         rowText(row, "report_id"),
       ]);
-      all = { bytes: all.bytes - rowInteger(row, "bytes"), reports: all.reports - 1 };
     }
-    return true;
+    return fitsNow();
+  }
+
+  /**
+   * Makes room for an identified report: first within the student's own share, by deleting that
+   * student's oldest reports, then in the store and the database, by deleting the oldest
+   * unidentified ones.
+   */
+  private evictFor(size: number, studentId: string): ProblemReportFullReason | null {
+    const own = "student_id = ?1";
+    const share = () => this.usage(own, [studentId]).bytes + size <= this.limits.studentBytes;
+    if (!this.evictUntil(own, [studentId], share)) return "student-share";
+    if (!this.evictUntil("student_id IS NULL", [], () => this.storeLimit(size) === null))
+      return this.storeLimit(size);
+    return null;
+  }
+
+  /**
+   * Why the report does not fit, or null once it does. An unidentified report must fit its own
+   * share and never deletes anything; an identified report's deletions are undone when it still
+   * cannot fit.
+   */
+  private makeRoom(report: ReceivedProblemReport): ProblemReportFullReason | null {
+    const size = sizeOf(report);
+    if (report.student === null)
+      return fits(
+        this.usage("student_id IS NULL", []),
+        size,
+        this.limits.unidentifiedBytes,
+        this.limits.unidentifiedReports,
+      )
+        ? this.storeLimit(size)
+        : "unidentified-share";
+    this.database.execute("SAVEPOINT problem_report_room");
+    const reason = this.evictFor(size, report.student.userId);
+    if (reason !== null) this.database.execute("ROLLBACK TO problem_report_room");
+    // Stryker disable next-line StringLiteral: committing the enclosing transaction also releases it.
+    this.database.execute("RELEASE problem_report_room");
+    return reason;
   }
 
   private insert(report: ReceivedProblemReport, now: string): SqliteRow {

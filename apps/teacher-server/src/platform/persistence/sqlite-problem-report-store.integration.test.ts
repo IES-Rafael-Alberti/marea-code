@@ -1,103 +1,29 @@
 import { MAX_PROBLEM_REPORT_BYTES } from "@marea/protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import {
-  PROBLEM_REPORT_STORAGE_LIMITS,
-  type ProblemReportStorageLimits,
-  type ReceivedProblemReport,
-} from "../../problem-reports/contracts.js";
+import { PROBLEM_REPORT_STORAGE_LIMITS } from "../../problem-reports/contracts.js";
 import {
   CREATED_AT,
   gzip,
   OTHER_REPORT_ID,
   REPORT_ID,
   received,
-  reportDatabase,
   reportJson,
 } from "../../problem-reports/problem-reports.fixture.js";
-import type { NodeSqliteTestDatabase } from "../../../test-support/node-sqlite-database.boundary.js";
-import { SqliteProblemReportStore } from "./sqlite-problem-report-store.js";
+import {
+  closeStores,
+  id,
+  NOW,
+  numbered,
+  S1,
+  setup,
+  shift,
+} from "./problem-report-store.fixture.js";
 
-const NOW = "2026-12-06T10:00:00.000Z";
-const open: NodeSqliteTestDatabase[] = [];
-afterEach(() => {
-  for (const database of open.splice(0)) database.close();
-});
+afterEach(closeStores);
 
 const DAY_MS = 86_400_000;
 const { unidentifiedPerHour, identifiedPerDay, retentionMs } = PROBLEM_REPORT_STORAGE_LIMITS;
-
-/** Without `limits` the store uses its defaults; with them, only the given ones change. */
-function setup(limits?: Partial<ProblemReportStorageLimits>) {
-  const database = reportDatabase();
-  open.push(database);
-  let now = NOW;
-  const clock = { now: () => now };
-  const store =
-    limits === undefined
-      ? new SqliteProblemReportStore(database, clock)
-      : new SqliteProblemReportStore(database, clock, {
-          ...PROBLEM_REPORT_STORAGE_LIMITS,
-          ...limits,
-        });
-  return {
-    database,
-    store,
-    at(value: string) {
-      now = value;
-    },
-  };
-}
-
-function id(index: number): string {
-  return `report:${index.toString(16).padStart(8, "0")}-d9cb-469f-a165-70867728950e`;
-}
-
-function numbered(
-  index: number,
-  overrides: Parameters<typeof received>[0] = {},
-  message?: string | null,
-) {
-  return received(
-    overrides,
-    reportJson({ reportId: id(index), ...(message === undefined ? {} : { message }) }),
-  );
-}
-
-function shift(milliseconds: number): string {
-  return new Date(Date.parse(NOW) + milliseconds).toISOString();
-}
-
-const S1 = { userId: "s1", classId: "class:one" };
-
-/** A report whose body has `bytes` bytes; it then counts `bytes` + 10 (message) + 1024. */
-function sized(
-  index: number,
-  bytes: number,
-  overrides: Parameters<typeof received>[0] = {},
-  message?: string | null,
-) {
-  return numbered(index, { compressed: new Uint8Array(bytes).fill(1), ...overrides }, message);
-}
-const SIZE = 100 + 10 + 1_024;
-
-function sizeOf(report: ReceivedProblemReport): number {
-  return report.compressed.byteLength + Buffer.byteLength(report.envelope.message ?? "") + 1_024;
-}
-
-function stored(f: ReturnType<typeof setup>): string[] {
-  return f.database
-    .readAll("SELECT report_id FROM marea_problem_reports ORDER BY received_at, report_id")
-    .map((row) => String(row.report_id));
-}
-
-function usedDatabaseBytes(f: ReturnType<typeof setup>): number {
-  return Number(
-    f.database.readOne(
-      "SELECT (page_count - freelist_count) * page_size AS bytes FROM pragma_page_count(), pragma_freelist_count(), pragma_page_size()",
-    )?.bytes,
-  );
-}
 
 describe("SqliteProblemReportStore", () => {
   it("stores an unidentified report with its metadata and returns it unchanged", async () => {
@@ -211,99 +137,6 @@ describe("SqliteProblemReportStore", () => {
     expect(f.store.receive(numbered(104, { student: S1 })).state).toBe("stored");
   });
 
-  it("defaults to the documented storage limits", () => {
-    expect(PROBLEM_REPORT_STORAGE_LIMITS).toEqual({
-      retentionMs: 2_592_000_000,
-      unidentifiedPerHour: 20,
-      identifiedPerDay: 30,
-      storedBytes: 67_108_864,
-      storedReports: 1_000,
-      unidentifiedBytes: 16_777_216,
-      unidentifiedReports: 200,
-      databaseBytes: 201_326_592,
-    });
-  });
-
-  it("counts the body, the message in UTF-8 bytes and a row allowance", () => {
-    const report = sized(1, 100, {}, "Ñandú");
-    expect(sizeOf(report)).toBe(100 + 7 + 1_024);
-    expect(setup({ storedBytes: sizeOf(report) - 1 }).store.receive(report)).toEqual({
-      state: "full",
-    });
-    expect(setup({ storedBytes: sizeOf(report) }).store.receive(report).state).toBe("stored");
-    const silent = sized(2, 100, {}, null);
-    expect(sizeOf(silent)).toBe(1_124);
-    expect(setup({ storedBytes: 1_123 }).store.receive(silent)).toEqual({ state: "full" });
-  });
-
-  it("keeps unidentified reports within their own share of bytes and rows", () => {
-    const bytes = setup({ unidentifiedBytes: 2 * SIZE });
-    expect(bytes.store.receive(sized(1, 100)).state).toBe("stored");
-    expect(bytes.store.receive(sized(2, 100)).state).toBe("stored");
-    expect(bytes.store.receive(sized(3, 100))).toEqual({ state: "full" });
-    // The share counts only unidentified reports, and students keep reporting.
-    expect(bytes.store.receive(sized(4, 100, { student: S1 })).state).toBe("stored");
-    const rows = setup({ unidentifiedReports: 2 });
-    rows.store.receive(sized(1, 100, { student: S1 }));
-    rows.store.receive(sized(2, 100));
-    expect(rows.store.receive(sized(3, 100)).state).toBe("stored");
-    expect(rows.store.receive(sized(4, 100))).toEqual({ state: "full" });
-  });
-
-  it("refuses an unidentified report when everything stored is full, without evicting", () => {
-    const bytes = setup({ storedBytes: 2 * SIZE });
-    bytes.store.receive(sized(1, 100, { student: S1 }));
-    bytes.store.receive(sized(2, 100));
-    expect(bytes.store.receive(sized(3, 100))).toEqual({ state: "full" });
-    const rows = setup({ storedReports: 2 });
-    rows.store.receive(sized(1, 100, { student: S1 }));
-    rows.store.receive(sized(2, 100));
-    expect(rows.store.receive(sized(3, 100))).toEqual({ state: "full" });
-    expect(stored(rows)).toEqual([id(1), id(2)]);
-  });
-
-  it("evicts the oldest unidentified reports, only as many as an identified one needs", () => {
-    const f = setup({ storedBytes: 4 * SIZE });
-    for (const index of [3, 1, 2]) {
-      f.at(shift(index));
-      f.store.receive(sized(index, 100));
-    }
-    f.at(shift(10));
-    expect(f.store.receive(sized(10, 100, { student: S1 })).state).toBe("stored");
-    expect(stored(f)).toEqual([id(1), id(2), id(3), id(10)]);
-    expect(f.store.receive(sized(11, 100 + SIZE, { student: S1 })).state).toBe("stored");
-    expect(stored(f)).toEqual([id(3), id(10), id(11)]);
-    expect(f.store.receive(sized(12, 100, { student: S1 })).state).toBe("stored");
-    expect(stored(f)).toEqual([id(10), id(11), id(12)]);
-    // Identified reports alone fill it: nothing is evicted and the report is refused.
-    expect(f.store.receive(sized(13, 100, { student: S1 }))).toEqual({ state: "full" });
-    expect(stored(f)).toEqual([id(10), id(11), id(12)]);
-  });
-
-  it("evicts unidentified reports by row count and never when the report cannot fit", () => {
-    const rows = setup({ storedReports: 2 });
-    rows.store.receive(sized(1, 100));
-    rows.store.receive(sized(2, 100));
-    expect(rows.store.receive(sized(3, 100, { student: S1 })).state).toBe("stored");
-    expect(stored(rows)).toEqual([id(2), id(3)]);
-    const large = setup({ storedBytes: 2 * SIZE });
-    large.store.receive(sized(1, 100));
-    expect(large.store.receive(sized(2, 101 + SIZE, { student: S1 }))).toEqual({
-      state: "full",
-    });
-    expect(stored(large)).toEqual([id(1)]);
-  });
-
-  it("refuses any report that would take the database past its safe backup size", () => {
-    const probe = setup();
-    const used = usedDatabaseBytes(probe);
-    expect(setup({ databaseBytes: used + SIZE - 1 }).store.receive(sized(1, 100))).toEqual({
-      state: "full",
-    });
-    const f = setup({ databaseBytes: used + SIZE });
-    expect(f.store.receive(sized(1, 100, { student: S1 })).state).toBe("stored");
-  });
-
   it("stores the report unidentified when the student was deleted after signing in", async () => {
     const f = setup();
     expect(
@@ -345,16 +178,19 @@ describe("SqliteProblemReportStore", () => {
   });
 
   it("tells whether a sender may still upload before its body is read", () => {
-    const f = setup({ unidentifiedPerHour: 1, identifiedPerDay: 1 });
-    expect(f.store.admits(null, "192.0.2.10")).toBe(true);
+    const f = setup({ unidentifiedPerHour: 2, identifiedPerDay: 1 });
+    expect(f.store.admits(null, "192.0.2.10", 1)).toBe(true);
+    // Failed uploads count like stored reports.
+    expect(f.store.admits(null, "192.0.2.10", 2)).toBe(false);
     f.store.receive(received());
-    expect(f.store.admits(null, "192.0.2.10")).toBe(false);
-    expect(f.store.admits(null, "192.0.2.11")).toBe(true);
-    expect(f.store.admits(S1, "192.0.2.10")).toBe(true);
+    expect(f.store.admits(null, "192.0.2.10", 0)).toBe(true);
+    expect(f.store.admits(null, "192.0.2.10", 1)).toBe(false);
+    expect(f.store.admits(null, "192.0.2.11", 1)).toBe(true);
+    expect(f.store.admits(S1, "192.0.2.10", 0)).toBe(true);
     f.store.receive(numbered(2, { student: S1 }));
-    expect(f.store.admits(S1, "192.0.2.10")).toBe(false);
+    expect(f.store.admits(S1, "192.0.2.10", 0)).toBe(false);
     f.at(shift(3_600_000));
-    expect(f.store.admits(null, "192.0.2.10")).toBe(true);
+    expect(f.store.admits(null, "192.0.2.10", 1)).toBe(true);
   });
 
   it("deletes reports past retention when a report arrives and on demand", () => {
@@ -399,5 +235,13 @@ describe("SqliteProblemReportStore", () => {
     // Any UTC notation of the same instants selects the same reports.
     expect(ids("2026-12-06T11:00:00.001+01:00", "2026-12-06T10:00:00.002Z")).toEqual([id(1)]);
     expect(ids(shift(3), shift(4))).toEqual([]);
+  });
+
+  it("knows which reports it stores", () => {
+    const f = setup();
+    expect(f.store.has(REPORT_ID)).toBe(false);
+    f.store.receive(received());
+    expect(f.store.has(REPORT_ID)).toBe(true);
+    expect(f.store.has(OTHER_REPORT_ID)).toBe(false);
   });
 });

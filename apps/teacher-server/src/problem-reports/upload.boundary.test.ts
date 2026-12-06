@@ -17,7 +17,8 @@ const BODY = gzip(reportJson());
 const LIMITS: ProblemReportUploadLimits = {
   compressedBytes: BODY.byteLength,
   rawBytes: 4_000,
-  deadlineMs: 60_000,
+  stallMs: 15_000,
+  totalMs: 60_000,
 };
 
 afterEach(() => {
@@ -66,19 +67,30 @@ function chunked(chunks: readonly Uint8Array[], cancel = vi.fn()) {
   };
 }
 
+/** Exposes a promise's value once it settles, so a test can tell it is still pending. */
+function pending<T>(promise: Promise<T>): { value: T | undefined } {
+  const state: { value: T | undefined } = { value: undefined };
+  void promise.then((value) => {
+    state.value = value;
+  });
+  return state;
+}
+
 describe("readProblemReportUpload", () => {
   it("allows a signed-in student the protocol limits and anyone else less", () => {
     expect(IDENTIFIED_UPLOAD_LIMITS).toEqual({
       compressedBytes: 16_777_216,
       rawBytes: 33_554_432,
-      deadlineMs: 60_000,
+      stallMs: 15_000,
+      totalMs: 300_000,
     });
     expect(UNIDENTIFIED_UPLOAD_LIMITS).toEqual({
       compressedBytes: 4_194_304,
       rawBytes: 16_777_216,
-      deadlineMs: 60_000,
+      stallMs: 15_000,
+      totalMs: 120_000,
     });
-    expect(PROBLEM_REPORT_UPLOAD_SLOTS).toEqual({ identified: 2, unidentified: 1 });
+    expect(PROBLEM_REPORT_UPLOAD_SLOTS).toEqual({ identified: 2, unidentified: 3 });
   });
 
   it("returns the checked envelope, client, sizes and digest of a valid report", async () => {
@@ -163,7 +175,7 @@ describe("readProblemReportUpload", () => {
     expect(cancel).toHaveBeenCalledOnce();
   });
 
-  it("gives up on a body still arriving at the deadline and cancels it", async () => {
+  it("gives up on a body that stops sending and cancels it", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const cancel = vi.fn();
     const stalled = new ReadableStream<Uint8Array>({
@@ -172,18 +184,68 @@ describe("readProblemReportUpload", () => {
       },
       cancel,
     });
-    let result: Awaited<ReturnType<typeof upload>> | undefined;
-    void upload(stalled).then((value) => {
-      result = value;
-    });
-    await vi.advanceTimersByTimeAsync(59_999);
-    expect(result).toBeUndefined();
+    const result = pending(upload(stalled));
+    await vi.advanceTimersByTimeAsync(14_999);
+    expect(result.value).toBeUndefined();
     expect(cancel).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1);
     await vi.waitFor(() => {
-      expect(result).toEqual({ ok: false, status: 408 });
+      expect(result.value).toEqual({ ok: false, status: 408 });
     });
     expect(cancel).toHaveBeenCalledOnce();
+  });
+
+  it("keeps reading a slow body that still sends, up to the overall limit", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    let send = (): void => undefined;
+    const slow = new ReadableStream<Uint8Array>(
+      {
+        start(controller) {
+          send = () => {
+            controller.enqueue(new Uint8Array(1));
+          };
+        },
+      },
+      { highWaterMark: 0 },
+    );
+    const result = pending(upload(slow));
+    for (let elapsed = 0; elapsed < 59_999; elapsed += 10_000) {
+      send();
+      await vi.advanceTimersByTimeAsync(Math.min(10_000, 59_999 - elapsed));
+    }
+    expect(result.value).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(1);
+    await vi.waitFor(() => {
+      expect(result.value).toEqual({ ok: false, status: 408 });
+    });
+  });
+
+  it("answers a timeout even when the cancelled stream fails its pending read", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    let fail = (): void => undefined;
+    const reader = {
+      read: () =>
+        new Promise<never>((_resolve, reject) => {
+          fail = () => {
+            reject(new Error("cancelled"));
+          };
+        }),
+      cancel: vi.fn(() => {
+        fail();
+        return Promise.resolve();
+      }),
+    };
+    const request = new Request("http://teacher.test/v1/reports", {
+      method: "POST",
+      headers: { "content-type": "application/gzip" },
+    });
+    Object.defineProperty(request, "body", { value: { getReader: () => reader } });
+    const result = pending(readProblemReportUpload(request, LIMITS));
+    await vi.advanceTimersByTimeAsync(15_000);
+    await vi.waitFor(() => {
+      expect(result.value).toEqual({ ok: false, status: 408 });
+    });
+    expect(reader.cancel).toHaveBeenCalledOnce();
   });
 
   it("stops the deadline as soon as the body has arrived, whatever the outcome", async () => {
@@ -195,9 +257,13 @@ describe("readProblemReportUpload", () => {
 
   it("rejects a missing or broken body as invalid", async () => {
     expect(await upload(null)).toEqual({ ok: false, status: 400 });
+    // Even a complete report is refused when the connection then fails.
+    let sent = false;
     const broken = new ReadableStream<Uint8Array>({
       pull(controller) {
-        controller.error(new Error("connection reset"));
+        if (sent) controller.error(new Error("connection reset"));
+        else controller.enqueue(BODY);
+        sent = true;
       },
     });
     expect(await upload(broken)).toEqual({ ok: false, status: 400 });

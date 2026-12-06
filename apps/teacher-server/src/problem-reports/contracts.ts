@@ -7,29 +7,38 @@ import {
 
 const MIB = 1_048_576;
 
-/** How long, and how much, one upload may take to arrive and decompress. */
+/**
+ * How much one upload may hold once read and decompressed, and how long it may take: a body that
+ * sends nothing for `stallMs`, or is still arriving after `totalMs`, is abandoned.
+ */
 export interface ProblemReportUploadLimits {
   readonly compressedBytes: number;
   readonly rawBytes: number;
-  readonly deadlineMs: number;
+  readonly stallMs: number;
+  readonly totalMs: number;
 }
 
-/** A signed-in student may send everything the protocol allows. */
+/** A signed-in student may send everything the protocol allows, over a slow link. */
 export const IDENTIFIED_UPLOAD_LIMITS: ProblemReportUploadLimits = {
   compressedBytes: MAX_PROBLEM_REPORT_UPLOAD_BYTES,
   rawBytes: MAX_PROBLEM_REPORT_BYTES,
-  deadlineMs: 60_000,
+  stallMs: 15_000,
+  totalMs: 300_000,
 };
 
-/** Anyone can send without a session, so those uploads cost less memory and CPU. */
+/** Anyone can send without a session, so those uploads cost less memory, CPU and time. */
 export const UNIDENTIFIED_UPLOAD_LIMITS: ProblemReportUploadLimits = {
   compressedBytes: 4 * MIB,
   rawBytes: 16 * MIB,
-  deadlineMs: 60_000,
+  stallMs: 15_000,
+  totalMs: 120_000,
 };
 
-/** Uploads read at the same time; unidentified ones never take a student's slot. */
-export const PROBLEM_REPORT_UPLOAD_SLOTS = { identified: 2, unidentified: 1 } as const;
+/**
+ * Uploads read at the same time; unidentified ones never take a student's slot, and each remote
+ * address has at most one unidentified upload in flight.
+ */
+export const PROBLEM_REPORT_UPLOAD_SLOTS = { identified: 2, unidentified: 3 } as const;
 
 /**
  * What stored reports may occupy. A report counts its compressed body, its message and a fixed
@@ -38,7 +47,7 @@ export const PROBLEM_REPORT_UPLOAD_SLOTS = { identified: 2, unidentified: 1 } as
  */
 export interface ProblemReportStorageLimits {
   readonly retentionMs: number;
-  /** Unidentified reports per remote address and rolling hour. */
+  /** Unidentified reports, stored or failed, per remote address and rolling hour. */
   readonly unidentifiedPerHour: number;
   /** Reports of one signed-in student per rolling day. */
   readonly identifiedPerDay: number;
@@ -46,6 +55,8 @@ export interface ProblemReportStorageLimits {
   readonly storedReports: number;
   readonly unidentifiedBytes: number;
   readonly unidentifiedReports: number;
+  /** What one student's reports may occupy; a new report first evicts that student's oldest. */
+  readonly studentBytes: number;
   /** Database pages in use, so a backup stays below its 256 MiB limit. */
   readonly databaseBytes: number;
 }
@@ -58,6 +69,8 @@ export const PROBLEM_REPORT_STORAGE_LIMITS: ProblemReportStorageLimits = {
   storedReports: 1_000,
   unidentifiedBytes: 16 * MIB,
   unidentifiedReports: 200,
+  // One largest upload with its message and row allowance fits; 16 MiB alone would not.
+  studentBytes: 20 * MIB,
   databaseBytes: 192 * MIB,
 };
 
@@ -87,9 +100,14 @@ export interface ReceivedProblemReport extends ProblemReportUpload {
   readonly remoteAddress: string | null;
 }
 
+/** Which limit refused a report that the store had no room for. */
+export type ProblemReportFullReason =
+  "unidentified-share" | "student-share" | "stored" | "database";
+
 export type ProblemReportOutcome =
   | { readonly state: "stored" | "repeated"; readonly receipt: ProblemReportReceipt }
-  | { readonly state: "conflict" | "rate-limited" | "full" };
+  | { readonly state: "conflict" | "rate-limited" | "too-large" }
+  | { readonly state: "full"; readonly reason: ProblemReportFullReason };
 
 /** Everything indexed about a stored report; the report itself is read separately. */
 export interface ProblemReportSummary {
@@ -115,7 +133,16 @@ export interface StoredProblemReport extends ProblemReportSummary {
 }
 
 export interface ProblemReportReceiver {
-  /** False when the sender is already over its rate limit, so its body need not be read. */
-  admits(student: ProblemReportStudent, remoteAddress: string | null): boolean;
+  /** Whether a report with this id is stored, so a retry of it is answered whatever the rate. */
+  has(reportId: string): boolean;
+  /**
+   * False when the sender is already over its rate limit, so its body need not be read.
+   * `failedUploads` are the sender's recent uploads that were never stored.
+   */
+  admits(
+    student: ProblemReportStudent,
+    remoteAddress: string | null,
+    failedUploads: number,
+  ): boolean;
   receive(report: ReceivedProblemReport): ProblemReportOutcome;
 }
