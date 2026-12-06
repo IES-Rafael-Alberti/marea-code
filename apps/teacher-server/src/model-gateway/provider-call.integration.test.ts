@@ -26,7 +26,10 @@ const reference = (id: string): InferenceProviderEvent => ({
 });
 
 /** A metered provider on the current schema whose attempts follow `scripts`, one per attempt. */
-function metered(scripts: readonly (readonly (InferenceProviderEvent | Error)[])[]) {
+function metered(
+  scripts: readonly (readonly (InferenceProviderEvent | Error)[])[],
+  providerInputTokenCeiling?: number,
+) {
   const f = fixture();
   opened.push(f.database);
   for (const migration of createProviderCallMigrationCatalog().slice(8))
@@ -34,6 +37,7 @@ function metered(scripts: readonly (readonly (InferenceProviderEvent | Error)[])
   let attempt = 0;
   const provider = new BudgetedInferenceProvider({
     ...f.options,
+    ...(providerInputTokenCeiling === undefined ? {} : { providerInputTokenCeiling }),
     provider: {
       async *stream() {
         const script = scripts[attempt] ?? [];
@@ -50,6 +54,7 @@ function metered(scripts: readonly (readonly (InferenceProviderEvent | Error)[])
   return {
     f,
     provider,
+    sent: () => attempt,
     calls: () =>
       repository.find({ runId: "run:a" }).attempts.map(({ attempt: number, call }) => ({
         attempt: number,
@@ -158,6 +163,32 @@ describe("provider calls in the usage ledger", () => {
         code: "budget-exhausted",
         message: "The session has insufficient inference budget.",
       },
+      references: [{ provider: "openrouter", id: "gen-1" }],
+    });
+  });
+
+  it("records no provider call when Marea refused the route before sending it", async () => {
+    const subject = metered([[reference("gen-1"), usage, completed]], 11);
+    await expect(collect(subject.provider.stream(request, cancellation()))).rejects.toMatchObject({
+      code: "budget-exhausted",
+    });
+    expect(subject.sent()).toBe(0);
+    expect(subject.calls()).toEqual([{ attempt: 1, call: null }]);
+  });
+
+  it("keeps the real failure and its outcome when the failure names the call badly", async () => {
+    const failure = new InferenceProviderError({
+      code: "unavailable",
+      message: "The inference provider is unavailable.",
+      reference: { provider: "openrouter", id: "gen 1\nprivate text" },
+      retryable: false,
+    });
+    const subject = metered([[reference("gen-1"), failure]]);
+    await expect(collect(subject.provider.stream(request, cancellation()))).rejects.toBe(failure);
+    expect(subject.calls()[0]?.call).toEqual({
+      ...ROUTE,
+      outcome: "failed",
+      failure: { code: "unavailable", message: "The inference provider is unavailable." },
       references: [{ provider: "openrouter", id: "gen-1" }],
     });
   });
