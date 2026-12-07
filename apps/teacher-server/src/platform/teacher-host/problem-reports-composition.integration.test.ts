@@ -4,6 +4,7 @@ import { expect, it } from "vitest";
 import { PROBLEM_REPORT_STORAGE_LIMITS } from "../../problem-reports/contracts.js";
 import { gzip, REPORT_ID, reportJson } from "../../problem-reports/problem-reports.fixture.js";
 import { BASE_URL, capabilitiesRequest } from "../../product-http/product-http.fixture.js";
+import { localDay } from "../problem-bundle/day.js";
 import { NOW, composedHost, login, seededDatabase } from "./teacher-services.fixture.js";
 
 function schemaNineteen() {
@@ -61,4 +62,45 @@ it("stores a signed-in student's report end to end and purges old reports on sta
     host.database.readAll("SELECT report_id FROM marea_problem_reports ORDER BY report_id"),
   ).toEqual([{ report_id: REPORT_ID }]);
   await host.composed.evaluations.stop();
+});
+
+it("offers the day's reports to administrators only when the host knows its installation", async () => {
+  const settings = { read: () => ({ administrators: ["t1"] }) as never, write: () => undefined };
+  const hosts = [
+    await composedHost(schemaNineteen(), new Map(), undefined, settings),
+    await composedHost(
+      schemaNineteen(),
+      new Map(),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      "/srv/marea",
+    ),
+    await composedHost(
+      schemaNineteen(),
+      new Map(),
+      undefined,
+      settings,
+      undefined,
+      undefined,
+      "/srv/marea",
+    ),
+  ];
+  expect(hosts.map((host) => host.composed.services.problemReportDashboard === undefined)).toEqual([
+    true,
+    true,
+    false,
+  ]);
+  const [, , host] = hosts;
+  if (host === undefined) throw new Error("No host.");
+  insertReceived(host.database, REPORT_ID, NOW);
+  const teacher = { userId: "t1", role: "teacher", classId: null, displayName: "T" } as const;
+  const day = localDay(new Date(NOW));
+  const list = host.composed.services.problemReportDashboard?.list(
+    teacher,
+    new TextEncoder().encode(JSON.stringify({ day })),
+  );
+  expect(list).toMatchObject({ day, reports: [{ reportId: REPORT_ID, receivedAt: NOW }] });
+  for (const each of hosts) await each.composed.evaluations.stop();
 });

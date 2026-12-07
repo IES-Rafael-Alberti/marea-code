@@ -176,6 +176,49 @@ remaining session opened; the deletion preview counts exactly those reports. Del
 student account deletes every report attached to it. Unidentified reports stay until their
 30 days end or another report needs their room.
 
+### The teacher's daily bundle
+
+`marea-teacher report` and the dashboard's **Health → Problem reports** build a zip for
+Marea's developers. It is only ever saved locally (mode `0600`, never overwriting a file) or
+downloaded by the browser; nothing uploads it. It holds the day's server log, student
+reports, diagnostics and the conversations of sessions with an incident, so it is as
+sensitive as those conversations. Every member of the zip, the teacher's message and the
+README included, goes through the same redaction, which removes:
+
+- credentials of the configuration's `connections`, `identityConnections`, `observability`
+  and `telemetry` sections (every text value inside them);
+- the value of any JSON field whose name says it holds a secret, judged by its last word:
+  `key`, `token`, `secret`, `password`, `passwd`, `pwd`, `credential(s)`, `auth`,
+  `authorization`, `cookie`, `session` or `apiKey` (so `OPENAI_KEY`, `MAREA_TOKEN`,
+  `db_password`, `idempotencyKey` and `sessionCookie` are removed, while `MONKEY`,
+  `inputTokens`, `tokenCount` and `sessionId` are kept). Texts and numbers become
+  `[REDACTED]`; booleans and `null`, which only say whether something is set, are kept;
+- in every text, `Authorization:` and `Cookie:` header values, any credential word of 8
+  characters or more after `Bearer` or `Basic` (so "bearer of" or "basic idea" stay), `sk-…`
+  keys, and the value assigned to such a name in any of the forms `NAME=value`,
+  `NAME="value"`, `name: value`, `"name":"value"` or `\"name\":\"value\"`, also after `--`,
+  `-`, `.` or `?.` (`--password=x`, `user?.password: x`) and with any amount of spaces or tabs
+  around `=` or `:` or after `Bearer`. A quoted value goes up to its closing quote or the end of
+  the line; a bare one, brackets included (`password=(secret)`, `password=<abc>`), up to
+  whitespace, a quote, `,`, `;` or `&`, leaving out a closing `)`, `]` or `}` it never opened
+  and the spaces before it (`{ token: abc }` becomes `{ token: [REDACTED] }`). A header value that is exactly a scheme and an
+  already removed credential keeps its scheme (`Authorization: Bearer [REDACTED]`); any other
+  value of a secret-named field is removed whole.
+
+Every expression of this redaction runs in linear time, so a hostile multi-megabyte line cannot
+stall the server or the bundle. JSON files of the installation are serialized once from their
+values, already redacted, so they stay valid JSON.
+
+Student reports are parsed and redacted field by field, so they stay valid JSON; one that is
+not JSON gets the text redaction. The server log files apply the same redaction as they are
+written, and the bundle applies it again to what an older server wrote. Credential files
+(`credential.json`, provider keys) and run tokens are never read. The dashboard's request
+bodies are capped at 99,328 bytes, enough for the longest teacher message (16,384 characters)
+however JSON escapes it. The list of reports shows only the first 280 characters of each
+student's message (the full message is in the report's own download), which bounds the largest
+list response at about 8.6 MiB. Because one bundle covers every class, the dashboard offers it, and
+the list of reports, only to server administrators; other teachers get `403`.
+
 ## Private state file protection
 
 Student state, credentials and input history are stored outside the project

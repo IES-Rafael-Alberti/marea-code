@@ -1,4 +1,7 @@
 import { EventEmitter } from "node:events";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -425,4 +428,32 @@ it("cancels private telemetry resolution when signalled during startup", async (
   expect(options.startupSignal?.aborted).toBe(true);
   pending.resolve({ state: "failed", reason: "config" });
   expect(await running).toBe(5);
+});
+it("keeps what the host writes to standard error in the installation's log", async () => {
+  const root = mkdtempSync(join(tmpdir(), "marea-host-log-"));
+  const write = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+  try {
+    mocks.start.mockImplementationOnce(() => {
+      process.stderr.write('{"event":"unhandled-error","detail":"Bearer s3cret-value"}\n');
+      return Promise.resolve({ state: "failed", reason: "config" });
+    });
+    expect(await runTeacherHostMain(["--installation", root, "--release", "release:one"])).toBe(5);
+    expect(Reflect.get(process.stderr, "write")).toBe(write);
+    const [file] = readdirSync(join(root, "logs"));
+    const logged = readFileSync(join(root, "logs", String(file)), "utf8")
+      .trimEnd()
+      .split("\n")
+      .map((line) => JSON.parse(line) as { record?: object; text?: string });
+    expect(logged.map((line) => line.record ?? line.text)).toEqual([
+      { event: "unhandled-error", detail: "Bearer [REDACTED]" },
+      "Teacher host did not start: config.",
+    ]);
+    process.stderr.write("after\n");
+    expect(readFileSync(join(root, "logs", String(file)), "utf8")).not.toContain("after");
+    expect(await runTeacherHostMain([])).toBe(2);
+    expect(readdirSync(root)).toEqual(["logs"]);
+  } finally {
+    write.mockRestore();
+    rmSync(root, { recursive: true, force: true });
+  }
 });

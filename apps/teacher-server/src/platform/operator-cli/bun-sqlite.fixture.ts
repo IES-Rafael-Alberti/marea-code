@@ -11,6 +11,8 @@ interface OpenOptions {
 
 /** Records every native open so tests can prove read-only probes and closes. */
 export const nativeOpens: { path: string; options: OpenOptions; closed: boolean }[] = [];
+/** How many prepared statements were finalized, so tests can prove none is left open. */
+export const finalizedStatements = { count: 0 };
 
 const values = (parameters: readonly Parameter[]) =>
   parameters.map((value) => (typeof value === "boolean" ? Number(value) : value));
@@ -54,7 +56,12 @@ export class Database {
     return {
       all: (...parameters: Parameter[]) => statement.all(...values(parameters)),
       get: (...parameters: Parameter[]) => statement.get(...values(parameters)) ?? null,
-      finalize: () => undefined,
+      safeIntegers: (enabled: boolean) => {
+        statement.setReadBigInts(enabled);
+      },
+      finalize: () => {
+        finalizedStatements.count += 1;
+      },
     };
   }
 

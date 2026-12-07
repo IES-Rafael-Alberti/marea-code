@@ -75,6 +75,7 @@ import { SqliteHistoryRepository } from "../persistence/sqlite-history-repositor
 import { SqliteIdentityRepository } from "../persistence/sqlite-identity-repository.js";
 import { SqliteNoticeRepository } from "../persistence/sqlite-notice-repository.js";
 import { SqliteProblemReportStore } from "../persistence/sqlite-problem-report-store.js";
+import { ProblemReportDashboardService } from "../problem-bundle/dashboard-service.boundary.js";
 import { SqliteRunClosureRepository } from "../persistence/sqlite-run-closure-repository.js";
 import { SqliteRunSessionRepository } from "../persistence/sqlite-run-session-repository.js";
 import { SqliteRunSkillRepository } from "../persistence/sqlite-run-skill-repository.js";
@@ -110,6 +111,8 @@ export interface TeacherHostServiceDependencies {
   readonly database: SqliteApplicationDatabase;
   /** Marks, on the dashboard, sessions opened by a client of another software version. */
   readonly serverVersion?: string | undefined;
+  /** The data installation, whose logs and status the problem bundle reads. */
+  readonly installationRoot?: string | undefined;
   readonly clock: Clock;
   readonly ids: IdGenerator;
   readonly secrets: SecretIssuer;
@@ -299,6 +302,7 @@ export async function composeTeacherServices(
   const problemReports = problemReportStore(database, clock);
   const services: TeacherProductServices = {
     problemReports,
+    ...problemReportDashboard(dependencies, problemReports),
     ...skillWorkspaceEndpoint(database, configurations, ids, clock, sourceForTeacherClass, {
       writerForTeacher,
       generator: new SkillGenerator(
@@ -417,6 +421,23 @@ export async function composeTeacherServices(
       },
     },
   });
+}
+
+/** The administrators' problem reports and daily bundle, when the host knows its installation. */
+function problemReportDashboard(
+  dependencies: TeacherHostServiceDependencies,
+  reports: SqliteProblemReportStore | undefined,
+) {
+  const { installationRoot, serverSettings, clock } = dependencies;
+  if (installationRoot === undefined || serverSettings === undefined) return {};
+  return {
+    problemReportDashboard: new ProblemReportDashboardService({
+      installationRoot,
+      settings: serverSettings.store,
+      reports,
+      now: () => new Date(clock.now()),
+    }),
+  };
 }
 
 /** Problem reports need schema 19; an older activated database keeps the route unadvertised. */

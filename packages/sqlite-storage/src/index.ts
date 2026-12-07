@@ -38,6 +38,10 @@ export {
 } from "./audit-storage.js";
 export { inspectSqliteSchemaVersion } from "./schema-inspection.boundary.js";
 export {
+  openReadOnlySqliteDatabase,
+  type ReadOnlySqliteDatabase,
+} from "./readonly-database.boundary.js";
+export {
   createMigrationCatalog,
   type MigrationDefinition,
   type SchemaObjectDefinition,

@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 
-import { applyForwardedAction, type PreviewRequest } from "./preview-arguments.js";
+import { applyForwardedAction, printedHelp, type PreviewRequest } from "./preview-arguments.js";
 
 const request = (forwarded: readonly string[]): PreviewRequest => ({
   action: "run",
@@ -42,4 +42,19 @@ it("refuses a version that is not a preview", () => {
   expect(() => {
     applyForwardedAction(request(["update", "--version", "1.0.0"]));
   }).toThrow();
+});
+
+it.each([["--help"], ["-h"], ["report", "--help"]])("prints the help for %j", (...forwarded) => {
+  const written: string[] = [];
+  expect(printedHelp(forwarded, (text) => written.push(text))).toBe(true);
+  expect(written).toEqual([
+    "Marea preview: --version, status, update [--version X.Y.Z-preview.N], uninstall [--yes] [--purge-data], report [message] (student), report [--day YYYY-MM-DD] [message] (server). Start with --server <http(s)://host:port> (student) or --allow-http (server).\n",
+  ]);
+});
+
+it("prints nothing without a help flag", () => {
+  const write = (): never => {
+    throw new Error("unexpected help");
+  };
+  expect(printedHelp(["report", "--helpful"], write)).toBe(false);
 });

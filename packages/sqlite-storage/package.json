@@ -11,8 +11,9 @@
   "scripts": {
     "mutation": "stryker run stryker.config.mjs",
     "smoke:compiled": "bun run scripts/verify-compiled-smoke.ts",
+    "smoke:readonly-database": "bun run smoke/readonly-database.ts",
     "test": "vitest run --config vitest.config.mjs",
-    "test:bun": "bun --bun vitest run --config vitest.config.mjs && bun run smoke:compiled",
+    "test:bun": "bun --bun vitest run --config vitest.config.mjs && bun run smoke:compiled && bun run smoke:readonly-database",
     "test:coverage": "vitest run --config vitest.config.mjs --coverage",
     "typecheck": "tsc --noEmit"
   },
@@ -22,7 +23,8 @@
   "knip": {
     "entry": [
       "scripts/verify-compiled-smoke.ts",
-      "smoke/compiled-smoke.ts"
+      "smoke/compiled-smoke.ts",
+      "smoke/readonly-database.ts"
     ],
     "project": [
       "src/**/*.ts",

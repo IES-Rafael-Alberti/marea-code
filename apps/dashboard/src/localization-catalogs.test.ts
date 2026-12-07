@@ -12,6 +12,7 @@ import { skillAuthoringMessages } from "./modules/skill-authoring/skill-authorin
 import { teachingMessages } from "./modules/teaching/teaching-messages.js";
 import { usageMessages } from "./modules/usage/usage-messages.js";
 import { healthMessages } from "./modules/health/health-messages.js";
+import { problemReportsMessages } from "./modules/health/problem-reports-messages.js";
 import { reviewedEvidenceMessages } from "./modules/reviewed-evidence/messages.js";
 import { profileMessages } from "./profiles/profile-messages.js";
 import { serverSettingsMessages } from "./modules/server-settings/messages.js";
@@ -98,6 +99,7 @@ const catalogs = {
   },
   usage: usageMessages,
   health: healthMessages,
+  "problem-reports": problemReportsMessages,
   profile: profileMessages,
   "reviewed-evidence": reviewedEvidenceMessages,
   "server-settings": serverSettingsMessages,
