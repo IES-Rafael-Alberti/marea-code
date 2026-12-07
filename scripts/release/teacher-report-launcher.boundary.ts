@@ -4,16 +4,23 @@ import { join, resolve } from "node:path";
 
 import { failureText } from "../../apps/teacher-server/src/platform/problem-bundle/failure.js";
 import { readActivation } from "./install.boundary.js";
-import { previewSettingsSchema } from "./preview-channel.js";
+import { previewSettingsSchema, type PreviewSettings } from "./preview-channel.js";
 
 /** The installation's settings, or why they could not be read. */
-function previewSettings(root: string) {
+function previewSettings(root: string): {
+  readonly settings?: PreviewSettings;
+  readonly problem?: string;
+} {
   try {
-    return previewSettingsSchema.parse(
-      JSON.parse(readFileSync(join(root, "preview.json"), "utf8")),
-    );
+    return {
+      settings: previewSettingsSchema.parse(
+        // Stryker disable next-line StringLiteral: without an encoding JSON.parse reads the same
+        // bytes from a Buffer.
+        JSON.parse(readFileSync(join(root, "preview.json"), "utf8")),
+      ),
+    };
   } catch (error) {
-    return `unreadable: ${failureText(error)}`;
+    return { problem: `unreadable: ${failureText(error)}` };
   }
 }
 
@@ -39,17 +46,19 @@ export async function runTeacherReport(request: {
   if (request.action !== "run" || request.selected !== "server") return false;
   if (request.forwarded[0] !== "report") return false;
   const root = resolve(request.flags.get("--root") ?? join(homedir(), ".marea-preview", "server"));
-  const settings = previewSettings(root);
+  const preview = previewSettings(root);
   const { runReportCommand } =
     await import("../../apps/teacher-server/src/platform/problem-bundle/report-command.boundary.js");
   process.exitCode = await runReportCommand({
     arguments: request.forwarded.slice(1),
-    installation:
-      (typeof settings === "string" ? undefined : settings.installation) ??
-      join(root, "installation"),
+    installation: preview.settings?.installation ?? join(root, "installation"),
     // The folder the teacher runs the command in; the installation's own folder if it refuses.
     directories: [process.cwd(), join(root, "reports")],
-    launcher: { root, preview: settings, activation: activation(root) },
+    launcher: {
+      root,
+      preview: preview.settings ?? preview.problem,
+      activation: activation(root),
+    },
     output: {
       write: (text) => process.stdout.write(text),
       error: (text) => process.stderr.write(text),
