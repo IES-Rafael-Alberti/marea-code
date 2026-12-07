@@ -38,6 +38,9 @@ it("starts and stops the class health and the administrators' reports together",
   expect(f.subscribe).toHaveBeenCalledOnce();
   f.controller.dispose();
   expect(f.unsubscribe).toHaveBeenCalledOnce();
+  // A disposed class health reads nothing more.
+  await f.controller.health.refresh();
+  expect(f.health.readHealth).toHaveBeenCalledOnce();
   const idle = setup();
   idle.reports.list.mockRejectedValue(new UsageHealthRequestError(403));
   await idle.controller.start(null);
@@ -77,12 +80,14 @@ it("renders both views and binds every report action to its controller", async (
   expect(f.controller.reports.message).toBe("Hola");
   actions.refresh();
   expect(f.reports.list).toHaveBeenCalledTimes(2);
-  actions.selectDay("2026-12-06");
+  // Another day than the server's today, which is already selected.
   expect(f.controller.reports.day).toBe("2026-12-06");
+  actions.selectDay("2026-12-05");
+  expect(f.controller.reports.day).toBe("2026-12-05");
   actions.downloadReport(REPORT_ID);
   expect(f.reports.report).toHaveBeenCalledWith(REPORT_ID, expect.any(AbortSignal));
   actions.downloadBundle();
-  expect(f.reports.bundle).toHaveBeenCalledWith("2026-12-06", "Hola", expect.any(AbortSignal));
+  expect(f.reports.bundle).toHaveBeenCalledWith("2026-12-05", "Hola", expect.any(AbortSignal));
   await vi.waitFor(() => {
     expect(f.save).toHaveBeenCalledTimes(2);
   });
