@@ -23,9 +23,8 @@ function calendarDay(day: string) {
   const match = DAY.exec(day);
   if (match === null) return undefined;
   const [year, month, date] = [Number(match[1]), Number(match[2]) - 1, Number(match[3])];
-  const start = new Date(year, month, date);
-  if (start.getFullYear() !== year || start.getMonth() !== month || start.getDate() !== date)
-    return undefined;
+  // A day that does not exist, such as 2026-02-30, rolls over into another one.
+  if (localDay(new Date(year, month, date)) !== day) return undefined;
   return (offset: number) => new Date(year, month, date + offset);
 }
 
