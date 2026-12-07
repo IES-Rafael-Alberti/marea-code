@@ -325,7 +325,8 @@ jobs:
     needs: [quality, native, version-rehearsal]
     if: ${{ !inputs.verify_published && inputs.publish }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    # About 700 files at GitHub's upload limits can take more than an hour.
+    timeout-minutes: 150
     permissions:
       contents: write
     env:
@@ -352,8 +353,8 @@ jobs:
             See the [installation and update guide](https://github.com/${{ github.repository }}/blob/v${{ inputs.version }}/DISTRIBUTION.md).
         run: |
           test "$GITHUB_REF" = "refs/tags/v$PREVIEW_VERSION"
-          gh release create "v$PREVIEW_VERSION" --verify-tag --draft --prerelease --title "Marea $PREVIEW_VERSION" --notes "$RELEASE_NOTES"
-          find reports/publication -type f -print0 | xargs -0 -n 20 gh release upload "v$PREVIEW_VERSION"
+          # Paced and resumable: a rerun keeps what a stopped one uploaded to the draft.
+          bun scripts/release/preview-publish.mjs upload reports/publication "$GITHUB_REPOSITORY" "$PREVIEW_VERSION" "$RELEASE_NOTES"
           gh release edit "v$PREVIEW_VERSION" --draft=false --prerelease --latest=false
 
   available-channel:
