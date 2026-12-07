@@ -6,13 +6,13 @@ import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { sha256 } from "./manifest.js";
 import {
+  backoffSeconds,
   githubReleasePorts,
   limitWait,
-  UPLOAD_INTERVAL_MS,
+  REQUEST_INTERVAL_MS,
   uploadPreviewRelease,
   type ReleaseAsset,
   type ReleasePorts,
-  type UploadResult,
 } from "./release-upload.js";
 
 const version = "0.1.0-preview.9";
@@ -32,48 +32,47 @@ function fakeGithub(
     tag?: boolean;
     release?: { id: number; draft: boolean };
     assets?: ReleaseAsset[];
-    responses?: UploadResult[];
     stored?: (name: string) => Partial<ReleaseAsset> | undefined;
     reorder?: (assets: ReleaseAsset[]) => ReleaseAsset[];
   } = {},
 ) {
   const events: string[] = [];
   let assets = [...(options.assets ?? [])];
-  const responses = [...(options.responses ?? [])];
   let nextId = 100;
   const ports: ReleasePorts = {
-    tagExists: async (tag) => {
+    tagExists: (tag) => {
       events.push(`tag ${tag}`);
-      return options.tag ?? true;
+      return Promise.resolve(options.tag ?? true);
     },
-    findRelease: async (tag) => {
+    findRelease: (tag) => {
       events.push(`find ${tag}`);
-      return options.release;
+      return Promise.resolve(options.release);
     },
-    createDraft: async (tag, title, notes) => {
+    createDraft: (tag, title, notes) => {
       events.push(`create ${tag} ${title} ${notes}`);
-      return { id: 7, draft: true };
+      return Promise.resolve({ id: 7, draft: true });
     },
-    listAssets: async (releaseId) => {
+    listAssets: (releaseId) => {
       events.push(`list ${String(releaseId)}`);
-      return options.reorder?.(assets) ?? assets;
+      return Promise.resolve(options.reorder?.(assets) ?? assets);
     },
-    deleteAsset: async (assetId) => {
+    deleteAsset: (assetId) => {
       events.push(`delete ${String(assetId)}`);
       assets = assets.filter((asset) => asset.id !== assetId);
+      return Promise.resolve();
     },
-    upload: async (releaseId, name, content) => {
+    upload: (releaseId, name, content) => {
       events.push(`upload ${String(releaseId)} ${name} ${Buffer.from(content).toString()}`);
-      const result = responses.shift() ?? { status: "uploaded" };
       const stored = options.stored === undefined ? {} : options.stored(name);
-      if (result.status === "uploaded" && stored !== undefined) {
+      if (stored !== undefined) {
         nextId += 1;
         assets.push({ id: nextId, name, state: "uploaded", digest: digest(name), ...stored });
       }
-      return result;
+      return Promise.resolve();
     },
-    sleep: async (milliseconds) => {
+    sleep: (milliseconds) => {
       events.push(`sleep ${String(milliseconds)}`);
+      return Promise.resolve();
     },
     log: (line) => {
       events.push(`log ${line}`);
@@ -92,7 +91,7 @@ it("creates a draft and uploads every file, one a second, in name order", async 
     "list 7",
     "log 0 files already uploaded, 3 to go.",
     "upload 7 a content a",
-    `sleep ${String(UPLOAD_INTERVAL_MS)}`,
+    `sleep ${String(REQUEST_INTERVAL_MS)}`,
     "upload 7 b content b",
     "sleep 1000",
     "upload 7 c content c",
@@ -118,58 +117,19 @@ it("keeps matching uploads of an existing draft and replaces the rest", async ()
     "list 3",
     "log Removing b from the draft.",
     "delete 2",
+    "sleep 1000",
     "log Removing c from the draft.",
     "delete 4",
+    "sleep 1000",
     "log Removing stale from the draft.",
     "delete 5",
+    "sleep 1000",
     "log 1 files already uploaded, 2 to go.",
     "upload 3 b content b",
     "sleep 1000",
     "upload 3 c content c",
     "sleep 1000",
     "list 3",
-  ]);
-});
-
-it("waits as GitHub asks, at least a doubling minute and at most an hour", async () => {
-  const { ports, events } = fakeGithub({
-    responses: [
-      { status: "limited", waitSeconds: 5 },
-      { status: "limited", waitSeconds: 90 },
-      { status: "limited", waitSeconds: 7_200 },
-      { status: "uploaded" },
-      { status: "limited", waitSeconds: 0 },
-    ],
-  });
-  await uploadPreviewRelease(ports, publication, version, "notes");
-  expect(events.filter((event) => !event.startsWith("upload")).slice(5)).toEqual([
-    "log GitHub limited uploads; waiting 60 s before a.",
-    "sleep 60000",
-    "log GitHub limited uploads; waiting 120 s before a.",
-    "sleep 120000",
-    "log GitHub limited uploads; waiting 3600 s before a.",
-    "sleep 3600000",
-    "sleep 1000",
-    "log GitHub limited uploads; waiting 60 s before b.",
-    "sleep 60000",
-    "sleep 1000",
-    "sleep 1000",
-    "list 7",
-  ]);
-});
-
-it("gives up after six limits in a row on one file", async () => {
-  const limited: UploadResult = { status: "limited", waitSeconds: 1 };
-  const { ports, events } = fakeGithub({ responses: Array.from({ length: 6 }, () => limited) });
-  await expect(uploadPreviewRelease(ports, publication, version, "notes")).rejects.toThrow(
-    "GitHub kept limiting the upload of a",
-  );
-  expect(events.filter((event) => event.startsWith("sleep"))).toEqual([
-    "sleep 60000",
-    "sleep 120000",
-    "sleep 240000",
-    "sleep 480000",
-    "sleep 960000",
   ]);
 });
 
@@ -199,6 +159,13 @@ it("fails when the draft does not end up holding exactly the publication", async
       "The draft release v0.1.0-preview.9 does not hold exactly the publication",
     );
   }
+  const extra = { id: 9, name: "extra", state: "uploaded", digest: digest("extra") };
+  const grown = fakeGithub({
+    reorder: (assets) => (assets.length === 3 ? [...assets, extra] : assets),
+  });
+  await expect(uploadPreviewRelease(grown.ports, publication, version, "notes")).rejects.toThrow(
+    "does not hold exactly the publication",
+  );
 });
 
 it("accepts the final listing in any order and uploads in name order", async () => {
@@ -219,37 +186,46 @@ function response(status: number, body: unknown = "", headers: Record<string, st
   );
 }
 
-function fakeFetch(answers: Response[]) {
+function fakeFetch(answers: (Response | Error)[], now?: () => number) {
   const calls: { url: string; init: RequestInit }[] = [];
-  const request = async (url: string, init: RequestInit) => {
+  const events: string[] = [];
+  const request = (url: string, init: RequestInit) => {
     calls.push({ url, init });
     const answer = answers.shift();
-    if (answer === undefined) throw new Error(`Unexpected request ${url}`);
-    return answer;
+    if (answer === undefined) return Promise.reject(new Error(`Unexpected request ${url}`));
+    return answer instanceof Response ? Promise.resolve(answer) : Promise.reject(answer);
   };
-  return { calls, request };
+  const sleep = (milliseconds: number) => {
+    events.push(`sleep ${String(milliseconds)}`);
+    return Promise.resolve();
+  };
+  const log = (line: string) => {
+    events.push(`log ${line}`);
+  };
+  const github = githubReleasePorts("owner/repo", "token", request, sleep, log, now);
+  return { calls, events, github };
 }
 
 const api = "https://api.github.com/repos/owner/repo";
+const uploads = "https://uploads.github.com/repos/owner/repo/releases/8/assets?name=";
 const headers = {
   accept: "application/vnd.github+json",
   authorization: "Bearer token",
   "x-github-api-version": "2022-11-28",
 };
+const binary = { ...headers, "content-type": "application/octet-stream" };
 
 it("asks GitHub whether the tag exists", async () => {
-  const { calls, request } = fakeFetch([response(200, {}), response(404, {})]);
-  const github = githubReleasePorts("owner/repo", "token", request);
+  const { calls, github } = fakeFetch([response(200, {}), response(404, {})]);
   expect(await github.tagExists("v1")).toBe(true);
   expect(await github.tagExists("v2")).toBe(false);
   expect(calls).toStrictEqual([
     { url: `${api}/git/ref/tags/v1`, init: { method: "GET", headers } },
     { url: `${api}/git/ref/tags/v2`, init: { method: "GET", headers } },
   ]);
-  await expect(
-    githubReleasePorts("owner/repo", "token", fakeFetch([response(500)]).request).tagExists("v3"),
-  ).rejects.toThrow(`GitHub GET ${api}/git/ref/tags/v3 failed with 500`);
-  expect(() => githubReleasePorts("not a repository", "token", request)).toThrow();
+  expect(() =>
+    githubReleasePorts("not a repository", "token", vi.fn(), vi.fn(), vi.fn()),
+  ).toThrow();
 });
 
 it("finds a release, drafts included, across pages", async () => {
@@ -258,13 +234,12 @@ it("finds a release, drafts included, across pages", async () => {
     tag_name: `v0.${String(index)}`,
     draft: false,
   }));
-  const { calls, request } = fakeFetch([
+  const { calls, github } = fakeFetch([
     response(200, full),
     response(200, [{ id: 501, tag_name: "v9", draft: true, extra: 1 }]),
     response(200, []),
   ]);
-  const github = githubReleasePorts("owner/repo", "token", request);
-  expect(await github.findRelease("v9")).toEqual({ id: 501, draft: true });
+  expect(await github.findRelease("v9")).toStrictEqual({ id: 501, draft: true });
   expect(await github.findRelease("v10")).toBeUndefined();
   expect(calls.map((call) => call.url)).toEqual([
     `${api}/releases?per_page=100&page=1`,
@@ -274,9 +249,8 @@ it("finds a release, drafts included, across pages", async () => {
 });
 
 it("creates a draft prerelease that is never marked latest", async () => {
-  const { calls, request } = fakeFetch([response(201, { id: 8, draft: true, extra: 1 })]);
-  const github = githubReleasePorts("owner/repo", "token", request);
-  expect(await github.createDraft("v1", "Marea 1", "Notes")).toEqual({ id: 8, draft: true });
+  const { calls, github } = fakeFetch([response(201, { id: 8, draft: true, extra: 1 })]);
+  expect(await github.createDraft("v1", "Marea 1", "Notes")).toStrictEqual({ id: 8, draft: true });
   expect(calls).toStrictEqual([
     {
       url: `${api}/releases`,
@@ -298,9 +272,8 @@ it("creates a draft prerelease that is never marked latest", async () => {
 
 it("lists and deletes assets", async () => {
   const asset = { id: 1, name: "a", state: "uploaded", digest: "sha256:x", size: 3 };
-  const { calls, request } = fakeFetch([response(200, [asset]), response(204)]);
-  const github = githubReleasePorts("owner/repo", "token", request);
-  expect(await github.listAssets(8)).toEqual([
+  const { calls, github } = fakeFetch([response(200, [asset]), response(204)]);
+  expect(await github.listAssets(8)).toStrictEqual([
     { id: 1, name: "a", state: "uploaded", digest: "sha256:x" },
   ]);
   await github.deleteAsset(1);
@@ -310,45 +283,121 @@ it("lists and deletes assets", async () => {
   ]);
 });
 
-it("uploads a file and tells a rate limit from a failure", async () => {
+it("uploads a file as bytes", async () => {
   const content = new Uint8Array([1, 2]);
-  const { calls, request } = fakeFetch([
-    response(201, {}),
-    response(403, "You have exceeded a secondary rate limit."),
-    response(429, "", { "retry-after": "30" }),
-    response(403, "Resource not accessible by integration"),
-    response(422, "already_exists"),
-    response(503, "", { "retry-after": "5" }),
-  ]);
-  const github = githubReleasePorts("owner/repo", "token", request, () => 0);
-  expect(await github.upload(8, "a b", content)).toEqual({ status: "uploaded" });
+  const { calls, events, github } = fakeFetch([response(201, {})]);
+  await github.upload(8, "a b", content);
   expect(calls).toStrictEqual([
-    {
-      url: "https://uploads.github.com/repos/owner/repo/releases/8/assets?name=a%20b",
-      init: {
-        method: "POST",
-        headers: { ...headers, "content-type": "application/octet-stream" },
-        body: content,
-      },
-    },
+    { url: `${uploads}a%20b`, init: { method: "POST", headers: binary, body: content } },
   ]);
-  expect(await github.upload(8, "a", content)).toEqual({ status: "limited", waitSeconds: 60 });
-  expect(await github.upload(8, "a", content)).toEqual({ status: "limited", waitSeconds: 30 });
-  await expect(github.upload(8, "a", content)).rejects.toThrow(
-    "GitHub upload of a failed with 403",
+  expect(events).toEqual([]);
+});
+
+it("replaces an incomplete asset left by a failed attempt", async () => {
+  const content = new Uint8Array([1]);
+  const { calls, events, github } = fakeFetch([
+    response(422, "already_exists"),
+    response(200, [
+      { id: 4, name: "b", state: "uploaded", digest: null },
+      { id: 5, name: "a", state: "starter", digest: null },
+    ]),
+    response(204),
+    response(201, {}),
+  ]);
+  await github.upload(8, "a", content);
+  expect(calls.map((call) => `${String(call.init.method)} ${call.url}`)).toEqual([
+    `POST ${uploads}a`,
+    `GET ${api}/releases/8/assets?per_page=100&page=1`,
+    `DELETE ${api}/releases/assets/5`,
+    `POST ${uploads}a`,
+  ]);
+  expect(calls[3]?.init).toStrictEqual({ method: "POST", headers: binary, body: content });
+  expect(events).toEqual(["log Replacing the incomplete a."]);
+  const refused = fakeFetch([response(422, "invalid"), response(200, [])]);
+  await expect(refused.github.upload(8, "a", content)).rejects.toThrow(
+    "GitHub refused the upload of a",
   );
-  await expect(github.upload(8, "a", content)).rejects.toThrow(
-    "GitHub upload of a failed with 422",
+  const twice = fakeFetch([
+    response(422, ""),
+    response(200, [{ id: 5, name: "a", state: "starter", digest: null }]),
+    response(204),
+    response(422, ""),
+  ]);
+  await expect(twice.github.upload(8, "a", content)).rejects.toThrow(
+    `GitHub POST ${uploads}a failed with 422`,
   );
-  await expect(github.upload(8, "a", content)).rejects.toThrow(
-    "GitHub upload of a failed with 503",
+});
+
+it("waits out rate limits as GitHub asks, doubling at least a minute up to an hour", async () => {
+  const { events, github } = fakeFetch(
+    [
+      response(403, "You have exceeded a secondary rate limit."),
+      response(429, "", { "retry-after": "130" }),
+      response(403, "", { "x-ratelimit-remaining": "0", "x-ratelimit-reset": "7300" }),
+      response(204),
+    ],
+    () => 100_000,
   );
+  await github.deleteAsset(1);
+  const url = `${api}/releases/assets/1`;
+  expect(events).toEqual([
+    `log GitHub limited requests; waiting 60 s before DELETE ${url}.`,
+    "sleep 60000",
+    `log GitHub limited requests; waiting 130 s before DELETE ${url}.`,
+    "sleep 130000",
+    `log GitHub limited requests; waiting 3600 s before DELETE ${url}.`,
+    "sleep 3600000",
+  ]);
+});
+
+it("gives up after seven rate limits on one request", async () => {
+  const limited = () => response(429);
+  const { events, github } = fakeFetch(Array.from({ length: 7 }, limited));
+  await expect(github.tagExists("v1")).rejects.toThrow(
+    `GitHub kept limiting GET ${api}/git/ref/tags/v1`,
+  );
+  expect(events.filter((event) => event.startsWith("sleep"))).toEqual([
+    "sleep 60000",
+    "sleep 120000",
+    "sleep 240000",
+    "sleep 480000",
+    "sleep 960000",
+    "sleep 1920000",
+  ]);
+});
+
+it("retries server errors and lost connections, three attempts in all", async () => {
+  const url = `${api}/git/ref/tags/v1`;
+  const recovering = fakeFetch([new Error("socket closed"), response(502), response(200, {})]);
+  expect(await recovering.github.tagExists("v1")).toBe(true);
+  expect(recovering.events).toEqual([
+    `log GitHub GET ${url} failed (Error: socket closed); retrying.`,
+    "sleep 10000",
+    `log GitHub GET ${url} failed (502); retrying.`,
+    "sleep 10000",
+  ]);
+  const failing = fakeFetch([response(500), new Error("reset"), response(503)]);
+  await expect(failing.github.tagExists("v1")).rejects.toThrow(
+    `GitHub GET ${url} kept failing: 503`,
+  );
+  expect(failing.events).toContain(`log GitHub GET ${url} failed (Error: reset); retrying.`);
+});
+
+it("fails at once on a refusal that is not a rate limit", async () => {
+  const forbidden = fakeFetch([response(403, "Resource not accessible by integration")]);
+  await expect(forbidden.github.deleteAsset(1)).rejects.toThrow(
+    `GitHub DELETE ${api}/releases/assets/1 failed with 403`,
+  );
+  const missing = fakeFetch([response(404)]);
+  await expect(missing.github.deleteAsset(1)).rejects.toThrow("failed with 404");
+  expect(missing.events).toEqual([]);
 });
 
 it("reads how long GitHub asks to wait", () => {
   const limit = (status: number, headers: Record<string, string>, body = "") =>
     limitWait(new Response(null, { status, headers }), body, 10_500);
   expect(limit(403, { "retry-after": "12" })).toBe(12);
+  expect(limit(403, { "retry-after": "Wed, 21 Oct 2026 07:28:00 GMT" })).toBe(60);
   expect(limit(403, { "x-ratelimit-remaining": "0", "x-ratelimit-reset": "40" })).toBe(30);
   expect(limit(403, { "x-ratelimit-remaining": "1", "x-ratelimit-reset": "40" })).toBeUndefined();
   expect(limit(403, { "x-ratelimit-remaining": "0" })).toBeUndefined();
@@ -357,15 +406,22 @@ it("reads how long GitHub asks to wait", () => {
   expect(limit(403, {}, "Forbidden")).toBeUndefined();
 });
 
+it("waits at least a doubling minute and at most an hour", () => {
+  expect(backoffSeconds(5, 1)).toBe(60);
+  expect(backoffSeconds(90, 1)).toBe(90);
+  expect(backoffSeconds(5, 2)).toBe(120);
+  expect(backoffSeconds(5, 7)).toBe(3_600);
+  expect(backoffSeconds(7_200, 1)).toBe(3_600);
+});
+
 it("uses the clock by default", async () => {
-  const { request } = fakeFetch([
+  const sleep = vi.fn(() => Promise.resolve());
+  const answers = [
     response(403, "", { "x-ratelimit-remaining": "0", "x-ratelimit-reset": "0" }),
-  ]);
-  const result = await githubReleasePorts("owner/repo", "token", request).upload(
-    1,
-    "a",
-    new Uint8Array(),
-  );
-  expect(result.status).toBe("limited");
-  expect(result.status === "limited" && result.waitSeconds < 0).toBe(true);
+    response(204),
+  ];
+  const request = vi.fn<(url: string, init: RequestInit) => Promise<Response>>();
+  for (const answer of answers) request.mockResolvedValueOnce(answer);
+  await githubReleasePorts("owner/repo", "token", request, sleep, vi.fn()).deleteAsset(1);
+  expect(sleep).toHaveBeenCalledWith(60_000);
 });

@@ -15,12 +15,10 @@ else if (action === "upload" && args.length === 4) {
   const [publication, repository, version, notes] = args;
   const token = process.env.GH_TOKEN;
   if (!token) throw new Error("GH_TOKEN is required to upload a release");
+  const sleep = (milliseconds) => setTimeout(milliseconds);
+  const log = (line) => process.stdout.write(`${line}\n`);
   await uploadPreviewRelease(
-    {
-      ...githubReleasePorts(repository, token, fetch),
-      sleep: (milliseconds) => setTimeout(milliseconds),
-      log: (line) => process.stdout.write(`${line}\n`),
-    },
+    { ...githubReleasePorts(repository, token, globalThis.fetch, sleep, log), sleep, log },
     publication,
     version,
     notes,
