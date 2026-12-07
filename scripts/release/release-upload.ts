@@ -105,6 +105,11 @@ export function backoffSeconds(asked: number, limits: number): number {
 }
 
 type Fetch = (url: string, init: RequestInit) => Promise<Response>;
+/** A response read whole, so a connection lost while reading it is retried like any other. */
+interface Answer {
+  status: number;
+  text: string;
+}
 interface Outbound {
   body?: string | Uint8Array;
   contentType?: string;
@@ -131,7 +136,7 @@ export function githubReleasePorts(
     url: string,
     expected: number[],
     outbound: Outbound = {},
-  ): Promise<Response> {
+  ): Promise<Answer> {
     const init: RequestInit = {
       method,
       headers:
@@ -146,9 +151,11 @@ export function githubReleasePorts(
       let response: Response | undefined;
       let reason: string;
       try {
-        response = await request(url, init);
-        if (expected.includes(response.status)) return response;
-        reason = String(response.status);
+        const received = await request(url, init);
+        if (expected.includes(received.status))
+          return { status: received.status, text: await received.text() };
+        response = received;
+        reason = String(received.status);
       } catch (error) {
         reason = String(error);
       }
@@ -171,17 +178,22 @@ export function githubReleasePorts(
       } else throw new Error(`GitHub ${method} ${url} failed with ${reason}`);
     }
   }
-  async function pages<T>(url: string): Promise<T[]> {
+  /** Pages of `size` items until the last one, or until one page holds a `wanted` item. */
+  async function pages<T>(url: string, size: number, wanted?: (item: T) => boolean): Promise<T[]> {
     const all: T[] = [];
     for (let page = 1; ; page += 1) {
-      const response = await send("GET", `${url}?per_page=100&page=${String(page)}`, [200]);
-      const items = (await response.json()) as T[];
+      const answer = await send(
+        "GET",
+        `${url}?per_page=${String(size)}&page=${String(page)}`,
+        [200],
+      );
+      const items = JSON.parse(answer.text) as T[];
       all.push(...items);
-      if (items.length < 100) return all;
+      if (items.length < size || (wanted !== undefined && items.some(wanted))) return all;
     }
   }
   async function listAssets(releaseId: number): Promise<ReleaseAsset[]> {
-    const assets = await pages<ReleaseAsset>(`${api}/releases/${String(releaseId)}/assets`);
+    const assets = await pages<ReleaseAsset>(`${api}/releases/${String(releaseId)}/assets`, 100);
     return assets.map(({ id, name, state, digest }) => ({ id, name, state, digest }));
   }
   async function deleteAsset(assetId: number): Promise<void> {
@@ -193,8 +205,10 @@ export function githubReleasePorts(
       return response.status === 200;
     },
     async findRelease(tag) {
-      const releases = await pages<Release & { tag_name: string }>(`${api}/releases`);
-      const release = releases.find((candidate) => candidate.tag_name === tag);
+      // Each release lists all its assets, so pages stay small and stop once the tag turns up.
+      const named = (candidate: { tag_name: string }) => candidate.tag_name === tag;
+      const releases = await pages<Release & { tag_name: string }>(`${api}/releases`, 10, named);
+      const release = releases.find(named);
       return release === undefined ? undefined : { id: release.id, draft: release.draft };
     },
     async createDraft(tag, title, notes) {
@@ -208,7 +222,7 @@ export function githubReleasePorts(
           make_latest: "false",
         }),
       });
-      const release = (await response.json()) as Release;
+      const release = JSON.parse(response.text) as Release;
       return { id: release.id, draft: release.draft };
     },
     listAssets,

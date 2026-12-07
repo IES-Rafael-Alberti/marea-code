@@ -228,23 +228,61 @@ it("asks GitHub whether the tag exists", async () => {
   ).toThrow();
 });
 
-it("finds a release, drafts included, across pages", async () => {
-  const full = Array.from({ length: 100 }, (_, index) => ({
-    id: index,
-    tag_name: `v0.${String(index)}`,
-    draft: false,
-  }));
+it("finds a release, drafts included, in small pages that stop once it turns up", async () => {
+  const page = (first: number) =>
+    Array.from({ length: 10 }, (_, index) => ({
+      id: first + index,
+      tag_name: `v${String(first + index)}`,
+      draft: false,
+    }));
+  const second = page(10).map((release) =>
+    release.tag_name === "v13" ? { ...release, draft: true, extra: 1 } : release,
+  );
   const { calls, github } = fakeFetch([
-    response(200, full),
-    response(200, [{ id: 501, tag_name: "v9", draft: true, extra: 1 }]),
+    response(200, page(0)),
+    response(200, second),
+    response(200, page(0)),
     response(200, []),
   ]);
-  expect(await github.findRelease("v9")).toStrictEqual({ id: 501, draft: true });
-  expect(await github.findRelease("v10")).toBeUndefined();
+  expect(await github.findRelease("v13")).toStrictEqual({ id: 13, draft: true });
+  expect(await github.findRelease("v99")).toBeUndefined();
   expect(calls.map((call) => call.url)).toEqual([
-    `${api}/releases?per_page=100&page=1`,
-    `${api}/releases?per_page=100&page=2`,
-    `${api}/releases?per_page=100&page=1`,
+    `${api}/releases?per_page=10&page=1`,
+    `${api}/releases?per_page=10&page=2`,
+    `${api}/releases?per_page=10&page=1`,
+    `${api}/releases?per_page=10&page=2`,
+  ]);
+});
+
+it("lists every page of assets", async () => {
+  const full = Array.from({ length: 100 }, (_, index) => ({
+    id: index,
+    name: `f${String(index)}`,
+    state: "uploaded",
+    digest: null,
+  }));
+  const { calls, github } = fakeFetch([response(200, full), response(200, [])]);
+  expect(await github.listAssets(8)).toHaveLength(100);
+  expect(calls.map((call) => call.url)).toEqual([
+    `${api}/releases/8/assets?per_page=100&page=1`,
+    `${api}/releases/8/assets?per_page=100&page=2`,
+  ]);
+});
+
+it("retries a response lost while it is read", async () => {
+  const lost = new Response(
+    new ReadableStream({
+      start(controller) {
+        controller.error(new Error("socket closed"));
+      },
+    }),
+    { status: 200 },
+  );
+  const { events, github } = fakeFetch([lost, response(200, [])]);
+  expect(await github.findRelease("v1")).toBeUndefined();
+  expect(events).toEqual([
+    `log GitHub GET ${api}/releases?per_page=10&page=1 failed (Error: socket closed); retrying.`,
+    "sleep 10000",
   ]);
 });
 
