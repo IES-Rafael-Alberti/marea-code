@@ -20,6 +20,7 @@ import {
   legacyPowershellLaunchers,
   legacyWindowsCommand,
   posixLauncher,
+  REPORT_LAUNCHER,
   windowsLauncher,
 } from "./preview-launchers.ts";
 
@@ -116,7 +117,8 @@ try {
     assert.equal(legacy.status, 0, `Legacy launcher failed: ${legacy.stderr}`);
     assert.equal(legacy.stdout.trim(), manifest.version);
     assert.equal(legacy.stderr, "");
-    assert.deepEqual(readdirSync(bin), ["marea.cmd"]);
+    // The legacy PowerShell launcher is gone; the first start also adds `marea-report`.
+    assert.deepEqual(readdirSync(bin), [`${REPORT_LAUNCHER}.cmd`, "marea.cmd"]);
     assert.equal(readFileSync(launcher, "utf8"), windowsLauncher("student"));
     assert.equal(
       readFileSync(join(root, "programs", ACTIVE_POINTER), "utf8"),
