@@ -1,8 +1,17 @@
-import { statSync } from "node:fs";
-import { resolve } from "node:path";
+import {
+  closeSync,
+  copyFileSync,
+  mkdtempSync,
+  openSync,
+  rmSync,
+  statSync,
+  writeSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { Database, type Statement } from "bun:sqlite";
+import { constants, Database, type Statement } from "bun:sqlite";
 
 import type { SqliteApplicationDatabase, SqliteParameter, SqliteRow } from "./contracts.js";
 
@@ -17,7 +26,23 @@ export interface ReadOnlySqliteDatabase {
 /** How long a read waits for a writer that holds the database locked, once it found it busy. */
 export const BUSY_TIMEOUT_MS = 2_000;
 
-/** Runs `sql` with a statement that is always finalized, even when it fails. */
+/** A statement as Bun runs it: `safeIntegers` exists at run time but not in Bun's types. */
+type SafeStatement = Statement<SqliteRow, SqliteParameter[]> & {
+  safeIntegers(enabled: boolean): void;
+};
+
+/**
+ * The ordinary read-only open. Parameters are always positional arrays, so `strict`, which only
+ * changes how named parameters bind, makes no difference to any read.
+ */
+const PLAIN = { readonly: true, safeIntegers: true, strict: true } as const;
+/** Header bytes 18 and 19 at 1: a rollback-journal database, which needs no log to be read. */
+const ROLLBACK_JOURNAL = new Uint8Array([1, 1]);
+
+/**
+ * Runs `sql` with a statement that is always finalized, even when it fails, and reads every
+ * integer exactly, as `bigint` where it does not fit a number.
+ */
 function prepared<T>(
   native: Database,
   sql: string,
@@ -25,6 +50,7 @@ function prepared<T>(
 ): T {
   const statement = native.prepare<SqliteRow, SqliteParameter[]>(sql);
   try {
+    (statement as SafeStatement).safeIntegers(true);
     return run(statement);
   } finally {
     statement.finalize();
@@ -35,8 +61,7 @@ function prepared<T>(
  * A read-only connection inside one read snapshot. A file that is not a database, or one that
  * cannot be read this way, fails here rather than in every later read.
  */
-function connect(source: string, busyTimeout?: number): Database {
-  const native = new Database(source, { readonly: true, safeIntegers: true, strict: true });
+function connect(native: Database, busyTimeout?: number): Database {
   try {
     // A connection setting only: nothing is written.
     if (busyTimeout !== undefined) native.run(`PRAGMA busy_timeout = ${String(busyTimeout)}`);
@@ -81,17 +106,63 @@ function cannotOpenPlainly(failure: string): boolean {
   );
 }
 
-/** The connection, and whether it reads the file as immutable. */
-function open(path: string): { readonly native: Database; readonly immutable: boolean } {
+/** The connection, whether it reads the file as immutable, and what to remove once closed. */
+interface Opened {
+  readonly native: Database;
+  readonly immutable: boolean;
+  readonly discard?: () => void;
+}
+
+/**
+ * The main file copied into a private folder (only its owner may enter it) and marked as a
+ * rollback-journal database, then opened plainly. With no log holding changes the main file is
+ * the whole database, so the copy reads the same as an immutable open; the folder goes on close.
+ */
+function readCopy(path: string): Opened {
+  const folder = mkdtempSync(join(tmpdir(), "marea-readonly-"));
+  const discard = () => {
+    rmSync(folder, { recursive: true });
+  };
   try {
-    return { native: connect(path), immutable: false };
+    const copy = join(folder, "marea.sqlite");
+    copyFileSync(path, copy);
+    const file = openSync(copy, "r+");
+    try {
+      writeSync(file, ROLLBACK_JOURNAL, 0, ROLLBACK_JOURNAL.length, 18);
+    } finally {
+      closeSync(file);
+    }
+    return { native: connect(new Database(copy, PLAIN)), immutable: true, discard };
+  } catch (error) {
+    discard();
+    throw error;
+  }
+}
+
+/** The file read as immutable: through a `file:` URI, or where SQLite cannot, from a copy. */
+function readImmutable(path: string): Opened {
+  try {
+    const uri = `${pathToFileURL(path).href}?immutable=1`;
+    // Bun's options do not let SQLite read a `file:` URI, so this open takes flags, which carry
+    // no `safeIntegers`: every statement turns it on instead. They are read here, not when the
+    // module loads, so a `bun:sqlite` stand-in without `constants` can still load the package.
+    const flags = constants.SQLITE_OPEN_READONLY | constants.SQLITE_OPEN_URI;
+    return { native: connect(new Database(uri, flags)), immutable: true };
+  } catch {
+    return readCopy(path);
+  }
+}
+
+function open(path: string): Opened {
+  try {
+    return { native: connect(new Database(path, PLAIN)), immutable: false };
   } catch (error) {
     // A writer holds the database locked for a moment, as during a checkpoint.
     if (code(error).startsWith("SQLITE_BUSY"))
-      return { native: connect(path, BUSY_TIMEOUT_MS), immutable: false };
+      return { native: connect(new Database(path, PLAIN), BUSY_TIMEOUT_MS), immutable: false };
     if (!cannotOpenPlainly(code(error)) || !noPendingLog(path)) throw error;
     try {
-      return { native: connect(`${pathToFileURL(path).href}?immutable=1`), immutable: true };
+      return readImmutable(path);
     } catch {
       throw error;
     }
@@ -108,10 +179,11 @@ function open(path: string): { readonly native: Database; readonly immutable: bo
  * or on Linux `SQLITE_READONLY_DIRECTORY` or `SQLITE_READONLY_CANTINIT`, as for a WAL database
  * closed cleanly, whose missing log or shared memory a read-only connection cannot create)
  * and no write-ahead log with changes exists is it read as an immutable file, and `immutable`
- * says so. Any other failure is the first one, thrown as it is.
+ * says so: through a `file:` URI, or, where that cannot be opened either, from a private copy of
+ * the main file that is removed on close. Any other failure is the first one, thrown as it is.
  */
 export function openReadOnlySqliteDatabase(path: string): ReadOnlySqliteDatabase {
-  const { native, immutable } = open(resolve(path));
+  const { native, immutable, discard } = open(resolve(path));
   const database: SqliteApplicationDatabase = {
     execute() {
       throw new Error("The database was opened only to read it.");
@@ -128,6 +200,7 @@ export function openReadOnlySqliteDatabase(path: string): ReadOnlySqliteDatabase
     immutable,
     close: () => {
       native.close();
+      discard?.();
     },
   };
 }

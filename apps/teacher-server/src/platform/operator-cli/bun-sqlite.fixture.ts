@@ -56,6 +56,9 @@ export class Database {
     return {
       all: (...parameters: Parameter[]) => statement.all(...values(parameters)),
       get: (...parameters: Parameter[]) => statement.get(...values(parameters)) ?? null,
+      safeIntegers: (enabled: boolean) => {
+        statement.setReadBigInts(enabled);
+      },
       finalize: () => {
         finalizedStatements.count += 1;
       },

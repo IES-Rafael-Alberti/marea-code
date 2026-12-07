@@ -419,9 +419,11 @@ the server and no `-wal` or `-shm` file created, and every part comes from one s
 opened as an ordinary read-only file first, which reads a running server's write-ahead log. A
 database a writer holds locked (`SQLITE_BUSY` or an extended code such as
 `SQLITE_BUSY_RECOVERY`) is tried once more, waiting up to 2 seconds. Only
-when the file cannot be opened at all (`SQLITE_CANTOPEN`, as in Bun for a WAL database closed
-cleanly) and no write-ahead log with changes exists is it read as an immutable file, and
-`README.txt` then says "read as immutable: uncheckpointed changes would not be included". Any
+when the file cannot be opened at all (`SQLITE_CANTOPEN` on macOS, `SQLITE_READONLY_DIRECTORY`
+or `SQLITE_READONLY_CANTINIT` on Linux, as for a WAL database closed cleanly) and no write-ahead
+log with changes exists is it read as an immutable file: through a `file:` URI, or, where SQLite
+cannot open that either, from a copy of the main file in a private temporary folder that is
+removed once read. `README.txt` then says "read as immutable: uncheckpointed changes would not be included". Any
 other failure leaves the database part out and says why (`smoke:readonly-database` in `packages/sqlite-storage` checks these
 cases with the real `bun:sqlite`). When a part is missing `README.txt`
 says why: the database is not configured, not found, unreadable (with the error), or too old

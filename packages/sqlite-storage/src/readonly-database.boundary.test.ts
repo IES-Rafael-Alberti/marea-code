@@ -1,6 +1,14 @@
-import { existsSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { join, relative } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
 
@@ -11,11 +19,29 @@ import { afterEach, describe, expect, it, vi } from "vitest";
  * raises them (`SQLiteError` with `code`), and every statement run.
  */
 const sqlite = vi.hoisted(() => ({ failures: new Map<string, string[]>(), runs: [] as string[] }));
+/** Where the opener makes its private copies, when a test chooses it. */
+const temporary = vi.hoisted(() => ({ folder: undefined as string | undefined }));
+vi.mock("node:os", async (original) => {
+  const actual = await original<typeof import("node:os")>();
+  return { ...actual, tmpdir: () => temporary.folder ?? actual.tmpdir() };
+});
+/** Every file descriptor the opener closes, so a test can prove none is left open. */
+const files = vi.hoisted(() => ({ closed: [] as number[] }));
+vi.mock("node:fs", async (original) => {
+  const actual = await original<typeof import("node:fs")>();
+  return {
+    ...actual,
+    closeSync: (descriptor: number) => {
+      files.closed.push(descriptor);
+      actual.closeSync(descriptor);
+    },
+  };
+});
 vi.mock("bun:sqlite", async () => {
   const fixture = await import("../test-support/bun-sqlite.fixture.js");
   class Database extends fixture.Database {
     #failure: string | undefined;
-    constructor(path: string, options?: { readonly readonly?: boolean }) {
+    constructor(path: string, options?: { readonly readonly?: boolean } | number) {
       super(path, options);
       this.#failure = sqlite.failures.get(path)?.shift();
     }
@@ -35,6 +61,7 @@ import { BUSY_TIMEOUT_MS, openReadOnlySqliteDatabase } from "./readonly-database
 
 const roots: string[] = [];
 afterEach(() => {
+  temporary.folder = undefined;
   sqlite.failures.clear();
   sqlite.runs.length = 0;
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
@@ -54,6 +81,16 @@ function seed(path: string, wal = false): DatabaseSync {
 }
 const lastOpen = () => nativeOpens.at(-1);
 const IMMUTABLE = (path: string) => `${pathToFileURL(path).href}?immutable=1`;
+/** `SQLITE_OPEN_READONLY | SQLITE_OPEN_URI`, as `sqlite3.h` defines them. */
+const IMMUTABLE_FLAGS = 0x41;
+/** An empty folder the opener makes its private copies in, for this test. */
+function copiesFolder(): string {
+  const folder = mkdtempSync(join(tmpdir(), "marea-readonly-copies-"));
+  roots.push(folder);
+  temporary.folder = folder;
+  return folder;
+}
+const BIG = 9_007_199_254_740_993n;
 /** The opens made by `open`, as the source each one read and whether it is closed. */
 function opens(open: () => object): [string, boolean][] {
   const before = nativeOpens.length;
@@ -114,11 +151,7 @@ describe("a database opened only to read it", () => {
       expect(opened.immutable).toBe(true);
       expect(nativeOpens.slice(before)).toEqual([
         { path, options: { readonly: true, safeIntegers: true, strict: true }, closed: true },
-        {
-          path: IMMUTABLE(path),
-          options: { readonly: true, safeIntegers: true, strict: true },
-          closed: false,
-        },
+        { path: IMMUTABLE(path), options: IMMUTABLE_FLAGS, closed: false },
       ]);
       expect(opened.database.readAll("SELECT text FROM notes")).toEqual([{ text: "one" }]);
     } finally {
@@ -172,11 +205,88 @@ describe("a database opened only to read it", () => {
       sqlite.failures.set(path, [failure]);
       expect(() => openReadOnlySqliteDatabase(path)).toThrow(failure);
     }
-    // Immutable cannot read it either: the first failure is the one reported.
+  });
+
+  it("reads a private copy of the main file where SQLite cannot open the immutable URI", () => {
+    const path = databaseFile();
+    const writer = seed(path, true);
+    writer.exec(`INSERT INTO notes (id, text) VALUES (${String(BIG)}, 'big')`);
+    writer.close();
+    expect(existsSync(`${path}-wal`)).toBe(false);
+    const folder = copiesFolder();
+    sqlite.failures.set(path, ["SQLITE_READONLY_DIRECTORY"]);
+    sqlite.failures.set(IMMUTABLE(path), ["SQLITE_CANTOPEN"]);
+    const before = nativeOpens.length;
+    files.closed.length = 0;
+    const opened = openReadOnlySqliteDatabase(path);
+    const copy = String(lastOpen()?.path);
+    // The descriptor that marked the copy is closed.
+    expect(files.closed).toHaveLength(1);
+    expect(opened.immutable).toBe(true);
+    expect(nativeOpens.slice(before)).toEqual([
+      { path, options: { readonly: true, safeIntegers: true, strict: true }, closed: true },
+      { path: IMMUTABLE(path), options: IMMUTABLE_FLAGS, closed: true },
+      { path: copy, options: { readonly: true, safeIntegers: true, strict: true }, closed: false },
+    ]);
+    // Only its owner may enter the folder, which holds the copy and nothing else.
+    expect(dirname(dirname(copy))).toBe(folder);
+    expect(dirname(copy)).toMatch(/\/marea-readonly-[^/]{6}$/u);
+    expect(statSync(dirname(copy)).mode % 0o1000).toBe(0o700);
+    expect(readdirSync(dirname(copy))).toEqual(["marea.sqlite"]);
+    expect(opened.database.readAll("SELECT id, text FROM notes ORDER BY id")).toEqual([
+      { id: 1n, text: "one" },
+      { id: BIG, text: "big" },
+    ]);
+    expect(() => {
+      opened.database.execute("DELETE FROM notes");
+    }).toThrow("The database was opened only to read it.");
+    opened.close();
+    expect(lastOpen()?.closed).toBe(true);
+    expect(readdirSync(folder)).toEqual([]);
+    expect(readdirSync(dirname(path))).toEqual(["marea.sqlite"]);
+  });
+
+  it("reports the first failure when neither the immutable URI nor a copy can be read", () => {
+    const path = databaseFile();
+    seed(path, true).close();
+    const folder = copiesFolder();
+    // The copy cannot even be made.
+    temporary.folder = join(folder, "missing");
+    sqlite.failures.set(path, ["SQLITE_CANTOPEN"]);
+    sqlite.failures.set(IMMUTABLE(path), ["SQLITE_NOTADB"]);
+    expect(opens(() => openReadOnlySqliteDatabase(path))).toEqual([
+      [path, true],
+      [IMMUTABLE(path), true],
+    ]);
+    // The copy is made but is no database: its folder goes with it.
+    temporary.folder = folder;
+    writeFileSync(path, "not a database at all, only text long enough to be read".repeat(20));
     sqlite.failures.set(path, ["SQLITE_CANTOPEN"]);
     sqlite.failures.set(IMMUTABLE(path), ["SQLITE_NOTADB"]);
     expect(() => openReadOnlySqliteDatabase(path)).toThrow("SQLITE_CANTOPEN");
-    expect(nativeOpens.at(-1)).toMatchObject({ path: IMMUTABLE(path), closed: true });
+    expect(lastOpen()).toMatchObject({ closed: true });
+    expect(dirname(String(lastOpen()?.path))).toMatch(/\/marea-readonly-[^/]{6}$/u);
+    expect(readdirSync(folder)).toEqual([]);
+  });
+
+  it("reads every integer exactly, whichever way the file was opened", () => {
+    const path = databaseFile();
+    // A rollback-journal database, which every engine also opens plainly without a log.
+    const writer = seed(path);
+    writer.exec(`INSERT INTO notes (id, text) VALUES (${String(BIG)}, 'big')`);
+    writer.close();
+    const read = () => {
+      const opened = openReadOnlySqliteDatabase(path);
+      try {
+        return opened.database.readOne("SELECT id FROM notes WHERE text = ?1", ["big"]);
+      } finally {
+        opened.close();
+      }
+    };
+    expect(read()).toEqual({ id: BIG });
+    sqlite.failures.set(path, ["SQLITE_CANTOPEN"]);
+    expect(read()).toEqual({ id: BIG });
+    expect(lastOpen()).toMatchObject({ path: IMMUTABLE(path), options: IMMUTABLE_FLAGS });
   });
 
   it("waits for a writer that holds the database locked, once", () => {
