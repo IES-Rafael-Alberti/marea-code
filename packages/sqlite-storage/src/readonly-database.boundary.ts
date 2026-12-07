@@ -68,6 +68,19 @@ function noPendingLog(path: string): boolean {
   }
 }
 
+/**
+ * Whether a failure says the file cannot be opened plainly, read-only: macOS reports
+ * `SQLITE_CANTOPEN` for a WAL database whose log is missing, Linux a read-only directory where
+ * its shared memory cannot be made.
+ */
+function cannotOpenPlainly(failure: string): boolean {
+  return (
+    failure.startsWith("SQLITE_CANTOPEN") ||
+    failure === "SQLITE_READONLY_DIRECTORY" ||
+    failure === "SQLITE_READONLY_CANTINIT"
+  );
+}
+
 /** The connection, and whether it reads the file as immutable. */
 function open(path: string): { readonly native: Database; readonly immutable: boolean } {
   try {
@@ -76,7 +89,7 @@ function open(path: string): { readonly native: Database; readonly immutable: bo
     // A writer holds the database locked for a moment, as during a checkpoint.
     if (code(error).startsWith("SQLITE_BUSY"))
       return { native: connect(path, BUSY_TIMEOUT_MS), immutable: false };
-    if (!code(error).startsWith("SQLITE_CANTOPEN") || !noPendingLog(path)) throw error;
+    if (!cannotOpenPlainly(code(error)) || !noPendingLog(path)) throw error;
     try {
       return { native: connect(`${pathToFileURL(path).href}?immutable=1`), immutable: true };
     } catch {
@@ -91,8 +104,9 @@ function open(path: string): { readonly native: Database; readonly immutable: bo
  *
  * It is opened as an ordinary read-only file, which also reads the write-ahead log of a running
  * server or of one that stopped abruptly. A database a writer holds locked is tried once more,
- * waiting up to `BUSY_TIMEOUT_MS`. Only when the file cannot be opened at all (`SQLITE_CANTOPEN`,
- * as for a WAL database closed cleanly, whose missing log a read-only connection cannot create)
+ * waiting up to `BUSY_TIMEOUT_MS`. Only when the file cannot be opened plainly (`SQLITE_CANTOPEN`,
+ * or on Linux `SQLITE_READONLY_DIRECTORY` or `SQLITE_READONLY_CANTINIT`, as for a WAL database
+ * closed cleanly, whose missing log or shared memory a read-only connection cannot create)
  * and no write-ahead log with changes exists is it read as an immutable file, and `immutable`
  * says so. Any other failure is the first one, thrown as it is.
  */

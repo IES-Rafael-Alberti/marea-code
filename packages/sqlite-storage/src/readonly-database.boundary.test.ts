@@ -136,6 +136,13 @@ describe("a database opened only to read it", () => {
     const extended = openReadOnlySqliteDatabase(path);
     expect(extended.immutable).toBe(true);
     extended.close();
+    // Linux refuses the same file in a folder it may not write as a read-only directory.
+    for (const failure of ["SQLITE_READONLY_DIRECTORY", "SQLITE_READONLY_CANTINIT"]) {
+      sqlite.failures.set(path, [failure]);
+      const linux = openReadOnlySqliteDatabase(path);
+      expect(linux.immutable).toBe(true);
+      linux.close();
+    }
   });
 
   it("never reads as immutable a file whose log may hold changes, or that failed otherwise", () => {
@@ -145,12 +152,23 @@ describe("a database opened only to read it", () => {
     writeFileSync(`${path}-wal`, "x");
     sqlite.failures.set(path, ["SQLITE_CANTOPEN"]);
     expect(() => openReadOnlySqliteDatabase(path)).toThrow("SQLITE_CANTOPEN");
+    sqlite.failures.set(path, ["SQLITE_READONLY_DIRECTORY"]);
+    expect(() => openReadOnlySqliteDatabase(path)).toThrow("SQLITE_READONLY_DIRECTORY");
     rmSync(`${path}-wal`);
     symlinkSync(`${path}-wal`, `${path}-wal`);
     sqlite.failures.set(path, ["SQLITE_CANTOPEN"]);
     expect(opens(() => openReadOnlySqliteDatabase(path))).toEqual([[path, true]]);
     rmSync(`${path}-wal`);
-    for (const failure of ["SQLITE_IOERR", "SQLITE_CORRUPT", "XSQLITE_CANTOPEN", "XSQLITE_BUSY"]) {
+    for (const failure of [
+      "SQLITE_IOERR",
+      "SQLITE_CORRUPT",
+      "XSQLITE_CANTOPEN",
+      "XSQLITE_BUSY",
+      "SQLITE_READONLY",
+      "SQLITE_READONLY_DIRECTORYX",
+      "XSQLITE_READONLY_CANTINIT",
+      "SQLITE_READONLY_RECOVERY",
+    ]) {
       sqlite.failures.set(path, [failure]);
       expect(() => openReadOnlySqliteDatabase(path)).toThrow(failure);
     }
