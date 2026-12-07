@@ -20,6 +20,13 @@ import { BUNDLE_LIMITS } from "./bundle.js";
 import { buildProblemBundle } from "./collect.boundary.js";
 import { DAY, evidenceDatabase, PLANTED_SECRETS, unzip } from "./problem-bundle.fixture.js";
 
+// The real collector is loaded with this file, not inside a test: modules first loaded during a
+// test count as covered by it, so Stryker no longer ignores their module-level mutants as static
+// and runs them without reloading the module, where they cannot fail any test.
+const real = await vi.importActual<typeof import("./installation.boundary.js")>(
+  "./installation.boundary.js",
+);
+
 const roots: string[] = [];
 afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
@@ -93,10 +100,7 @@ describe("building a day's bundle", () => {
   });
 
   it("keeps every JSON member valid and secret-free with a real installation's files", async () => {
-    const { collectInstallation } = await vi.importActual<
-      typeof import("./installation.boundary.js")
-    >("./installation.boundary.js");
-    mocks.installation.mockImplementation(collectInstallation);
+    mocks.installation.mockImplementation(real.collectInstallation);
     const root = directory("marea-bundle-realistic-");
     mkdirSync(join(root, "config"));
     const config = (name: string, value: object) => {
