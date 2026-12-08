@@ -225,54 +225,60 @@ describe("secret removal from text", () => {
     expect(redactText("token \n= abc")).toBe("token \n= abc");
   });
 
-  // One test each, so a slow machine or an instrumented run times each input on its own.
+  // Linear time is told by growth, not by a fixed limit that a slow or instrumented run can miss:
+  // four times the input takes about four times as long, and a quadratic pass sixteen.
   it.each([
-    () => "a".repeat(huge),
-    () => `${"a".repeat(huge)}=`,
-    () => "a=".repeat(huge / 2),
-    () => "a:".repeat(huge / 2),
-    () => `token=${"a ".repeat(huge / 2)}`,
-    () => `token="${"a".repeat(huge)}`,
-    () => `token=\\"${"a".repeat(huge)}`,
-    () => '"'.repeat(huge),
-    () => '\\"'.repeat(huge / 2),
-    () => "'".repeat(huge),
-    () => " ".repeat(huge),
-    () => `token=a${" ".repeat(huge)}x=`,
-    () => `Bearer ${"a".repeat(huge)}`,
-    () => `sk-${"a".repeat(huge)}`,
-    () => "sk-".repeat(huge / 3),
-    () => "Authorization: ".repeat(huge / 15),
-    () => "Cookie:".repeat(huge / 7),
-    () => "aA".repeat(huge / 2),
-    () => `token=${" ".repeat(huge)}x`,
-    () => `token${" ".repeat(huge)}`,
-    () => "token ".repeat(huge / 6),
-    () => `Bearer${" ".repeat(huge)}`,
-    () => `Authorization:${" ".repeat(huge)}`,
-    () => `Authorization: Bearer${" ".repeat(huge)}`,
-    () => `Cookie:${" ".repeat(huge)}`,
-    () => `password: a${" ".repeat(huge)}b`,
-    () => `password: a${" ".repeat(huge)}next=`,
-    () => "a-".repeat(huge / 2),
-    () => `${"a-".repeat(60)}${" ".repeat(huge)}`,
-    () => `token=${")".repeat(huge)}`,
-    () => `token=${"(".repeat(huge)}`,
-    () => `--${"-".repeat(huge)}token=x`,
-    () => `a${"-".repeat(huge)}`,
-    () => "a-".repeat(16 * 1_048_576),
-    () => "a.".repeat(16 * 1_048_576),
-    () => "a--".repeat(huge / 3),
-    () => "9-".repeat(16 * 1_048_576),
-    () => "1.".repeat(16 * 1_048_576),
-    () => "1:".repeat(huge / 2),
-    () => `password: a${" 9".repeat(huge / 2)}`,
-    () => `{ token: a${" ".repeat(huge)}}`,
-  ])("takes linear time on huge single tokens (%#)", (text) => {
-    const input = text();
-    const started = performance.now();
-    redactText(input);
-    expect(performance.now() - started).toBeLessThan(5_000);
+    (n: number) => "a".repeat(n),
+    (n: number) => `${"a".repeat(n)}=`,
+    (n: number) => "a=".repeat(n / 2),
+    (n: number) => "a:".repeat(n / 2),
+    (n: number) => `token=${"a ".repeat(n / 2)}`,
+    (n: number) => `token="${"a".repeat(n)}`,
+    (n: number) => `token=\\"${"a".repeat(n)}`,
+    (n: number) => '"'.repeat(n),
+    (n: number) => '\\"'.repeat(n / 2),
+    (n: number) => "'".repeat(n),
+    (n: number) => " ".repeat(n),
+    (n: number) => `token=a${" ".repeat(n)}x=`,
+    (n: number) => `Bearer ${"a".repeat(n)}`,
+    (n: number) => `sk-${"a".repeat(n)}`,
+    (n: number) => "sk-".repeat(n / 3),
+    (n: number) => "Authorization: ".repeat(n / 15),
+    (n: number) => "Cookie:".repeat(n / 7),
+    (n: number) => "aA".repeat(n / 2),
+    (n: number) => `token=${" ".repeat(n)}x`,
+    (n: number) => `token${" ".repeat(n)}`,
+    (n: number) => "token ".repeat(n / 6),
+    (n: number) => `Bearer${" ".repeat(n)}`,
+    (n: number) => `Authorization:${" ".repeat(n)}`,
+    (n: number) => `Authorization: Bearer${" ".repeat(n)}`,
+    (n: number) => `Cookie:${" ".repeat(n)}`,
+    (n: number) => `password: a${" ".repeat(n)}b`,
+    (n: number) => `password: a${" ".repeat(n)}next=`,
+    (n: number) => "a-".repeat(n / 2),
+    (n: number) => `${"a-".repeat(60)}${" ".repeat(n)}`,
+    (n: number) => `token=${")".repeat(n)}`,
+    (n: number) => `token=${"(".repeat(n)}`,
+    (n: number) => `--${"-".repeat(n)}token=x`,
+    (n: number) => `a${"-".repeat(n)}`,
+    (n: number) => "a-".repeat(8 * n),
+    (n: number) => "a.".repeat(8 * n),
+    (n: number) => "a--".repeat(n / 3),
+    (n: number) => "9-".repeat(8 * n),
+    (n: number) => "1.".repeat(8 * n),
+    (n: number) => "1:".repeat(n / 2),
+    (n: number) => `password: a${" 9".repeat(n / 2)}`,
+    (n: number) => `{ token: a${" ".repeat(n)}}`,
+  ])("takes linear time on huge single tokens (%#)", { timeout: 120_000 }, (text) => {
+    const timed = (size: number) => {
+      const input = text(size);
+      const started = performance.now();
+      redactText(input);
+      return performance.now() - started;
+    };
+    const small = timed(huge / 4);
+    // The margin absorbs pauses that do not grow with the input, such as garbage collection.
+    expect(timed(huge)).toBeLessThan(8 * small + 250);
   });
 });
 
