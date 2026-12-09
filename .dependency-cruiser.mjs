@@ -89,10 +89,22 @@ export default {
       to: { path: "^(apps|plugins|packages/(?!shared/))" },
     },
     {
+      name: "openai-compatible-inference-is-plugin-neutral",
+      severity: "error",
+      from: { path: "^packages/openai-compatible-inference/src/" },
+      to: { path: "^(apps|plugins)/|^packages/(?!openai-compatible-inference/|plugin-api/)" },
+    },
+    {
       name: "plugins-use-only-public-first-party-contracts",
       severity: "error",
-      from: { path: "^plugins/[^/]+/[^/]+/src/" },
+      from: { path: "^plugins/[^/]+/[^/]+/src/", pathNot: "^plugins/inference/" },
       to: { path: "^(apps/|packages/(?!plugin-api/))" },
+    },
+    {
+      name: "inference-plugins-use-only-plugin-api-and-openai-compatible-core",
+      severity: "error",
+      from: { path: "^plugins/inference/[^/]+/src/" },
+      to: { path: "^(apps/|packages/(?!plugin-api/|openai-compatible-inference/))" },
     },
     ...pluginIsolationRules(),
     {

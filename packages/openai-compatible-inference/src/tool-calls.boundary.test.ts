@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import type { OpenRouterToolCallDelta } from "./contracts.js";
+import type { ToolCallDelta } from "./contracts.js";
 import { ToolCallAccumulator, UNKNOWN_TOOL_NAME } from "./tool-calls.boundary.js";
 
-function finish(...deltas: readonly OpenRouterToolCallDelta[]) {
+function finish(...deltas: readonly ToolCallDelta[]) {
   const accumulator = new ToolCallAccumulator("request:synthetic");
   accumulator.add(deltas);
   return accumulator.finish();
@@ -14,7 +14,7 @@ function single(argumentsText: string, name = "grep", id = "call-1") {
   return event;
 }
 
-describe("OpenRouter tool-call boundary", () => {
+describe("tool-call boundary", () => {
   it("retains accumulated arguments when a continuation omits them", () => {
     const accumulator = new ToolCallAccumulator("request:synthetic");
     accumulator.add([

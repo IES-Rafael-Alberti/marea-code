@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 
 import { chunkShape, safeCode } from "./chunk-shape.boundary.js";
-import { parseOpenRouterData } from "./openrouter-http.boundary.js";
+import { parseChatCompletionData } from "./chat-completions-http.boundary.js";
+import { TEST_DIALECT } from "./openai-compatible.fixture.js";
+
+const parseData = (text: string) => parseChatCompletionData(text, TEST_DIALECT.chunkMetadata);
 
 describe("unreadable chunk diagnostics", () => {
   it("describes structure and types without any value", () => {
@@ -54,13 +57,13 @@ describe("unreadable chunk diagnostics", () => {
   });
 
   it("names the shape of a chunk whose choices cannot be read", () => {
-    expect(() => parseOpenRouterData('{"choices":"private"}')).toThrow(
+    expect(() => parseData('{"choices":"private"}')).toThrow(
       expect.objectContaining({
         code: "invalid-response",
         message: "The inference provider returned an invalid stream chunk ({choices:string}).",
       }),
     );
-    expect(parseOpenRouterData('{"error":{"code":"x"},"choices":[]}').errorCode).toBe("x");
-    expect(parseOpenRouterData('{"choices":[]}')).not.toHaveProperty("errorCode");
+    expect(parseData('{"error":{"code":"x"},"choices":[]}').errorCode).toBe("x");
+    expect(parseData('{"choices":[]}')).not.toHaveProperty("errorCode");
   });
 });

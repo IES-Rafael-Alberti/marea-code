@@ -9,6 +9,7 @@ const workspaces = [
   "apps/teacher-server",
   "packages/deepagents-adapter",
   "packages/i18n",
+  "packages/openai-compatible-inference",
   "packages/plugin-api",
   "packages/protocol",
   "packages/private-filesystem",

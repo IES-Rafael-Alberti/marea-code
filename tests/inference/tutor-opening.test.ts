@@ -10,7 +10,10 @@ import {
   createAgentRuntime,
   createMareaGatewayModel,
 } from "../../packages/deepagents-adapter/src/upstream.boundary.js";
-import { httpResponse, sse } from "../../plugins/inference/openrouter/src/openrouter.fixture.js";
+import {
+  httpResponse,
+  sse,
+} from "../../packages/openai-compatible-inference/src/openai-compatible.fixture.js";
 import { createOpenRouterProviderWith } from "../../plugins/inference/openrouter/src/provider.js";
 
 const roles = (request: InferenceProviderRequest | ModelGatewayRequest | undefined) =>

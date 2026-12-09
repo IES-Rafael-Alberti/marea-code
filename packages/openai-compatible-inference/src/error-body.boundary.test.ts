@@ -5,7 +5,7 @@ import { errorTypeOf } from "./error-body.boundary.js";
 const body = (text: string) => new Response(text).body;
 const envelope = (error: object) => body(JSON.stringify({ error }));
 
-it("reads the typed reason of an OpenRouter refusal", async () => {
+it("reads the typed reason of a router or OpenAI refusal", async () => {
   await expect(
     errorTypeOf(
       envelope({

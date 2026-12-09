@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { InferenceProviderError } from "@marea/plugin-api";
 
-import type { OpenRouterHttpPort } from "./contracts.js";
+import type { ChatCompletionsHttpPort } from "./contracts.js";
 import {
   collect,
   httpResponse,
@@ -11,16 +11,16 @@ import {
   TestCancellation,
   TestHttp,
   toolCallChunk,
-} from "./openrouter.fixture.js";
-import { createOpenRouterProviderWith } from "./provider.js";
+  createTestProvider,
+} from "./openai-compatible.fixture.js";
 
 const CONFIGURATION = Object.freeze({
   apiKey: "server-secret",
-  endpoint: "https://openrouter.example/api",
+  endpoint: "https://inference.example/v1/chat/completions",
 });
 
-function provider(http: OpenRouterHttpPort) {
-  return createOpenRouterProviderWith(CONFIGURATION, http);
+function provider(http: ChatCompletionsHttpPort) {
+  return createTestProvider(CONFIGURATION, http);
 }
 
 function expectProviderError(
@@ -30,7 +30,7 @@ function expectProviderError(
   return expect(promise).rejects.toMatchObject(expected);
 }
 
-describe("OpenRouter inference provider", () => {
+describe("OpenAI-compatible inference provider", () => {
   it("streams text, usage, and completion in normalized order", async () => {
     const http = new TestHttp(
       httpResponse(
@@ -52,7 +52,7 @@ describe("OpenRouter inference provider", () => {
 
     await expect(
       collect(
-        createOpenRouterProviderWith(CONFIGURATION, http, (request) =>
+        createTestProvider(CONFIGURATION, http, (request) =>
           Promise.resolve({ ...request, maxOutputTokens: 256, contextWindowTokens: 262_144 }),
         ).stream(REQUEST, cancellation),
       ),
@@ -67,7 +67,7 @@ describe("OpenRouter inference provider", () => {
     expect(http.requests[0]).toMatchObject({
       apiKey: "server-secret",
       body: REQUEST,
-      endpoint: "https://openrouter.example/api",
+      endpoint: "https://inference.example/v1/chat/completions",
     });
     expect(cancellation.unsubscribed).toBe(true);
   });
@@ -216,7 +216,7 @@ describe("OpenRouter inference provider", () => {
   );
 
   it("classifies request failure and pre-request cancellation", async () => {
-    const unavailable: OpenRouterHttpPort = {
+    const unavailable: ChatCompletionsHttpPort = {
       send() {
         return Promise.reject(new Error("private network detail"));
       },
@@ -242,7 +242,7 @@ describe("OpenRouter inference provider", () => {
 
   it("aborts an in-flight HTTP operation and releases its subscription", async () => {
     const cancellation = new TestCancellation();
-    const waiting: OpenRouterHttpPort = {
+    const waiting: ChatCompletionsHttpPort = {
       send(request) {
         cancellation.abort();
         return Promise.reject(new Error(String(request.signal.aborted)));
@@ -414,7 +414,7 @@ it.each([false, true])(
 it("rejects a failed context admission before sending inference and releases cancellation", async () => {
   const http = new TestHttp(httpResponse(sse()));
   const cancellation = new TestCancellation();
-  const guarded = createOpenRouterProviderWith(CONFIGURATION, http, () =>
+  const guarded = createTestProvider(CONFIGURATION, http, () =>
     Promise.reject(
       new InferenceProviderError({
         code: "context-exceeded",
