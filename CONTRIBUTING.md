@@ -49,6 +49,13 @@ to an absent provider still need an administrator to select an installed replace
 Removal takes effect after regenerating the catalog and rebuilding/reinstalling the
 executables, not by deleting source files beside an already compiled binary.
 
+An inference plugin for a server with an OpenAI-compatible `/chat/completions` endpoint
+builds its provider with `createOpenAiCompatibleProvider` from
+`@marea/openai-compatible-inference` and supplies a dialect (chunk metadata, context-window
+refusals, call references) instead of copying the stream handling. Inference plugins may
+import only `@marea/plugin-api` and that package, other plugins only the former; the
+architecture check enforces it.
+
 ## Commits and pull requests
 
 Use an English [Conventional Commit](https://www.conventionalcommits.org/)
