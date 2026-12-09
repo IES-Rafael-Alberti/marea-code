@@ -62,7 +62,10 @@ and [SECURITY.md](SECURITY.md) for reporting and the documented dependency mitig
 
 The main applications are `apps/student`, `apps/teacher-server` and
 `apps/dashboard`; shared contracts live in `packages`, and first-party extensions
-in `plugins`. Distribution code lives in `scripts/release`.
+in `plugins`. Inference plugins for OpenAI-compatible chat-completions servers build on
+`packages/openai-compatible-inference` (request, stream, tool calls, error mapping and
+context admission) and supply only their own dialect, configuration and model catalog.
+Distribution code lives in `scripts/release`.
 
 ## Mandatory didactic materials
 
@@ -95,8 +98,9 @@ selecting a larger model and starting a new session. Preflight refusals settle w
 zero inference tokens/cost. The catalog requires network access when refreshed.
 
 Provider metadata follows the [OpenRouter model catalog](https://openrouter.ai/docs/api/api-reference/models/get-models).
-Other inference plugins must supply their own admission check; this does not add
-model identifiers or provider secrets to the student protocol.
+Other inference plugins must supply their own admission check, or reuse the shared
+one with their own model catalog; this does not add model identifiers or provider
+secrets to the student protocol.
 
 ## License
 
