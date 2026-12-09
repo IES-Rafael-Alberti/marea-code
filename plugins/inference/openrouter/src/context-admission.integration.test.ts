@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 import plugin from "./index.js";
-import { collect, REQUEST, TestCancellation } from "./openrouter.fixture.js";
+import { collect, REQUEST, TestCancellation } from "@marea/openai-compatible-inference/testing";
 
 afterEach(() => vi.unstubAllGlobals());
 it("wires catalog admission into the production plugin and never sends an oversized completion", async () => {

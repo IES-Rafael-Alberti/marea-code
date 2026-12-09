@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { InferenceProviderError } from "@marea/plugin-api";
 
-import type { OpenRouterHttpPort } from "./contracts.js";
+import type { ChatCompletionsHttpPort } from "./contracts.js";
 import {
   collect,
   httpResponse,
@@ -10,12 +10,12 @@ import {
   sse,
   TestCancellation,
   TestHttp,
-} from "./openrouter.fixture.js";
-import { createOpenRouterProviderWith } from "./provider.js";
+  createTestProvider,
+} from "./openai-compatible.fixture.js";
 
-function provider(http: OpenRouterHttpPort) {
-  return createOpenRouterProviderWith(
-    { apiKey: "server-secret", endpoint: "https://openrouter.example/api" },
+function provider(http: ChatCompletionsHttpPort) {
+  return createTestProvider(
+    { apiKey: "server-secret", endpoint: "https://inference.example/v1/chat/completions" },
     http,
   );
 }
@@ -31,7 +31,7 @@ function expectProviderError(
  * Failures after the answer began streaming. Each one that is safe to retry is reported as an
  * interrupted answer (`unavailable`, retryable), so Marea regenerates it; each names its spot.
  */
-describe("OpenRouter mid-stream failures", () => {
+describe("mid-stream failures", () => {
   // Each case names the spot that ended the answer, so a turn diagnostic tells them apart.
   it.each([
     [
@@ -107,7 +107,7 @@ describe("OpenRouter mid-stream failures", () => {
         ).stream(REQUEST, new TestCancellation()),
       ),
     ).resolves.toEqual([
-      { type: "provider-reference", provider: "openrouter", id: "gen-1" },
+      { type: "provider-reference", provider: "example", id: "gen-1" },
       { text: "Hola", type: "text-delta" },
       { finishReason: "stop", type: "completed" },
     ]);

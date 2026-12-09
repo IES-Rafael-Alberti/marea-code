@@ -10,20 +10,23 @@ import {
   createMareaGatewayModel,
 } from "../../packages/deepagents-adapter/src/upstream.boundary.js";
 import type {
-  OpenRouterHttpPort,
-  OpenRouterHttpRequest,
-  OpenRouterHttpResponse,
-} from "../../plugins/inference/openrouter/src/contracts.js";
-import { httpResponse, sse } from "../../plugins/inference/openrouter/src/openrouter.fixture.js";
+  ChatCompletionsHttpPort,
+  ChatCompletionsHttpRequest,
+  ChatCompletionsHttpResponse,
+} from "../../packages/openai-compatible-inference/src/contracts.js";
+import {
+  httpResponse,
+  sse,
+} from "../../packages/openai-compatible-inference/src/openai-compatible.fixture.js";
 import { createOpenRouterProviderWith } from "../../plugins/inference/openrouter/src/provider.js";
 
 /** OpenRouter answering each HTTP request with the next scripted response. */
-class ScriptedOpenRouter implements OpenRouterHttpPort {
+class ScriptedOpenRouter implements ChatCompletionsHttpPort {
   readonly bodies: InferenceProviderRequest[] = [];
 
-  constructor(private readonly responses: (() => OpenRouterHttpResponse)[]) {}
+  constructor(private readonly responses: (() => ChatCompletionsHttpResponse)[]) {}
 
-  send(request: OpenRouterHttpRequest): Promise<OpenRouterHttpResponse> {
+  send(request: ChatCompletionsHttpRequest): Promise<ChatCompletionsHttpResponse> {
     this.bodies.push(request.body);
     const next = this.responses.shift();
     if (next === undefined) throw new Error("No scripted OpenRouter response remains.");

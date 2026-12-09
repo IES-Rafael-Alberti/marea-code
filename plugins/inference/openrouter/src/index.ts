@@ -1,4 +1,4 @@
-import { admitWith } from "./context-preflight.js";
+import { admitWith, chatCompletionsHttp } from "@marea/openai-compatible-inference";
 import {
   createModelCatalog,
   defineInferenceProviderCatalogEntry,
@@ -6,7 +6,6 @@ import {
 } from "@marea/plugin-api";
 
 import { parseOpenRouterConfiguration } from "./configuration.js";
-import { openRouterHttp } from "./openrouter-http.boundary.js";
 import { createOpenRouterProviderWith } from "./provider.js";
 import { listOpenRouterModels } from "./models.boundary.js";
 
@@ -39,7 +38,7 @@ const openRouterProviderPlugin: InferenceProviderCatalogEntry = defineInferenceP
     create(configuration) {
       return createOpenRouterProviderWith(
         parseOpenRouterConfiguration(configuration),
-        openRouterHttp,
+        chatCompletionsHttp,
         admitWith(
           configuration.models ??
             createModelCatalog((signal) => listOpenRouterModels(configuration, signal), Date.now),

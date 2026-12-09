@@ -8,12 +8,12 @@ import {
   TestCancellation,
   TestHttp,
   toolCallChunk,
-} from "./openrouter.fixture.js";
-import { createOpenRouterProviderWith } from "./provider.js";
+  createTestProvider,
+} from "./openai-compatible.fixture.js";
 
 function streamOf(...chunks: readonly string[]) {
-  return createOpenRouterProviderWith(
-    { apiKey: "server-secret", endpoint: "https://openrouter.example/api" },
+  return createTestProvider(
+    { apiKey: "server-secret", endpoint: "https://inference.example/v1/chat/completions" },
     new TestHttp(httpResponse(sse(...chunks))),
   ).stream(REQUEST, new TestCancellation());
 }

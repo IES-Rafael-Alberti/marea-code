@@ -4,7 +4,7 @@ import type {
   InferenceToolCallRepairCause,
 } from "@marea/plugin-api";
 
-import type { OpenRouterToolCallDelta } from "./contracts.js";
+import type { ToolCallDelta } from "./contracts.js";
 
 interface PendingToolCall {
   argumentsText: string;
@@ -86,7 +86,7 @@ export class ToolCallAccumulator {
     this.#idPrefix = `call-${digest(responseKey)}`;
   }
 
-  public add(deltas: readonly OpenRouterToolCallDelta[]): void {
+  public add(deltas: readonly ToolCallDelta[]): void {
     for (const delta of deltas) {
       const previous = this.#calls.get(delta.index);
       this.#calls.set(delta.index, {

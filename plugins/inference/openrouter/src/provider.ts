@@ -1,278 +1,33 @@
-import type { AdmittedRequest } from "./context-preflight.js";
-import { CallReferences } from "./call-references.js";
-import type {
-  InferenceCancellation,
-  InferenceFinishReason,
-  InferenceProvider,
-  InferenceProviderEvent,
-  InferenceProviderRequest,
-} from "@marea/plugin-api";
-import { InferenceProviderError } from "@marea/plugin-api";
+import type { InferenceProvider } from "@marea/plugin-api";
+import {
+  contextLengthExceeded,
+  createOpenAiCompatibleProvider,
+  type ChatCompletionsHttpPort,
+  type OpenAiCompatibleDialect,
+  type Preflight,
+} from "@marea/openai-compatible-inference";
 
-import type { OpenRouterChunk, OpenRouterHttpPort, OpenRouterHttpResponse } from "./contracts.js";
-import { sendFailure, streamFailure } from "./connection-failure.boundary.js";
+import { openRouterChunkMetadata } from "./chunk-metadata.boundary.js";
 import type { OpenRouterConfiguration } from "./configuration.js";
-import { parseOpenRouterData } from "./openrouter-http.boundary.js";
-import { safeCode } from "./chunk-shape.boundary.js";
-import { errorTypeOf } from "./error-body.boundary.js";
-import { readSseData } from "./sse.boundary.js";
-import { ToolCallAccumulator } from "./tool-calls.boundary.js";
 
-function providerError(
-  code: InferenceProviderError["code"],
-  message: string,
-  retryable: boolean,
-  retryAfterMs?: number,
-): InferenceProviderError {
-  return new InferenceProviderError({
-    code,
-    message,
-    retryable,
-    // Stryker disable next-line ConditionalExpression: the error exposes undefined in both cases.
-    ...(retryAfterMs === undefined ? {} : { retryAfterMs }),
-  });
-}
-
-function retryAfterMilliseconds(headers: Headers): number | undefined {
-  // Stryker disable next-line StringLiteral: every nonnumeric fallback yields no retry delay.
-  const value = headers.get("retry-after") ?? "";
-  if (!/^\d+$/u.test(value)) {
-    return undefined;
-  }
-  const seconds = Number(value);
-  return Number.isSafeInteger(seconds) && seconds <= 86_400 ? seconds * 1_000 : undefined;
-}
-
-/** Statuses that say what went wrong; none of them is fixed by sending the request again. */
-const FINAL_STATUSES: ReadonlyMap<number, readonly [InferenceProviderError["code"], string]> =
-  new Map([
-    [401, ["authentication-failed", "The inference provider rejected its server credential."]],
-    [403, ["authentication-failed", "The inference provider rejected its server credential."]],
-    [402, ["credit-exhausted", "The inference provider account has no credit left."]],
-    [400, ["request-rejected", "The inference provider rejected the request."]],
-    [404, ["model-unavailable", "The inference provider has no route for the selected model."]],
-  ]);
-
-/**
- * A refusal because the request does not fit the model's context window. OpenRouter reports it
- * as HTTP 400 with the typed reason `context_length_exceeded`; unlike other refusals, a smaller
- * request (after compaction) can succeed.
- */
-async function contextExceeded(response: OpenRouterHttpResponse): Promise<boolean> {
-  return (
-    response.status === 400 && (await errorTypeOf(response.body)) === "context_length_exceeded"
-  );
-}
-
-async function httpError(response: OpenRouterHttpResponse): Promise<InferenceProviderError> {
-  if (await contextExceeded(response))
-    return providerError(
-      "context-exceeded",
-      "The inference provider reported that the request exceeds the model context window.",
-      false,
-    );
-  const final = FINAL_STATUSES.get(response.status);
-  if (final !== undefined) return providerError(final[0], final[1], false);
-  const retryAfterMs = retryAfterMilliseconds(response.headers);
-  if (response.status === 429) {
-    return providerError(
-      "rate-limited",
-      "The inference provider rate limit was reached.",
-      true,
-      retryAfterMs,
-    );
-  }
-  if (response.status === 408) {
-    return providerError("unavailable", "The inference provider timed out.", true, retryAfterMs);
-  }
-  return response.status >= 500
-    ? providerError("unavailable", "The inference provider is unavailable.", true)
-    : providerError("invalid-response", "The inference provider rejected the request.", false);
-}
-
-/** Reasons that end a response without being a normal completion; handled after usage. */
-type AbnormalFinish = "content_filter" | "error";
-
-/** Shown in place of an answer the provider's filter blocked; the turn still completes. */
-const CONTENT_FILTER_NOTICE =
-  "El proveedor del modelo ha bloqueado esta respuesta con su filtro de contenido. Reformula tu mensaje e inténtalo de nuevo.";
-
-function finishReason(
-  value: string | null | undefined,
-): InferenceFinishReason | AbnormalFinish | undefined {
-  if (value == null) {
-    return undefined;
-  }
-  if (value === "tool_calls") {
-    return "tool-call";
-  }
-  if (value === "stop" || value === "length" || value === "content_filter" || value === "error") {
-    return value;
-  }
-  // An answer that ended for a reason Marea does not know may be incomplete, as with
-  // DeepSeek's `insufficient_system_resource`: a new answer can succeed.
-  throw providerError(
-    "unavailable",
-    `The inference provider ended the answer with an unsupported finish reason (${safeCode(value)}).`,
-    true,
-  );
-}
-
-/** A response the provider cut short: an error is retried; a filtered one ends with a notice. */
-function* abnormalCompletion(
-  reason: AbnormalFinish,
-  streamedText: boolean,
-): Generator<InferenceProviderEvent> {
-  if (reason === "error") {
-    throw providerError(
-      "unavailable",
-      "The inference provider reported an error while answering.",
-      true,
-    );
-  }
-  // Calls cut off by the filter are dropped: the student cannot review half a request.
-  yield Object.freeze({
-    text: `${streamedText ? "\n\n" : ""}${CONTENT_FILTER_NOTICE}`,
-    type: "text-delta",
-  });
-  yield Object.freeze({ finishReason: "stop", type: "completed" });
-}
-
-/** Tells who answers once, from the first chunk that names it. */
-function originReporter(onOrigin: InferenceProviderRequest["onOrigin"]) {
-  let reported = false;
-  return (origin: OpenRouterChunk["origin"]): void => {
-    if (reported || origin === undefined) return;
-    reported = true;
-    onOrigin?.(origin);
-  };
-}
-
-async function* translateStream(
-  response: OpenRouterHttpResponse,
-  { contextWindowTokens, onOrigin, requestId }: AdmittedRequest,
-  references: CallReferences,
-): AsyncIterable<InferenceProviderEvent> {
-  if (response.body === null) {
-    throw providerError(
-      "invalid-response",
-      "The inference provider returned no stream body.",
-      false,
-    );
-  }
-  const calls = new ToolCallAccumulator(requestId);
-  let completed = false;
-  const reportOrigin = originReporter(onOrigin);
-  let reason: InferenceFinishReason | AbnormalFinish | undefined;
-  let streamedText = false;
-  let usage: InferenceProviderEvent | undefined;
-  for await (const data of readSseData(response.body)) {
-    if (data === "[DONE]") {
-      completed = true;
-      break;
-    }
-    const chunk = parseOpenRouterData(data);
-    reportOrigin(chunk.origin);
-    yield* references.observe(chunk.reference);
-    if (chunk.errorCode !== undefined) {
-      throw providerError(
-        "unavailable",
-        `The inference provider reported an error while streaming (${chunk.errorCode}).`,
-        true,
-      );
-    }
-    const text = chunk.delta?.content;
-    if (text !== undefined && text !== null && text.length > 0) {
-      streamedText = true;
-      yield Object.freeze({ text, type: "text-delta" });
-    }
-    if (chunk.delta?.toolCalls !== undefined) {
-      calls.add(chunk.delta.toolCalls);
-    }
-    reason = finishReason(chunk.finishReason) ?? reason;
-    if (chunk.usage !== undefined) {
-      usage = Object.freeze({
-        ...chunk.usage,
-        ...(contextWindowTokens === undefined ? {} : { contextWindowTokens }),
-        type: "usage",
-      });
-    }
-  }
-  if (!completed)
-    throw providerError("unavailable", "The inference provider stream was interrupted.", true);
-  // Usage first: what the provider charged is accounted for even if a later step fails.
-  if (usage !== undefined) {
-    yield usage;
-  }
-  if (reason === undefined) {
-    // The stream closed normally but never said the answer was finished: it was cut short.
-    throw providerError(
-      "unavailable",
-      "The inference provider stream ended before completion.",
-      true,
-    );
-  }
-  if (reason === "error" || reason === "content_filter") {
-    yield* abnormalCompletion(reason, streamedText);
-    return;
-  }
-  for (const event of calls.finish()) {
-    yield event;
-  }
-  yield Object.freeze({ finishReason: reason, type: "completed" });
-}
-
-function aborted(): InferenceProviderError {
-  return providerError("aborted", "The inference request was cancelled.", false);
-}
+const OPENROUTER_DIALECT: OpenAiCompatibleDialect = Object.freeze({
+  chunkMetadata: openRouterChunkMetadata,
+  // OpenRouter reports a request that does not fit the model as HTTP 400 with the typed reason
+  // `context_length_exceeded`, like OpenAI.
+  contextExceeded: contextLengthExceeded,
+  // OpenRouter sends the generation id of every response in this header, errors included.
+  references: Object.freeze({ provider: "openrouter", header: "x-generation-id" }),
+});
 
 export function createOpenRouterProviderWith(
   configuration: OpenRouterConfiguration,
-  http: OpenRouterHttpPort,
-  preflight?: (request: InferenceProviderRequest, signal: AbortSignal) => Promise<AdmittedRequest>,
+  http: ChatCompletionsHttpPort,
+  preflight?: Preflight,
 ): InferenceProvider {
-  return Object.freeze({
-    async *stream(
-      request: InferenceProviderRequest,
-      cancellation: InferenceCancellation,
-    ): AsyncIterable<InferenceProviderEvent> {
-      if (cancellation.aborted) {
-        throw aborted();
-      }
-      const controller = new AbortController();
-      const unsubscribe = cancellation.subscribe(() => {
-        controller.abort();
-      });
-      try {
-        const admitted: AdmittedRequest =
-          preflight === undefined ? request : await preflight(request, controller.signal);
-        let response: OpenRouterHttpResponse;
-        request.onDispatch?.();
-        try {
-          response = await http.send({
-            apiKey: configuration.apiKey,
-            body: admitted,
-            endpoint: configuration.endpoint,
-            signal: controller.signal,
-          });
-        } catch (error) {
-          throw controller.signal.aborted ? aborted() : sendFailure(error);
-        }
-        const references = new CallReferences();
-        const named = references.fromHeaders(response.headers);
-        if (!response.ok) {
-          throw references.name(await httpError(response));
-        }
-        try {
-          yield* named;
-          yield* translateStream(response, admitted, references);
-        } catch (error) {
-          if (controller.signal.aborted) throw references.name(aborted());
-          throw references.name(error instanceof InferenceProviderError ? error : streamFailure());
-        }
-      } finally {
-        unsubscribe();
-      }
-    },
+  return createOpenAiCompatibleProvider({
+    configuration,
+    dialect: OPENROUTER_DIALECT,
+    http,
+    preflight,
   });
 }

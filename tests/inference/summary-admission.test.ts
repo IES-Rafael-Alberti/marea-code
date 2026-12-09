@@ -6,7 +6,7 @@ import {
   summarize,
   type SummaryModel,
 } from "../../packages/deepagents-adapter/src/compaction-summary.boundary.js";
-import { createContextPreflight } from "../../plugins/inference/openrouter/src/context-preflight.js";
+import { createContextPreflight } from "../../packages/openai-compatible-inference/src/context-preflight.js";
 
 /** OpenRouter's own admission for a 40,000-token model with the default output reservation. */
 const preflight = createContextPreflight(() =>

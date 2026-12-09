@@ -5,7 +5,7 @@ import {
   httpResponse,
   REQUEST,
   TestHttp,
-} from "../../plugins/inference/openrouter/src/openrouter.fixture.js";
+} from "../../packages/openai-compatible-inference/src/openai-compatible.fixture.js";
 import { createOpenRouterProviderWith } from "../../plugins/inference/openrouter/src/provider.js";
 
 const configuration = Object.freeze({ apiKey: "k", endpoint: "https://openrouter.example/api" });

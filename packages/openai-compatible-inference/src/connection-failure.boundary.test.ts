@@ -7,10 +7,13 @@ import {
   REQUEST,
   TestCancellation,
   TestHttp,
-} from "./openrouter.fixture.js";
-import { createOpenRouterProviderWith } from "./provider.js";
+  createTestProvider,
+} from "./openai-compatible.fixture.js";
 
-const CONFIGURATION = { apiKey: "server-secret", endpoint: "https://openrouter.example/api" };
+const CONFIGURATION = {
+  apiKey: "server-secret",
+  endpoint: "https://inference.example/v1/chat/completions",
+};
 const coded = (code: string | number) => Object.assign(new Error("private detail"), { code });
 
 describe("connection failures", () => {
@@ -44,7 +47,7 @@ describe("connection failures", () => {
   });
 
   it("reports how a request failed to be sent", async () => {
-    const provider = createOpenRouterProviderWith(CONFIGURATION, {
+    const provider = createTestProvider(CONFIGURATION, {
       send: () => Promise.reject(coded("ENOTFOUND")),
     });
     await expect(collect(provider.stream(REQUEST, new TestCancellation()))).rejects.toMatchObject({
@@ -58,7 +61,7 @@ describe("connection failures", () => {
         controller.error(coded("ENOTFOUND"));
       },
     });
-    const provider = createOpenRouterProviderWith(
+    const provider = createTestProvider(
       CONFIGURATION,
       new TestHttp(new Response(body, { status: 200 })),
     );
@@ -72,7 +75,7 @@ describe("connection failures", () => {
 
   it("does not blame the connection when the provider answers with an error", async () => {
     for (const status of [402, 429, 500]) {
-      const provider = createOpenRouterProviderWith(
+      const provider = createTestProvider(
         CONFIGURATION,
         new TestHttp(httpResponse("", { status })),
       );

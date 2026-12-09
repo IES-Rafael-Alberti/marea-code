@@ -1,17 +1,24 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { EXPECTED_OPENROUTER_BODY, REQUEST } from "./openrouter.fixture.js";
 import {
-  openRouterHttp,
-  parseOpenRouterChunk,
-  parseOpenRouterData,
-} from "./openrouter-http.boundary.js";
+  EXPECTED_CHAT_COMPLETIONS_BODY,
+  REQUEST,
+  TEST_DIALECT,
+} from "./openai-compatible.fixture.js";
+import {
+  chatCompletionsHttp,
+  parseChatCompletionChunk,
+  parseChatCompletionData,
+} from "./chat-completions-http.boundary.js";
+import type { ChunkMetadata } from "./contracts.js";
+
+const parseChunk = (input: object) => parseChatCompletionChunk(input, TEST_DIALECT.chunkMetadata);
 
 afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("OpenRouter HTTP boundary", () => {
+describe("chat-completions HTTP boundary", () => {
   it("forwards the server output cap and rejects invalid caps before network access", async () => {
     const fetchCall =
       vi.fn<(...arguments_: Parameters<typeof fetch>) => ReturnType<typeof fetch>>();
@@ -19,19 +26,19 @@ describe("OpenRouter HTTP boundary", () => {
     vi.stubGlobal("fetch", Object.assign(fetchCall, { preconnect: vi.fn() }));
     const request = {
       apiKey: "server-secret",
-      endpoint: "https://openrouter.example/api",
+      endpoint: "https://inference.example/v1/chat/completions",
       signal: new AbortController().signal,
     };
     for (const maxOutputTokens of [1, 256, Number.MAX_SAFE_INTEGER]) {
-      await openRouterHttp.send({ ...request, body: { ...REQUEST, maxOutputTokens } });
+      await chatCompletionsHttp.send({ ...request, body: { ...REQUEST, maxOutputTokens } });
       expect(fetchCall.mock.lastCall?.[1]?.body).toBe(
-        JSON.stringify({ max_tokens: maxOutputTokens, ...EXPECTED_OPENROUTER_BODY }),
+        JSON.stringify({ max_tokens: maxOutputTokens, ...EXPECTED_CHAT_COMPLETIONS_BODY }),
       );
     }
     fetchCall.mockClear();
     for (const maxOutputTokens of [0, -1, 1.5, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1]) {
       await expect(
-        openRouterHttp.send({ ...request, body: { ...REQUEST, maxOutputTokens } }),
+        chatCompletionsHttp.send({ ...request, body: { ...REQUEST, maxOutputTokens } }),
       ).rejects.toThrow();
     }
     expect(fetchCall).not.toHaveBeenCalled();
@@ -45,16 +52,16 @@ describe("OpenRouter HTTP boundary", () => {
     vi.stubGlobal("fetch", fetchMock);
     const controller = new AbortController();
 
-    await openRouterHttp.send({
+    await chatCompletionsHttp.send({
       apiKey: "server-secret",
       body: REQUEST,
-      endpoint: "https://openrouter.example/api",
+      endpoint: "https://inference.example/v1/chat/completions",
       signal: controller.signal,
     });
 
     expect(fetchCall).toHaveBeenCalledOnce();
     const call = fetchCall.mock.calls[0];
-    expect(call?.[0]).toBe("https://openrouter.example/api");
+    expect(call?.[0]).toBe("https://inference.example/v1/chat/completions");
     const init = call?.[1];
     expect(init).toMatchObject({
       method: "POST",
@@ -68,9 +75,9 @@ describe("OpenRouter HTTP boundary", () => {
       "Content-Type": "application/json",
     });
     if (typeof init?.body !== "string") {
-      throw new Error("Expected a serialized OpenRouter request body.");
+      throw new Error("Expected a serialized request body.");
     }
-    expect(init.body).toBe(JSON.stringify(EXPECTED_OPENROUTER_BODY));
+    expect(init.body).toBe(JSON.stringify(EXPECTED_CHAT_COMPLETIONS_BODY));
     expect(init.body).not.toContain("server-secret");
   });
 
@@ -85,20 +92,20 @@ describe("OpenRouter HTTP boundary", () => {
     if (firstMessage === undefined) {
       throw new Error("Expected the request fixture to contain a message.");
     }
-    await openRouterHttp.send({
+    await chatCompletionsHttp.send({
       apiKey: "server-secret",
       body: {
         ...REQUEST,
         messages: [firstMessage, { content: "", role: "user" }],
         tools: [],
       },
-      endpoint: "https://openrouter.example/api",
+      endpoint: "https://inference.example/v1/chat/completions",
       signal: new AbortController().signal,
     });
 
     const body = fetchCall.mock.calls[0]?.[1]?.body;
     if (typeof body !== "string") {
-      throw new Error("Expected a serialized OpenRouter request body.");
+      throw new Error("Expected a serialized request body.");
     }
     expect(body).toBe(
       JSON.stringify({
@@ -116,21 +123,48 @@ describe("OpenRouter HTTP boundary", () => {
   });
 
   it("strips untrusted extra chunk fields and normalizes an empty choice", () => {
-    expect(parseOpenRouterChunk({ choices: [], extra: "private" })).toEqual({
+    expect(parseChunk({ choices: [], extra: "private" })).toEqual({
       delta: undefined,
       finishReason: undefined,
       usage: undefined,
     });
-    expect(parseOpenRouterChunk({ choices: [{ index: 0 }], usage: null })).toEqual({
+    expect(parseChunk({ choices: [{ index: 0 }], usage: null })).toEqual({
       delta: undefined,
       finishReason: undefined,
       usage: undefined,
     });
   });
 
+  it("keeps only the dialect's origin and reference, never its other keys", () => {
+    const greedy = () =>
+      ({
+        delta: { content: "forged" },
+        errorCode: "forged",
+        finishReason: "stop",
+        usage: { inputTokens: 1, outputTokens: 1 },
+      }) as ChunkMetadata;
+    const chunk = parseChatCompletionChunk(
+      { choices: [{ index: 0, delta: { content: "real" }, finish_reason: null }] },
+      greedy,
+    );
+    expect(chunk).toEqual({
+      delta: { content: "real", toolCalls: undefined },
+      finishReason: null,
+      usage: undefined,
+    });
+    expect(chunk).not.toHaveProperty("errorCode");
+    expect(chunk).not.toHaveProperty("origin");
+    expect(chunk).not.toHaveProperty("reference");
+    const origin = { provider: "Provider One", model: undefined };
+    expect(parseChatCompletionChunk({}, () => ({ origin, reference: "call-1" }))).toMatchObject({
+      origin,
+      reference: "call-1",
+    });
+  });
+
   it("normalizes complete and partial tool-call deltas", () => {
     expect(
-      parseOpenRouterChunk({
+      parseChunk({
         choices: [
           {
             index: 0,
@@ -154,7 +188,7 @@ describe("OpenRouter HTTP boundary", () => {
   });
 
   it("maps malformed serialized chunks to a stable boundary error", () => {
-    expect(() => parseOpenRouterData("not-json")).toThrow(
+    expect(() => parseChatCompletionData("not-json", TEST_DIALECT.chunkMetadata)).toThrow(
       expect.objectContaining({
         code: "invalid-response",
         message:

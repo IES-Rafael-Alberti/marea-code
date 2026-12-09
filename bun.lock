@@ -116,6 +116,17 @@
         "@marea/test-config": "workspace:*",
       },
     },
+    "packages/openai-compatible-inference": {
+      "name": "@marea/openai-compatible-inference",
+      "version": "0.0.0",
+      "dependencies": {
+        "@marea/plugin-api": "workspace:*",
+        "zod": "4.6.7",
+      },
+      "devDependencies": {
+        "@marea/test-config": "workspace:*",
+      },
+    },
     "packages/plugin-api": {
       "name": "@marea/plugin-api",
       "version": "0.0.0",
@@ -289,6 +300,7 @@
       "name": "@marea/openrouter-provider",
       "version": "0.0.0",
       "dependencies": {
+        "@marea/openai-compatible-inference": "workspace:*",
         "@marea/plugin-api": "workspace:*",
         "zod": "4.6.7",
       },
@@ -548,6 +560,8 @@
     "@marea/i18n": ["@marea/i18n@workspace:packages/i18n"],
 
     "@marea/langfuse-exporter": ["@marea/langfuse-exporter@workspace:plugins/telemetry/langfuse"],
+
+    "@marea/openai-compatible-inference": ["@marea/openai-compatible-inference@workspace:packages/openai-compatible-inference"],
 
     "@marea/openrouter-provider": ["@marea/openrouter-provider@workspace:plugins/inference/openrouter"],
 
