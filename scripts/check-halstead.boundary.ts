@@ -1,4 +1,7 @@
-import { runFta } from "fta-cli";
+import { execFileSync } from "node:child_process";
+import process from "node:process";
+import { fileURLToPath } from "node:url";
+
 import { z } from "zod";
 
 const MAXIMUM_DIFFICULTY = 80;
@@ -47,7 +50,17 @@ export function runHalsteadCheck(analyze: Analyze, writeLine: WriteLine): void {
 /* v8 ignore start -- The CLI branch delegates completely to the tested gate. */
 // Stryker disable all: The CLI branch delegates completely to the tested gate.
 if (import.meta.main) {
-  runHalsteadCheck(() => runFta(".", { json: true }), console.log);
+  // fta-cli's own runFta reads the report with the default 1 MiB output buffer, which the
+  // repository's report has outgrown; its CLI writes the same report to a larger buffer here.
+  const cli = fileURLToPath(import.meta.resolve("fta-cli"));
+  runHalsteadCheck(
+    () =>
+      execFileSync(process.execPath, [cli, ".", "--json"], {
+        encoding: "utf8",
+        maxBuffer: 64 * 1024 * 1024,
+      }),
+    console.log,
+  );
 }
 // Stryker restore all
 /* v8 ignore stop */
