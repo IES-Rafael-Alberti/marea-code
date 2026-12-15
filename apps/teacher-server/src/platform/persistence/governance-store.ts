@@ -107,7 +107,7 @@ export class GovernanceStore {
   account(context: GovernanceReadContext, centerId: Id, userId: Id) {
     this.requireScope(context, centerId);
     const row = this.database.readOne(
-      `SELECT users.id, users.role, users.display_name, accounts.state, accounts.version
+      `SELECT users.id, users.login, users.role, users.display_name, accounts.state, accounts.version
         FROM marea_users users JOIN marea_governance_accounts accounts ON accounts.user_id = users.id
         JOIN marea_center_memberships membership ON membership.user_id = users.id
         WHERE users.id = ?1 AND membership.center_id = ?2 AND membership.state = 'active'`,
@@ -123,6 +123,7 @@ export class GovernanceStore {
       userId,
       centerId,
       displayName: rowText(row, "display_name"),
+      login: rowText(row, "login"),
       role: rowText(row, "role"),
       state: rowText(row, "state"),
       version: rowText(row, "version"),
@@ -185,6 +186,15 @@ export class GovernanceStore {
       "UPDATE marea_run_leases SET revoked_at = ?2 WHERE student_id = ?1 AND revoked_at IS NULL",
       [userId, now],
     );
+  }
+
+  /** Replaces the password and ends every session and lease issued under the previous one. */
+  replaceCredential(userId: Id, passwordHash: string, now: Time): void {
+    this.database.execute("UPDATE marea_users SET password_hash = ?2 WHERE id = ?1", [
+      userId,
+      passwordHash,
+    ]);
+    this.revoke(userId, now);
   }
 
   /** Revoking one class leaves a student's sessions and runs of other classes untouched. */

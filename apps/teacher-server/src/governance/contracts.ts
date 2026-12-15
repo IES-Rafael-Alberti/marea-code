@@ -36,6 +36,8 @@ import type {
   GovernanceRenameClassResponse,
   GovernanceRevokeSessionsRequest,
   GovernanceRevokeSessionsResponse,
+  GovernanceSetCredentialRequest,
+  GovernanceSetCredentialResponse,
   GovernanceAccessResponse,
   GovernanceCentersQuery,
   GovernanceCentersResponse,
@@ -107,6 +109,14 @@ export interface PreparedRevokeSessions {
   readonly centerId: Id;
   readonly userId: Id;
   readonly expectedVersion: GovernanceRevokeSessionsRequest["expectedVersion"];
+}
+/** The password is hashed before the commit; only the hash reaches persistence. */
+export interface PreparedSetCredential {
+  readonly context: GovernanceCommitContext;
+  readonly centerId: Id;
+  readonly userId: Id;
+  readonly expectedVersion: GovernanceSetCredentialRequest["expectedVersion"];
+  readonly passwordHash: string;
 }
 export interface PreparedClassImportPreview {
   readonly context: GovernanceCommitContext;
@@ -201,6 +211,7 @@ export interface GovernanceRepository {
   commitChangeAccountState(input: PreparedChangeAccountState): GovernanceAccount;
   commitChangeMembership(input: PreparedChangeMembership): Membership;
   commitRevokeSessions(input: PreparedRevokeSessions): Revocation;
+  commitSetCredential(input: PreparedSetCredential): GovernanceAccount;
   commitClassImportPreview(input: PreparedClassImportPreview): ImportPreview;
   commitClassImportConfirmation(input: PreparedClassImportConfirmation): {
     readonly classId: Id;
@@ -308,6 +319,10 @@ export interface GovernanceService {
     session: GovernanceSession,
     request: GovernanceRevokeSessionsRequest,
   ): Promise<GovernanceRevokeSessionsResponse>;
+  setCredential(
+    session: GovernanceSession,
+    request: GovernanceSetCredentialRequest,
+  ): Promise<GovernanceSetCredentialResponse>;
   exportClass(
     session: GovernanceSession,
     request: GovernanceExportClassRequest,

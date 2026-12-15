@@ -47,6 +47,7 @@ const clearedPrivateState: Omit<GovernanceState, "busy" | "availability"> = Obje
   importPreviewReviewedId: null,
   importPreviewExpired: false,
   lastRevocation: null,
+  credentialSetFor: null,
   pendingCenterId: null,
   pendingClassId: null,
   pendingAccountId: null,

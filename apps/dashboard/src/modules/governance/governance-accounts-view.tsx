@@ -1,6 +1,8 @@
 import { SchemaInput } from "../../forms/schema-input.js";
 import type { ReactElement } from "react";
 
+import type { DashboardLocale } from "../../messages.js";
+import { AccountPasswordForm } from "./governance-account-password.js";
 import {
   PendingSwitch,
   ReadbackNotice,
@@ -11,9 +13,10 @@ import {
 
 export function GovernanceAccountsView({
   m,
+  locale,
   state,
   controller,
-}: GovernanceViewProperties): ReactElement {
+}: GovernanceViewProperties & { readonly locale: DashboardLocale }): ReactElement {
   const selected = state.accounts.find((row) => row.userId === state.accountId);
   return (
     <section className="governance-accounts" aria-label={m.accounts}>
@@ -165,18 +168,24 @@ export function GovernanceAccountsView({
             }}
           />
           <p>
+            {m.login}: {selected.login}
+          </p>
+          <p>
             {m.state}: {m.states[selected.state]}
           </p>
-          <button
-            disabled={state.busy || !selected.canManageAccount}
-            onClick={() => {
-              void controller.changeAccountState(
-                selected.state === "active" ? "disabled" : "active",
-              );
-            }}
-          >
-            {selected.state === "active" ? m.disable : m.enable}
-          </button>
+          {/* A pending account becomes active only by receiving a credential. */}
+          {selected.state !== "pending" && (
+            <button
+              disabled={state.busy || !selected.canManageAccount}
+              onClick={() => {
+                void controller.changeAccountState(
+                  selected.state === "active" ? "disabled" : "active",
+                );
+              }}
+            >
+              {selected.state === "active" ? m.disable : m.enable}
+            </button>
+          )}
           <button
             disabled={state.busy || !selected.canManageAccount}
             onClick={() => {
@@ -185,6 +194,19 @@ export function GovernanceAccountsView({
           >
             {m.revokeSessions}
           </button>
+          {selected.role === "student" && (
+            <AccountPasswordForm
+              key={selected.version}
+              m={m}
+              locale={locale}
+              label={selected.state === "pending" ? m.setPassword : m.resetPassword}
+              disabled={state.busy || !selected.canManageAccount}
+              save={(password) => {
+                void controller.setAccountPassword(password);
+              }}
+            />
+          )}
+          {state.credentialSetFor === selected.userId && <p role="status">{m.passwordSaved}</p>}
           {state.lastRevocation !== null && (
             <p>
               <time dateTime={state.lastRevocation.revokedAt}>

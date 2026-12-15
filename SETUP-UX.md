@@ -25,6 +25,11 @@ so switching between tutor, access and features preserves edits. Class changes a
 as teaching and authoring drafts. Explicit saves and discard actions stay next
 to their status. Network failures retain drafts. Configuration changes still only
 affect new student sessions where that was already the contract.
+In school membership administration, an account's detail shows its login. For a student
+account, a center administrator can type a password twice (12–256 characters, as in setup)
+to set it on a pending account, which activates it, or to reset it on an active or disabled
+one. Every session and run lease of that student ends; a disabled account stays disabled.
+Teacher credentials are still provisioned by the installation operator.
 Saving reveals and focuses invalid fields even inside a different section or a
 closed disclosure. Model and identity forms share successful revision advances
 only when they started from the same saved version, preserving both drafts and

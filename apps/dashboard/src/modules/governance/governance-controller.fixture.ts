@@ -15,6 +15,7 @@ import {
   GovernanceMembershipChangedResponseSchema,
   GovernanceMembershipsResponseSchema,
   GovernanceSessionsRevokedResponseSchema,
+  GovernanceCredentialSetResponseSchema,
   GovernanceClassImportCancelledResponseSchema,
   RevisionIdSchema,
   type ClassExchange,
@@ -56,6 +57,7 @@ export function account(userId = USER_A, centerId = CENTER_A, displayName = "Tea
     userId,
     centerId,
     displayName,
+    login: "teacher-login",
     role: "teacher" as const,
     state: "active" as const,
     version: VERSION_A,
@@ -193,6 +195,13 @@ export function controllerClient() {
         ...envelope,
         kind: "governance-sessions-revoked",
         revocation: { userId: USER_A, version: VERSION_B, revokedAt: "2099-01-01T00:00:00Z" },
+      }),
+    ),
+    setCredential: vi.fn().mockResolvedValue(
+      GovernanceCredentialSetResponseSchema.parse({
+        ...envelope,
+        kind: "governance-account-credential-set",
+        account: { ...account(), role: "student", version: VERSION_B },
       }),
     ),
     exportClass: vi.fn().mockResolvedValue(

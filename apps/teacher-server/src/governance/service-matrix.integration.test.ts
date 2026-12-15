@@ -133,6 +133,15 @@ const operations: Readonly<Record<string, Operation>> = {
         ...edit,
       }),
     ),
+  setCredential: (f, session) =>
+    f.service.setCredential(
+      session,
+      P.GovernanceSetCredentialRequestSchema.parse({
+        ...envelope("governance-credential-set"),
+        ...edit,
+        password: "matrix student password",
+      }),
+    ),
   exportClass: (f, session) =>
     f.service.exportClass(
       session,

@@ -114,6 +114,9 @@ export class GovernanceController implements GovernanceControllerActions {
   public revokeSessions(): Promise<void> {
     return this.mutations.revokeSessions();
   }
+  public setAccountPassword(password: string): Promise<void> {
+    return this.mutations.setAccountPassword(password);
+  }
   public exportClass(): Promise<void> {
     return this.mutations.exportClass();
   }

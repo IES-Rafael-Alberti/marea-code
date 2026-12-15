@@ -102,7 +102,7 @@ export class GovernanceReads implements Pick<
     this.store.requireScope(context, centerId);
     const rows = this.store.database
       .readAll(
-        `SELECT users.id, users.display_name, users.role, accounts.state, accounts.version
+        `SELECT users.id, users.login, users.display_name, users.role, accounts.state, accounts.version
         FROM marea_center_memberships membership JOIN marea_users users ON users.id = membership.user_id
         JOIN marea_governance_accounts accounts ON accounts.user_id = users.id
         WHERE membership.center_id = ?1 AND membership.state = 'active'

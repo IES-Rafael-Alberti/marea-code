@@ -1,4 +1,4 @@
-/* eslint-disable max-lines -- this single boundary suite keeps the full 17-operation matrix together. */
+/* eslint-disable max-lines -- this single boundary suite keeps the full 18-operation matrix together. */
 import { afterEach, describe, expect, it } from "vitest";
 import {
   MAX_GOVERNANCE_REQUEST_BYTES,
@@ -115,7 +115,7 @@ describe("administrator governance HTTP boundary", () => {
     close = undefined;
   });
 
-  it("dispatches all 17 operations through the real SQLite service and cookie resolver", async () => {
+  it("dispatches all 18 operations through the real SQLite service and cookie resolver", async () => {
     const harness = httpHarness();
     close = () => {
       harness.f.database.close();
@@ -226,6 +226,28 @@ describe("administrator governance HTTP boundary", () => {
       userId: "user:http",
       expectedVersion: accountVersion(),
     });
+    const student = await send("/api/v1/dashboard/governance/account/create", {
+      ...envelope("governance-account-create"),
+      centerId: "center:a",
+      userId: "user:http-student",
+      displayName: "HTTP student",
+      login: "http-student",
+      role: "student",
+      classId: "class:a",
+      expectedVersion: null,
+    });
+    const credential = await send("/api/v1/dashboard/governance/account/credential", {
+      ...envelope("governance-credential-set"),
+      centerId: "center:a",
+      userId: "user:http-student",
+      password: "http student password",
+      expectedVersion: (student.account as { version: string }).version,
+    });
+    expect(credential).toMatchObject({
+      kind: "governance-account-credential-set",
+      account: { userId: "user:http-student", login: "http-student", state: "active" },
+    });
+    expect(JSON.stringify(credential)).not.toContain("http student password");
     const preview = await send("/api/v1/dashboard/governance/class/import/preview", {
       ...envelope("governance-class-import-preview"),
       centerId: "center:a",
@@ -892,6 +914,16 @@ describe("administrator governance HTTP boundary", () => {
           ...envelope("governance-sessions-revoke"),
           centerId: "center:a",
           userId: "user:missing",
+          expectedVersion: "revision:missing",
+        },
+      ],
+      [
+        "account/credential",
+        {
+          ...envelope("governance-credential-set"),
+          centerId: "center:a",
+          userId: "user:missing",
+          password: "missing student password",
           expectedVersion: "revision:missing",
         },
       ],

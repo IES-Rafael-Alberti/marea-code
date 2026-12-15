@@ -255,6 +255,14 @@ describe("governance browser transport extended cases", () => {
       },
       {
         call: () =>
+          client.setCredential(
+            { centerId, userId, password: "student password", expectedVersion: version },
+            signal,
+          ),
+        fields: ["centerId", "userId"],
+      },
+      {
+        call: () =>
           client.previewClassImport(
             { centerId, classId, expectedTeachingVersion: null, package: exchange },
             signal,

@@ -25,6 +25,7 @@ describe("atomic governance writes", () => {
       userId: "user:student",
       centerId: "center:a",
       displayName: "Person",
+      login: "user-student",
       role: "student",
       state: "pending",
       version: account.version,
@@ -61,9 +62,10 @@ describe("atomic governance writes", () => {
       "provisioned:user:student",
     );
     expect(f.session("user:student").identity.classId).toBe("class:a");
-    expect(JSON.stringify(f.reads.listAccounts(admin, id("center:a"), null))).not.toMatch(
-      /login|password|session|token|hash/,
-    );
+    const accounts = f.reads.listAccounts(admin, id("center:a"), null);
+    // The login is shown to administrators so they can tell a student how to sign in.
+    expect(accounts.items.map((account) => account.login)).toEqual(["user-admin", "user-student"]);
+    expect(JSON.stringify(accounts)).not.toMatch(/password|session|token|hash|provisioned/);
   });
 
   it("keeps teacher grants multi-class and admin-only accounts outside teacher access", () => {

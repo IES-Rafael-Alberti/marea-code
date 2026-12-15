@@ -36,6 +36,7 @@ interface WirePairs {
   ];
   changeMembership: [P.GovernanceChangeMembershipRequest, P.GovernanceChangeMembershipResponse];
   revokeSessions: [P.GovernanceRevokeSessionsRequest, P.GovernanceRevokeSessionsResponse];
+  setCredential: [P.GovernanceSetCredentialRequest, P.GovernanceSetCredentialResponse];
   exportClass: [P.GovernanceExportClassRequest, P.GovernanceExportClassResponse];
   previewClassImport: [
     P.GovernancePreviewClassImportRequest,
@@ -179,6 +180,12 @@ it("completes the private operator inventory and leaves persistence commits sync
   expectTypeOf<
     Parameters<GovernanceRepository["commitProvisionCredential"]>[0]["passwordHash"]
   >().toEqualTypeOf<string>();
+  expectTypeOf<
+    Parameters<GovernanceRepository["commitSetCredential"]>[0]["passwordHash"]
+  >().toEqualTypeOf<string>();
+  expectTypeOf<
+    Extract<keyof Parameters<GovernanceRepository["commitSetCredential"]>[0], "password">
+  >().toEqualTypeOf<never>();
   expectTypeOf<{ source: "marea" }>().not.toExtend<
     Parameters<GovernanceOperatorApplication["saveSkill"]>[0]["owner"]
   >();

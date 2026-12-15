@@ -18,6 +18,7 @@ import {
   GovernanceMembershipChangedResponseSchema,
   GovernanceMembershipsResponseSchema,
   GovernanceSessionsRevokedResponseSchema,
+  GovernanceCredentialSetResponseSchema,
   RevisionIdSchema,
   GovernanceRequestSchema,
 } from "@marea/protocol";
@@ -102,6 +103,7 @@ export function responseFor(kind: string) {
           userId,
           centerId,
           displayName: "Teacher",
+          login: "teacher-login",
           role: "teacher",
           state: "pending",
           version,
@@ -116,6 +118,7 @@ export function responseFor(kind: string) {
           userId,
           centerId,
           displayName: "Renamed",
+          login: "teacher-login",
           role: "teacher",
           state: "active",
           version,
@@ -130,6 +133,7 @@ export function responseFor(kind: string) {
           userId,
           centerId,
           displayName: "Teacher",
+          login: "teacher-login",
           role: "teacher",
           state: "disabled",
           version,
@@ -147,6 +151,21 @@ export function responseFor(kind: string) {
         ...envelope,
         kind: "governance-sessions-revoked",
         revocation: { userId, version, revokedAt: "2026-09-12T10:00:00Z" },
+      });
+    case "governance-credential-set":
+      return GovernanceCredentialSetResponseSchema.parse({
+        ...envelope,
+        kind: "governance-account-credential-set",
+        account: {
+          userId,
+          centerId,
+          displayName: "Student",
+          login: "student-login",
+          role: "student",
+          state: "active",
+          version,
+          canManageAccount: true,
+        },
       });
     case "governance-class-export":
       return GovernanceClassExportedResponseSchema.parse({
@@ -233,6 +252,7 @@ export function accountRow(value: string, overrides: object = {}) {
     userId: id(value),
     centerId,
     displayName: value,
+    login: "teacher-login",
     role: "teacher",
     state: "active",
     version,

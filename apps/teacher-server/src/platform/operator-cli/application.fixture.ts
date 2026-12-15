@@ -26,6 +26,7 @@ export const accountResult = {
   centerId: "center:test",
   userId: "user:test",
   displayName: "Person",
+  login: "person-login",
   role: "teacher" as const,
   state: "pending" as const,
   version: "revision:account",

@@ -39,6 +39,7 @@ export function createSqliteGovernanceRepository(
     commitRenameAccount: accounts.commitRenameAccount.bind(accounts),
     commitChangeAccountState: accounts.commitChangeAccountState.bind(accounts),
     commitRevokeSessions: accounts.commitRevokeSessions.bind(accounts),
+    commitSetCredential: accounts.commitSetCredential.bind(accounts),
     commitChangeMembership: memberships.commitChangeMembership.bind(memberships),
     commitCreateCenter: operator.commitCreateCenter.bind(operator),
     commitRenameCenter: operator.commitRenameCenter.bind(operator),

@@ -228,6 +228,25 @@ export function createGovernanceService(
         }),
       }),
     ),
+    setCredential: handle(
+      P.GovernanceSetCredentialRequestSchema,
+      P.GovernanceCredentialSetResponseSchema,
+      async (authority, request) => {
+        // Authorize the scope before spending a password hash, then recheck in the commit.
+        repository.listAccounts(context(authority, request.requestId), request.centerId, null);
+        const passwordHash = await dependencies.passwords.hash(request.password);
+        return {
+          kind: "governance-account-credential-set",
+          account: repository.commitSetCredential({
+            context: context(authority, request.requestId),
+            centerId: request.centerId,
+            userId: request.userId,
+            expectedVersion: request.expectedVersion,
+            passwordHash,
+          }),
+        };
+      },
+    ),
     exportClass: handle(
       P.GovernanceExportClassRequestSchema,
       P.GovernanceClassExportedResponseSchema,

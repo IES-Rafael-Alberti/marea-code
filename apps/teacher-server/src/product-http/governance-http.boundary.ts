@@ -65,6 +65,7 @@ const ROUTES: readonly GovernanceRoute[] = [
   route("governance-account-state-change", "account/state", "governance-account-state-changed"),
   route("governance-membership-change", "membership/change", "governance-membership-changed"),
   route("governance-sessions-revoke", "sessions/revoke", "governance-sessions-revoked"),
+  route("governance-credential-set", "account/credential", "governance-account-credential-set"),
   route("governance-class-export", "class/export", "governance-class-exported"),
   route(
     "governance-class-import-preview",
@@ -167,6 +168,8 @@ async function invoke(
       return service.changeMembership(session, request);
     case "governance-sessions-revoke":
       return service.revokeSessions(session, request);
+    case "governance-credential-set":
+      return service.setCredential(session, request);
     case "governance-class-export":
       return service.exportClass(session, request);
     case "governance-class-import-preview":

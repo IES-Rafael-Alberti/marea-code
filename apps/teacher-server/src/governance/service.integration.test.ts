@@ -37,6 +37,49 @@ describe("administrator service boundary over live governance repositories", () 
     expect(hashes).toBe(0);
   });
 
+  function credentialRequest(userId: string, expectedVersion: string, target = centerId) {
+    return P.GovernanceSetCredentialRequestSchema.parse({
+      ...envelope("governance-credential-set"),
+      centerId: target,
+      userId,
+      password: "student password 1",
+      expectedVersion,
+    });
+  }
+
+  it("hashes a student's password only after authorizing the center and never returns it", async () => {
+    const hashed: string[] = [];
+    f.beforeHash(() => {
+      hashed.push("hash");
+      return Promise.resolve();
+    });
+    const pending = f.createAccount(centerId, "user:pupil", "student", "class:a");
+    await expect(
+      f.service.setCredential(
+        f.session,
+        credentialRequest("user:pupil", pending.version, "center:b"),
+      ),
+    ).rejects.toMatchObject({ code: "dashboard.forbidden" });
+    expect(hashed).toEqual([]);
+    const request = credentialRequest("user:pupil", pending.version);
+    const response = await f.service.setCredential(f.session, request);
+    expect(hashed).toEqual(["hash"]);
+    expect(response).toEqual({
+      protocolVersion: request.protocolVersion,
+      requestId: request.requestId,
+      kind: "governance-account-credential-set",
+      account: { ...pending, state: "active", version: response.account.version },
+    });
+    expect(JSON.stringify(response)).not.toContain("student password 1");
+    expect(f.identities.findCredential("user-pupil")?.passwordHash).toBe(
+      "hashed:student password 1",
+    );
+    await expect(
+      f.service.setCredential(f.session, { ...request, password: "short" }),
+    ).rejects.toThrow();
+    expect(hashed).toEqual(["hash"]);
+  });
+
   it("returns exact versioned access and paged class, account, center and membership projections", async () => {
     const access = P.GovernanceAccessQuerySchema.parse(envelope("governance-access-query"));
     expect(await f.service.access(f.session, access)).toEqual({

@@ -1,4 +1,5 @@
-import type { ClassExchange } from "@marea/protocol";
+import { CredentialPasswordSchema } from "@marea/protocol";
+import type { ClassExchange, GovernanceAccount } from "@marea/protocol";
 
 import type { GovernanceAccountCreateInput } from "./governance-controller-types.js";
 import {
@@ -20,7 +21,10 @@ import {
   renameClass,
 } from "./governance-controller-mutations-class-edit.js";
 import { replaceAccount, replaceMembership } from "./governance-controller-runtime-state.js";
-import type { GovernanceControllerRuntime } from "./governance-controller-runtime.js";
+import type {
+  GovernanceContext,
+  GovernanceControllerRuntime,
+} from "./governance-controller-runtime.js";
 
 export class GovernanceControllerMutations {
   public constructor(private readonly runtime: GovernanceControllerRuntime) {}
@@ -78,13 +82,49 @@ export class GovernanceControllerMutations {
           this.runtime.abort.signal,
         ),
       ({ account }, row, context) => {
-        if (account.centerId !== context.centerId || account.userId !== row.userId) {
-          this.runtime.update({ problem: "invalid" });
-          return;
-        }
-        replaceAccount(this.runtime, account);
+        this.adoptAccount(account, row, context);
       },
     );
+  }
+
+  public setAccountPassword(password: string): Promise<void> {
+    if (
+      this.runtime.selectedAccount()?.role !== "student" ||
+      !CredentialPasswordSchema.safeParse(password).success
+    ) {
+      this.runtime.update({ problem: "invalid" });
+      return Promise.resolve();
+    }
+    return mutateSelectedAccount(
+      this.runtime,
+      (row, context) =>
+        this.runtime.client.setCredential(
+          {
+            centerId: context.centerId,
+            userId: row.userId,
+            password,
+            expectedVersion: row.version,
+          },
+          this.runtime.abort.signal,
+        ),
+      ({ account }, row, context) => {
+        if (this.adoptAccount(account, row, context))
+          this.runtime.update({ credentialSetFor: account.userId });
+      },
+    );
+  }
+
+  private adoptAccount(
+    account: GovernanceAccount,
+    row: GovernanceAccount,
+    context: GovernanceContext,
+  ): boolean {
+    if (account.centerId !== context.centerId || account.userId !== row.userId) {
+      this.runtime.update({ problem: "invalid" });
+      return false;
+    }
+    replaceAccount(this.runtime, account);
+    return true;
   }
 
   public revokeSessions(): Promise<void> {
