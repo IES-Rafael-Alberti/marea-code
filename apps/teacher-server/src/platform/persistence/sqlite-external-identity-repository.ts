@@ -9,10 +9,10 @@ import type {
 } from "../../external-identity/contracts.js";
 import type { AuthenticatedIdentity } from "../../identity/contracts.js";
 import { TeacherDomainError } from "../../identity/errors.js";
-import { activeGovernanceMembership } from "./governance-access-sql.js";
 import type { IdentityCreationGuard } from "./identity-creation-guard.js";
 import { rowText } from "./row-parser.boundary.js";
 import { revokeStudentClassAccess } from "./student-classes.js";
+import { teacherClassAccess } from "./teacher-class-access.js";
 
 function conflict(): never {
   throw new TeacherDomainError("request.conflict");
@@ -81,17 +81,7 @@ export class SqliteExternalIdentityRepository implements ExternalIdentityReposit
   }
 
   public teacherClassAccess(teacherId: string, classId: string): boolean {
-    const row = this.#database.readOne(
-      `SELECT EXISTS (SELECT 1 FROM marea_governance_classes governed
-          WHERE governed.class_id = membership.class_id) AS governed
-        FROM marea_users users
-        JOIN marea_teacher_classes membership ON membership.teacher_id = users.id
-        WHERE users.id = ?1 AND membership.class_id = ?2 AND users.role = 'teacher'
-          AND ${activeGovernanceMembership("users.id", "membership.class_id", "'teacher'")}`,
-      [teacherId, classId],
-    );
-    if (row === undefined) throw new TeacherDomainError("dashboard.forbidden");
-    return Number(row.governed) === 1;
+    return teacherClassAccess(this.#database, teacherId, classId);
   }
 
   public classRulesFor(

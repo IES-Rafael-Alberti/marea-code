@@ -4,6 +4,7 @@ import {
   CredentialLogoutResponseSchema,
   EnrollStudentResponseSchema,
   InvitationCodeSchema,
+  normalizeClassInvitationCode,
   type CredentialLoginRequest,
   type CredentialLoginResponse,
   type CredentialLogoutResponse,
@@ -24,7 +25,7 @@ import type {
   SecretDigest,
   SecretIssuer,
 } from "./contracts.js";
-import { TeacherDomainError } from "./errors.js";
+import { EnrollmentRefusedError, TeacherDomainError } from "./errors.js";
 import { PasswordAdmission } from "./password-admission.js";
 
 /** Idle timeout: a session lapses after this long without renewed run activity. */
@@ -102,6 +103,7 @@ export class IdentityService {
   private async enrollAdmitted(request: EnrollStudentRequest): Promise<EnrollStudentResponse> {
     const passwordHash = await this.#dependencies.passwords.hash(request.credentials.password);
     const result = this.#dependencies.repository.consumeInvitation({
+      classCode: normalizeClassInvitationCode(request.invitationCode),
       codeHash: this.#dependencies.digest.digest(request.invitationCode),
       displayName: request.displayName,
       enrolledAt: this.#dependencies.clock.now(),
@@ -109,9 +111,7 @@ export class IdentityService {
       passwordHash,
       userId: this.#dependencies.ids.createId("user"),
     });
-    if (!result.enrolled) {
-      throw new TeacherDomainError("invitation.unavailable");
-    }
+    if (!result.enrolled) throw new EnrollmentRefusedError(result.reason);
     const session = this.createSession(result.identity, result.identity.classId, passwordHash);
     return EnrollStudentResponseSchema.parse({
       kind: "student-invitation-enrolled",

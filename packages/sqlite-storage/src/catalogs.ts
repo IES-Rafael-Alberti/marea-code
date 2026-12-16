@@ -12,3 +12,4 @@ export { createModelResponseMigrationCatalog } from "./model-response-migration-
 export { createCriterionLevelsMigrationCatalog } from "./criterion-levels-migration-catalog.js";
 export { createProblemReportsMigrationCatalog } from "./problem-reports-migration-catalog.js";
 export { createProviderCallMigrationCatalog } from "./provider-call-migration-catalog.js";
+export { createClassInvitationsMigrationCatalog } from "./class-invitations-migration-catalog.js";

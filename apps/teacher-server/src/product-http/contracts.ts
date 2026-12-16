@@ -44,6 +44,7 @@ import type { GovernanceService } from "../governance/contracts.js";
 import type { GovernanceSessionResolver } from "../governance/authority.js";
 import type { ExternalAccessService } from "../external-identity/access-service.js";
 import type { ExternalIdentityService } from "../external-identity/service.js";
+import type { ClassInvitationService } from "../class-invitations/service.js";
 
 export interface ExternalIdentityServices {
   readonly signIn: Pick<ExternalIdentityService, "begin" | "complete" | "enabled" | "providers">;
@@ -97,6 +98,8 @@ export interface InferenceProviderResolver {
 }
 
 export interface TeacherProductServices {
+  /** The class invitation code; absent on compositions without the dashboard of a host. */
+  readonly classInvitations?: Pick<ClassInvitationService, "execute">;
   readonly sessionExport?: import("../session-export/contracts.js").SessionExportEndpoint;
   readonly externalIdentity?: ExternalIdentityServices;
   readonly usageHealth?: UsageHealthService;

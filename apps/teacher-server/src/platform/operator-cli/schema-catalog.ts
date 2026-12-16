@@ -8,6 +8,7 @@ import {
   createObservabilityMigrationCatalog,
   createProblemReportsMigrationCatalog,
   createProviderCallMigrationCatalog,
+  createClassInvitationsMigrationCatalog,
   createProfileMigrationCatalog,
   createRunClosureMigrationCatalog,
   createSkillAssignmentMigrationCatalog,
@@ -33,6 +34,7 @@ export function schemaCatalogFor(version: number | null): SqliteSchemaCatalog | 
     [createCriterionLevelsMigrationCatalog().length, "criterion-levels"],
     [createProblemReportsMigrationCatalog().length, "problem-reports"],
     [createProviderCallMigrationCatalog().length, "provider-calls"],
+    [createClassInvitationsMigrationCatalog().length, "class-invitations"],
   ]).get(version);
 }
 

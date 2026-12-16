@@ -1,4 +1,4 @@
-import type { ServerCloseReason } from "@marea/protocol";
+import type { EnrollmentRefusal, ServerCloseReason } from "@marea/protocol";
 
 export type TeacherDomainErrorCode =
   | "protocol.incompatible"
@@ -39,5 +39,15 @@ export class RunClosedError extends TeacherDomainError {
 export class RunContinuedElsewhereError extends TeacherDomainError {
   constructor() {
     super("run.unavailable");
+  }
+}
+
+/** An enrolment the server refused; clients may tell the student why. */
+export class EnrollmentRefusedError extends TeacherDomainError {
+  public readonly reason: EnrollmentRefusal;
+
+  constructor(reason: EnrollmentRefusal) {
+    super("invitation.unavailable");
+    this.reason = reason;
   }
 }

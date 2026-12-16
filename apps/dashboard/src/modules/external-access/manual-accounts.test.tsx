@@ -2,6 +2,7 @@ import { isValidElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
 
+import { ClassInvitationView } from "./class-invitation.js";
 import { ManualAccounts } from "./manual-accounts.js";
 import { StudentAccessView } from "./student-access.js";
 import { ExternalAccessView } from "./view.js";
@@ -44,7 +45,7 @@ it("names the same controls the dashboard and the student client show in every l
   );
 });
 
-it("shows school Google accounts first and manually created accounts after them", () => {
+it("shows school Google accounts, then the class code, then manually created accounts", () => {
   const fetchRequest = vi.fn();
   const view = StudentAccessView({
     fetchRequest,
@@ -53,9 +54,11 @@ it("shows school Google accounts first and manually created accounts after them"
     administrator: true,
   }) as ReactElement<{ className: string; children: ReactElement[] }>;
   expect(view.props.className).toBe("student-access");
-  const [google, manual] = view.props.children;
+  const [google, code, manual] = view.props.children;
   expect(isValidElement(google) && google.type).toBe(ExternalAccessView);
   expect(google?.props).toEqual({ fetchRequest, locale: "eu", classId: "class:a" });
+  expect(isValidElement(code) && code.type).toBe(ClassInvitationView);
+  expect(code?.props).toEqual({ fetchRequest, locale: "eu", classId: "class:a" });
   expect(isValidElement(manual) && manual.type).toBe(ManualAccounts);
   expect(manual?.props).toEqual({ locale: "eu", administrator: true });
 });

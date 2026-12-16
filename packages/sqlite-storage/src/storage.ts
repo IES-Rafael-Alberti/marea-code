@@ -4,6 +4,7 @@ import { createLearningNotesMigrationCatalog } from "./learning-notes-migration-
 import { createCriterionLevelsMigrationCatalog } from "./criterion-levels-migration-catalog.js";
 import { createProblemReportsMigrationCatalog } from "./problem-reports-migration-catalog.js";
 import { createProviderCallMigrationCatalog } from "./provider-call-migration-catalog.js";
+import { createClassInvitationsMigrationCatalog } from "./class-invitations-migration-catalog.js";
 import { createModelResponseMigrationCatalog } from "./model-response-migration-catalog.js";
 import { createRunClosureMigrationCatalog } from "./run-closure-migration-catalog.js";
 import { createSkillAssignmentMigrationCatalog } from "./skill-assignment-migration-catalog.js";
@@ -73,6 +74,7 @@ const RELEASE_CATALOGS = {
   "criterion-levels": createCriterionLevelsMigrationCatalog,
   "problem-reports": createProblemReportsMigrationCatalog,
   "provider-calls": createProviderCallMigrationCatalog,
+  "class-invitations": createClassInvitationsMigrationCatalog,
 } as const satisfies Record<ReleaseSchemaCatalogKey, () => readonly MigrationDefinition[]>;
 
 /**

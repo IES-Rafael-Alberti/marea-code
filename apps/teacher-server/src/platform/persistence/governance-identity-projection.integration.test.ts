@@ -60,6 +60,7 @@ describe("legacy identity creation inside explicitly adopted classes", () => {
   }
   function enroll() {
     return f.identities.consumeInvitation({
+      classCode: "INVITATION-HASH",
       codeHash: "invitation-hash",
       displayName: "Enrolled",
       enrolledAt: GOVERNANCE_NOW,
@@ -107,7 +108,7 @@ describe("legacy identity creation inside explicitly adopted classes", () => {
     expect(f.database.readOne("SELECT capability FROM marea_center_memberships")).toEqual({
       capability: "member",
     });
-    expect(enroll()).toEqual({ enrolled: false });
+    expect(enroll()).toEqual({ enrolled: false, reason: "code-invalid" });
     expect(f.identities.findCredential("enrolled")?.passwordHash).toBe("enrollment-hash");
   });
 

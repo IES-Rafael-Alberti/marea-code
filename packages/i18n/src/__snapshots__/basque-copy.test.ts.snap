@@ -36,6 +36,7 @@ exports[`preserves the reviewed Basque interface copy 1`] = `
   "student.auth.external-complete": "Leiho hau itxi eta Marea-ra itzul zaitezke.",
   "student.auth.external-failed": "Ezin izan da saioa hasi. Itxi leiho hau eta saiatu berriro Marea-tik.",
   "student.auth.external-open": "Ireki helbide hau nabigatzailean jarraitzeko: {{url}}",
+  "student.auth.invitation-invalid": "Kode baliogabea. Idatzi irakasleak eman dizun bezala, adibidez ABCD-EFGH-JKMN.",
   "student.auth.invitation-label": "Gonbidapen-kodea",
   "student.auth.login": "Hasi saioa",
   "student.auth.login-label": "Erabiltzailea",
@@ -46,6 +47,9 @@ exports[`preserves the reviewed Basque interface copy 1`] = `
   "student.cli.class-configuration-required": "Irakasleak klase honen konfigurazioa Ezarpenak → Klase hau atalean gorde behar du hasi ahal izateko. Ondoren, exekutatu marea berriro; ez duzu berriro instalatu edo saioa ezabatu behar.",
   "student.cli.connecting": "{{server}} zerbitzarira konektatzen…",
   "student.cli.connection-timeout": "Zerbitzariak ez du garaiz erantzun. Egiaztatu martxan dagoela eta ikasgelako sarean zaudela; exekutatu marea berriro.",
+  "student.cli.enroll-code-exhausted": "Kode honek ez du alta gehiago onartzen. Eskatu irakasleari alta gehiago baimentzeko edo kode berri bat emateko; ondoren, exekutatu marea berriro.",
+  "student.cli.enroll-code-invalid": "Kode baliogabea. Egiaztatu gonbidapen-kodea irakaslearekin eta exekutatu marea berriro.",
+  "student.cli.enroll-login-taken": "Erabiltzaile hori badago jada, aukeratu beste bat. Exekutatu marea berriro eta sortu kontua beste erabiltzaile batekin.",
   "student.cli.failure-code": "Diagnostiko-kodea: {{code}}. Sartu arazoaren berri ematean.",
   "student.cli.help": "Erabilera: marea [--server <URL>] [--lang <locale>] [--no-mouse]
        marea feedback

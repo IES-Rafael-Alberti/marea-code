@@ -115,6 +115,30 @@ installed inference plugins; neither the wizard nor the dashboard requires OpenR
 If a model provider is removed, the server can still start so its administrator can
 select a replacement. Saved credentials are retained, but never read for absent plugins.
 
+Students get into a class in one of three ways, all shown under Settings → This class →
+Student access:
+
+1. **School Google accounts**, above: the class lists the addresses and groups it admits, and
+   Marea creates each student's account at their first sign-in.
+2. **The class invitation code.** A teacher of a class registered in center administration
+   creates one code for the class and chooses how many sign-ups it allows. Each student runs
+   `marea`, chooses «Crear mi cuenta con una invitación» and enters their name, the code, the
+   username they want and a password; the account is active in the class at once. The teacher
+   always sees the code and how many sign-ups it has given, can allow more (never fewer than
+   those made), replace it with a new code that starts with no sign-ups, or disable it; a
+   replaced or disabled code stops working at once and is never handed out again. Codes are
+   three groups of four capitals and digits without look-alike characters (such as
+   `K7QM-3XPA-WN4C`); students may type them in lower case. They do not expire.
+3. **Accounts created by hand.** A center administrator creates each student's account in
+   Settings → School → Accounts and sets its password there, then gives the student the login
+   and password to use with «Iniciar sesión».
+
+Single-use invitation codes from an installation seed keep working. Enrolment first looks the
+code up among them, exactly as typed, and otherwise among class codes in capitals; a new class
+code never equals a stored single-use code. A refused enrolment tells the student whether the
+code is not valid (unknown, replaced or disabled), has no sign-ups left, or whether the username
+already exists; the username is only checked once the code is known to be usable.
+
 Under Settings → This class, **Tutor writing gate** offers **Off**, **Block the first
 attempt**, and **Block up to three attempts**. It pauses exercise-code writes/edits
 without a prior structured question in the current student turn. The attempt limit

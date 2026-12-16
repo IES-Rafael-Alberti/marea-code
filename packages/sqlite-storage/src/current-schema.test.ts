@@ -7,6 +7,7 @@ import { createCriterionLevelsMigrationCatalog } from "./criterion-levels-migrat
 import { createProfileMigrationCatalog } from "./profile-migration-catalog.js";
 import { createProblemReportsMigrationCatalog } from "./problem-reports-migration-catalog.js";
 import { createProviderCallMigrationCatalog } from "./provider-call-migration-catalog.js";
+import { createClassInvitationsMigrationCatalog } from "./class-invitations-migration-catalog.js";
 import { createLearningNotesMigrationCatalog } from "./learning-notes-migration-catalog.js";
 import { createModelResponseMigrationCatalog } from "./model-response-migration-catalog.js";
 import { createRunClosureMigrationCatalog } from "./run-closure-migration-catalog.js";
@@ -16,8 +17,8 @@ import { currentSqliteSchema } from "./storage.js";
 it("selects the longest release catalog as the current startup target", () => {
   const current = currentSqliteSchema();
   expect(current).toEqual({
-    catalog: "provider-calls",
-    version: createProviderCallMigrationCatalog().length,
+    catalog: "class-invitations",
+    version: createClassInvitationsMigrationCatalog().length,
   });
   for (const shorter of [
     createAuditMigrationCatalog(),
@@ -28,6 +29,7 @@ it("selects the longest release catalog as the current startup target", () => {
     createModelResponseMigrationCatalog(),
     createCriterionLevelsMigrationCatalog(),
     createProblemReportsMigrationCatalog(),
+    createProviderCallMigrationCatalog(),
   ])
     expect(shorter.length).toBeLessThan(current.version);
 });

@@ -50,6 +50,7 @@ import { registerSkillAuthoringRoutes } from "./skill-authoring-http.boundary.js
 import { registerGovernanceRoutes } from "./governance-http.boundary.js";
 import { registerDashboardSessionRoutes } from "./dashboard-session-http.boundary.js";
 import { registerExternalIdentityRoutes } from "./external-identity-http.boundary.js";
+import { registerClassInvitationRoutes } from "./class-invitation-http.boundary.js";
 import { registerClassroomRoutes } from "./classroom-http.boundary.js";
 import { registerRunLifecycleRoutes } from "./run-lifecycle-http.boundary.js";
 import { registerProblemReportRoute } from "./problem-report-http.boundary.js";
@@ -174,6 +175,14 @@ export function createTeacherProductHttp(
     safeOperation,
     teacher: teacherIdentity,
     services: options.services.externalIdentity,
+  });
+  registerClassInvitationRoutes({
+    app,
+    mutationPolicy: policyMiddleware(policy, false, true),
+    parseJson: parseJsonRequest,
+    safeOperation,
+    teacher: teacherIdentity,
+    service: options.services.classInvitations,
   });
   registerTeachingRoutes({
     app,

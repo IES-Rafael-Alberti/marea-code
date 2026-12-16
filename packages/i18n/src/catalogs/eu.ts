@@ -35,6 +35,8 @@ const basqueCatalog = {
   "student.auth.method-rejected": "Gordetako saioa ez da baliozkoa. Nola jarraitu nahi duzu?",
   "student.auth.password-label": "Pasahitza",
   "student.auth.required": "Eremu hau beharrezkoa da.",
+  "student.auth.invitation-invalid":
+    "Kode baliogabea. Idatzi irakasleak eman dizun bezala, adibidez ABCD-EFGH-JKMN.",
   "student.cli.help":
     'Erabilera: marea [--server <URL>] [--lang <locale>] [--no-mouse]\n       marea feedback\n       marea feedback --ack <notice-id>\n       marea logout\n       marea report ["zer gertatu den"]\n\nIreki Marea uneko proiektuan, irakurri irakaslearen irakurri gabeko feedbacka, markatu ohar bat irakurritzat, itxi saioa nola hasi berriro aukeratzeko edo prestatu arazoaren txosten bat erregistro guztiekin. Erabili --lang automatic, es, en edo eu exekuzio honetarako.',
   "student.cli.logout-done":
@@ -49,6 +51,12 @@ const basqueCatalog = {
     "Irakasleak klase honen konfigurazioa Ezarpenak → Klase hau atalean gorde behar du hasi ahal izateko. Ondoren, exekutatu marea berriro; ez duzu berriro instalatu edo saioa ezabatu behar.",
   "student.cli.run-unavailable":
     "Zerbitzariak ezin du saio hau ireki. Eskatu irakasleari zure sarbidea eta klasearen konfigurazioa gordeta dagoela egiaztatzeko; ondoren, exekutatu marea berriro.",
+  "student.cli.enroll-code-invalid":
+    "Kode baliogabea. Egiaztatu gonbidapen-kodea irakaslearekin eta exekutatu marea berriro.",
+  "student.cli.enroll-code-exhausted":
+    "Kode honek ez du alta gehiago onartzen. Eskatu irakasleari alta gehiago baimentzeko edo kode berri bat emateko; ondoren, exekutatu marea berriro.",
+  "student.cli.enroll-login-taken":
+    "Erabiltzaile hori badago jada, aukeratu beste bat. Exekutatu marea berriro eta sortu kontua beste erabiltzaile batekin.",
   "student.cli.connection-timeout":
     "Zerbitzariak ez du garaiz erantzun. Egiaztatu martxan dagoela eta ikasgelako sarean zaudela; exekutatu marea berriro.",
   "student.cli.response-invalid":

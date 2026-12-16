@@ -19,6 +19,7 @@ it.each([
   "criterion-levels",
   "problem-reports",
   "provider-calls",
+  "class-invitations",
 ] as const)(
   "transfers %s with profile reset revisions and installation authority",
   async (schema) => {

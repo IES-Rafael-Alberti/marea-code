@@ -53,6 +53,7 @@ const RELEASE_SCHEMAS = (
     "criterion-levels",
     "problem-reports",
     "provider-calls",
+    "class-invitations",
   ] as const
 ).map((schema, index) => [schema, 10 + index] as const);
 

@@ -43,8 +43,11 @@ import { TeacherDomainError } from "../../identity/errors.js";
 import { IdentityService } from "../../identity/identity-service.js";
 import type { ConfiguredIdentityProvider } from "../../external-identity/contracts.js";
 import { ExternalAccessService } from "../../external-identity/access-service.js";
+import { ClassInvitationService } from "../../class-invitations/service.js";
+import { cryptoRandomBytes } from "../../class-invitations/random.boundary.js";
 import { ExternalIdentityService } from "../../external-identity/service.js";
 import { SqliteExternalIdentityRepository } from "../persistence/sqlite-external-identity-repository.js";
+import { SqliteClassInvitationRepository } from "../persistence/sqlite-class-invitation-repository.js";
 import type { ModelGatewayRetryScheduler } from "../../model-gateway/contracts.js";
 import { RunInferenceService } from "../../model-gateway/run-inference-service.js";
 import type {
@@ -301,6 +304,12 @@ export async function composeTeacherServices(
   );
   const problemReports = problemReportStore(database, clock);
   const services: TeacherProductServices = {
+    classInvitations: new ClassInvitationService({
+      repository: new SqliteClassInvitationRepository(database),
+      clock,
+      digest,
+      randomBytes: cryptoRandomBytes,
+    }),
     problemReports,
     ...problemReportDashboard(dependencies, problemReports),
     ...skillWorkspaceEndpoint(database, configurations, ids, clock, sourceForTeacherClass, {

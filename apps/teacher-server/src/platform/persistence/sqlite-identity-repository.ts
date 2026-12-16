@@ -1,4 +1,4 @@
-import type { PrincipalRole } from "@marea/protocol";
+import type { EnrollmentRefusal, PrincipalRole } from "@marea/protocol";
 import type { SqliteApplicationDatabase, SqliteRow } from "@marea/sqlite-storage";
 
 import type {
@@ -14,6 +14,7 @@ import { activeGovernanceAccount, activeStudentClass } from "./governance-access
 import { TeacherDomainError } from "../../identity/errors.js";
 import { projectNewGovernedIdentity } from "./governance-identity-projection.js";
 import { hasClassScopedSessions, readStudentClasses } from "./student-classes.js";
+import { hasClassInvitationCodes } from "./sqlite-class-invitation-repository.js";
 
 const READ_CREDENTIAL = `SELECT id, password_hash, role, display_name, class_id
   FROM marea_users WHERE login = ?1 AND ${activeGovernanceAccount("marea_users.id")}`;
@@ -29,6 +30,12 @@ const READ_CLASS_SCOPED_SESSION = `SELECT users.id, users.role, users.display_na
     CASE WHEN users.role = 'student' THEN sessions.class_id ELSE users.class_id END AS class_id
   ${LIVE_SESSION}
     AND (sessions.class_id IS NULL OR ${activeStudentClass("users.id", "sessions.class_id")})`;
+
+type EnrollmentInput = Parameters<IdentityRepository["consumeInvitation"]>[0];
+
+function refused(reason: EnrollmentRefusal): EnrollmentResult {
+  return { enrolled: false, reason };
+}
 
 function role(row: SqliteRow): PrincipalRole {
   const value = rowText(row, "role");
@@ -50,6 +57,7 @@ function identity(row: SqliteRow): AuthenticatedIdentity {
 export class SqliteIdentityRepository implements IdentityRepository {
   readonly #database: SqliteApplicationDatabase;
   #classScoped: boolean | undefined;
+  #classCodes: boolean | undefined;
 
   public constructor(database: SqliteApplicationDatabase) {
     this.#database = database;
@@ -113,52 +121,87 @@ export class SqliteIdentityRepository implements IdentityRepository {
     });
   }
 
-  public consumeInvitation(input: {
-    readonly codeHash: string;
-    readonly displayName: string;
-    readonly enrolledAt: string;
-    readonly login: string;
-    readonly passwordHash: string;
-    readonly userId: string;
-  }): EnrollmentResult {
+  /**
+   * A single-use invitation is looked up first, by the digest of the code as typed; otherwise the
+   * code, in capitals, names a class's shared code. New class codes never equal a stored
+   * single-use one. The login is only reported taken once the code is known to be usable, so it
+   * cannot be probed without a working code.
+   */
+  public consumeInvitation(input: EnrollmentInput): EnrollmentResult {
     return this.#database.transaction(() => {
       const invitation = this.#database.readOne(
         "SELECT class_id, consumed_at FROM marea_invitations WHERE code_hash = ?1",
         [input.codeHash],
       );
-      const login = this.#database.readOne("SELECT id FROM marea_users WHERE login = ?1", [
-        input.login,
-      ]);
-      if (
-        invitation === undefined ||
-        rowNullableText(invitation, "consumed_at") !== null ||
-        login
-      ) {
-        return { enrolled: false };
-      }
+      if (invitation === undefined) return this.enrollWithClassCode(input);
+      if (rowNullableText(invitation, "consumed_at") !== null) return refused("code-invalid");
+      if (this.loginTaken(input.login)) return refused("login-taken");
       const classId = rowText(invitation, "class_id");
-      this.#database.execute(
-        `INSERT INTO marea_users
-          (id, login, password_hash, role, display_name, class_id)
-          VALUES (?1, ?2, ?3, 'student', ?4, ?5)`,
-        [input.userId, input.login, input.passwordHash, input.displayName, classId],
-      );
+      this.insertStudent(input, classId);
       this.#database.execute(
         `UPDATE marea_invitations SET consumed_at = ?2, consumed_by = ?3
           WHERE code_hash = ?1`,
         [input.codeHash, input.enrolledAt, input.userId],
       );
-      projectNewGovernedIdentity(this.#database, input.userId, input.enrolledAt);
-      return {
-        enrolled: true,
-        identity: {
-          classId,
-          displayName: input.displayName,
-          role: "student",
-          userId: input.userId,
-        },
-      };
+      return this.projectStudent(input, classId);
     });
+  }
+
+  /**
+   * Runs inside the enrolment transaction, which serializes writers, so `used` can never pass
+   * `capacity`; the table's CHECK constraint refuses it besides. Only a governed class enrols,
+   * so the new account is an active member of it.
+   */
+  private enrollWithClassCode(input: EnrollmentInput): EnrollmentResult {
+    this.#classCodes ??= hasClassInvitationCodes(this.#database);
+    const code = this.#classCodes
+      ? this.#database.readOne(
+          `SELECT codes.class_id, codes.used < codes.capacity AS open
+            FROM marea_class_invitation_codes codes
+            JOIN marea_governance_classes governed ON governed.class_id = codes.class_id
+            WHERE codes.code = ?1 AND codes.active = 1`,
+          [input.classCode],
+        )
+      : undefined;
+    if (code === undefined) return refused("code-invalid");
+    if (Number(code.open) !== 1) return refused("code-exhausted");
+    if (this.loginTaken(input.login)) return refused("login-taken");
+    const classId = rowText(code, "class_id");
+    this.insertStudent(input, classId);
+    this.#database.execute(
+      "UPDATE marea_class_invitation_codes SET used = used + 1 WHERE code = ?1",
+      [input.classCode],
+    );
+    return this.projectStudent(input, classId);
+  }
+
+  private loginTaken(login: string): boolean {
+    return (
+      this.#database.readOne("SELECT id FROM marea_users WHERE login = ?1", [login]) !== undefined
+    );
+  }
+
+  private insertStudent(input: EnrollmentInput, classId: string): void {
+    this.#database.execute(
+      `INSERT INTO marea_users
+        (id, login, password_hash, role, display_name, class_id)
+        VALUES (?1, ?2, ?3, 'student', ?4, ?5)`,
+      [input.userId, input.login, input.passwordHash, input.displayName, classId],
+    );
+  }
+
+  /** The new student becomes an active member of a governed class. */
+  private projectStudent(input: EnrollmentInput, classId: string): EnrollmentResult {
+    projectNewGovernedIdentity(this.#database, input.userId, input.enrolledAt);
+    return {
+      enrolled: true,
+      identity: {
+        classId,
+        displayName: input.displayName,
+        role: "student",
+        userId: input.userId,
+      },
+    };
   }
 
   public createSession(input: {

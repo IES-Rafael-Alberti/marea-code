@@ -106,6 +106,7 @@ describe("SQLite identity repository", () => {
 
   it("consumes a valid invitation atomically and rejects replay, unknown, or duplicate login", () => {
     const input = {
+      classCode: "INVITE",
       codeHash: "digest:invite",
       displayName: "Student Alice",
       enrolledAt: "2026-09-03T10:00:00.000Z",
@@ -146,15 +147,16 @@ describe("SQLite identity repository", () => {
       },
     ]);
 
-    for (const rows of [
-      [undefined, undefined],
-      [{ class_id: "class:physics", consumed_at: "already" }, undefined],
-      [{ class_id: "class:physics", consumed_at: null }, { id: "existing" }],
-    ]) {
+    for (const [reason, rows] of [
+      ["code-invalid", [undefined, undefined]],
+      ["code-invalid", [{ class_id: "class:physics", consumed_at: "already" }, undefined]],
+      ["login-taken", [{ class_id: "class:physics", consumed_at: null }, { id: "existing" }]],
+    ] as const) {
       const rejected = new DatabaseFake();
       rejected.oneRows.push(...rows);
       expect(new SqliteIdentityRepository(rejected).consumeInvitation(input)).toEqual({
         enrolled: false,
+        reason,
       });
       expect(rejected.executions).toHaveLength(0);
     }

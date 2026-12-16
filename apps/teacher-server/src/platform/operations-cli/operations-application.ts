@@ -286,7 +286,7 @@ export function createOperationsApplication(
         },
         installations.profileUpgradeDurable,
       );
-      activeSchema = "provider-calls";
+      activeSchema = "class-invitations";
       return result;
     },
     async preview(input: PreviewInput) {

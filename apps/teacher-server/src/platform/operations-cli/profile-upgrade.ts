@@ -44,7 +44,7 @@ export async function upgradeProfilesOffline(
   capability.assertOwned();
   const upgraded = initializeSqliteStorage({
     databasePath: config.databasePath,
-    schema: "provider-calls",
+    schema: "class-invitations",
   });
   try {
     durable?.("migrated");
