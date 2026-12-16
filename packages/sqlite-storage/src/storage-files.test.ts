@@ -60,6 +60,7 @@ describe("SQLite storage files", () => {
     ["criterion-levels", 18],
     ["problem-reports", 19],
     ["provider-calls", 20],
+    ["class-invitations", 21],
   ] as const)("opens, reopens and restores activated installations with %s", (schema, version) => {
     const root = directory();
     const databasePath = join(root, "application.sqlite");

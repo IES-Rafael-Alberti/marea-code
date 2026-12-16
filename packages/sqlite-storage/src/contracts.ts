@@ -88,7 +88,8 @@ export type SqliteSchemaCatalog =
   | "model-responses"
   | "criterion-levels"
   | "problem-reports"
-  | "provider-calls";
+  | "provider-calls"
+  | "class-invitations";
 
 export interface SqliteDatabaseFileOptions {
   readonly databasePath: string;

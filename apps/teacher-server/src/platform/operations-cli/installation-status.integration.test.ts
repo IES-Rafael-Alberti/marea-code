@@ -44,20 +44,20 @@ describe("lock-free installation status", () => {
     rmSync(join(f.root, ".marea-installation.lock"));
     expect(await f.run("deletion", "activate")).toMatchObject({ code: 0 });
     expect(await status()).toMatchObject({ schemaVersion: 9, upgrade: "none" });
-    for (const version of [10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]) {
+    for (const version of [10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21]) {
       setVersion(f.config.databasePath, version);
       expect(await status()).toMatchObject({
         schemaVersion: version,
         supportedSchemaVersion: version,
         upgrade: "none",
         profileUpgrade: {
-          targetSchemaVersion: 20,
-          state: version === 20 ? "active" : "available-offline",
+          targetSchemaVersion: 21,
+          state: version === 21 ? "active" : "available-offline",
         },
       });
     }
-    setVersion(f.config.databasePath, 21);
-    expect(await status()).toMatchObject({ schemaVersion: 21, upgrade: "unsupported" });
+    setVersion(f.config.databasePath, 22);
+    expect(await status()).toMatchObject({ schemaVersion: 22, upgrade: "unsupported" });
     expect(await status()).not.toHaveProperty("profileUpgrade");
     setVersion(f.config.databasePath, 0);
     expect(await status()).toMatchObject({ schemaVersion: 0, upgrade: "activate" });
