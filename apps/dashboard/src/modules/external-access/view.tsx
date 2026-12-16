@@ -1,5 +1,9 @@
 import { ProviderHelp } from "../../forms/provider-help.js";
-import { IdentityStatusResponse, identityRequest } from "../server-settings/identity-client.js";
+import {
+  IdentitySettingsResponse,
+  IdentityStatusResponse,
+  identityRequest,
+} from "../server-settings/identity-client.js";
 import type { z } from "zod";
 import { browserRandomUUID } from "../../browser-random-uuid.js";
 import {
@@ -16,6 +20,8 @@ import { externalAccess } from "./client.boundary.js";
 import { externalAccessMessages } from "./messages.js";
 import "./external-access.css";
 
+const CONFIGURE_IDENTITIES = "?view=settings&settings=server&server=identities";
+
 function requestId(): RequestId {
   return RequestIdSchema.parse(`external-access:${browserRandomUUID()}`);
 }
@@ -26,8 +32,11 @@ export function entriesOf(text: string): readonly string[] {
 }
 
 /**
- * Who may join the selected class through each installed identity provider. Without an
- * installed provider the server offers nothing and this section does not appear.
+ * Who may join the selected class through each active identity provider. A server only offers
+ * these rules while a provider is active; until then the section says what is missing: the
+ * provider is not configured, or it is saved but marea-teacher has not restarted to apply it.
+ * Only server administrators can read the saved settings, so others are offered the settings
+ * link, which explains who manages them.
  */
 export function ExternalAccessView({
   fetchRequest,
@@ -42,11 +51,13 @@ export function ExternalAccessView({
   const [state, setState] = useState<ExternalAccessResponse | null>(null);
   /** The message of the last failure, shown until the next attempt. */
   const [problem, setProblem] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  // A selected class starts loading at once; announce it before the first answer.
+  const [busy, setBusy] = useState(true);
   const [saved, setSaved] = useState(false);
   const [drafts, setDrafts] = useState<Readonly<Record<string, string>>>({});
   const [attempt, setAttempt] = useState(0);
   const [readiness, setReadiness] = useState<z.infer<typeof IdentityStatusResponse> | null>(null);
+  const [setup, setSetup] = useState<"unconfigured" | "restart" | null>(null);
   useEffect(() => {
     if (classId === null) return;
     const controller = new AbortController();
@@ -67,6 +78,7 @@ export function ExternalAccessView({
       },
     );
     setProblem(null);
+    setSetup(null);
     setBusy(true);
     void externalAccess(
       fetchRequest,
@@ -74,17 +86,34 @@ export function ExternalAccessView({
       controller.signal,
     ).then((result) => {
       if (controller.signal.aborted) return;
-      if (result.ok) setState(result.value);
-      // A server without identity providers has no such endpoint: nothing to show.
-      else if (result.reason !== "missing") setProblem(m.error);
+      if (result.ok && result.value.providers.length > 0) setState(result.value);
+      // A server without an active identity provider has no such endpoint.
+      else if (result.ok || result.reason === "missing") {
+        setSetup("unconfigured");
+        void identityRequest(
+          fetchRequest,
+          { operation: "identity-read" },
+          IdentitySettingsResponse,
+          controller.signal,
+        ).then(
+          (settings) => {
+            if (
+              !controller.signal.aborted &&
+              settings.restart &&
+              settings.providers.some((provider) => provider.configured)
+            )
+              setSetup("restart");
+          },
+          () => undefined,
+        );
+      } else setProblem(m.error);
       setBusy(false);
     });
     return () => {
       controller.abort();
     };
   }, [fetchRequest, classId, attempt]);
-  if (classId === null || (state === null && problem === null && !busy)) return null;
-  if (state !== null && state.providers.length === 0) return null;
+  if (classId === null) return null;
   const change = (
     providerId: string,
     ruleKind: string,
@@ -127,8 +156,18 @@ export function ExternalAccessView({
       data-dirty={Object.values(drafts).some((value) => value.trim().length > 0)}
     >
       <h2>{m.title}</h2>
-      <p>{m.intro}</p>
-      {state === null ? (
+      {setup !== null ? (
+        <div className="access-prerequisite">
+          {setup === "restart" ? (
+            <p>{m.restart}</p>
+          ) : (
+            <>
+              <p>{m.unconfigured}</p>
+              <a href={CONFIGURE_IDENTITIES}>{m.configure}</a>
+            </>
+          )}
+        </div>
+      ) : state === null ? (
         problem === null ? (
           <p>{m.loading}</p>
         ) : (
@@ -146,6 +185,7 @@ export function ExternalAccessView({
         )
       ) : (
         <>
+          <p>{m.intro}</p>
           {state.providers.map((provider) => (
             <fieldset key={provider.providerId} disabled={busy}>
               <legend>{provider.displayName[locale]}</legend>
@@ -185,7 +225,7 @@ export function ExternalAccessView({
                     {!ready && (
                       <div className="access-prerequisite">
                         <p>{m.needsSetup}</p>
-                        <a href="?view=settings&settings=server&server=identities">{m.configure}</a>
+                        <a href={CONFIGURE_IDENTITIES}>{m.configure}</a>
                         <ProviderHelp guides={status.guides} locale={locale} />
                       </div>
                     )}

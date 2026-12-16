@@ -2,6 +2,7 @@ import type { ReactElement } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { hooks } from "../../hook-stub.fixture.js";
+import { setupIdentity } from "../../setup/setup.fixture.js";
 import { text, tree } from "../server-settings/forms.fixture.js";
 import type { ExternalAccessOutcome } from "./client.boundary.js";
 import { externalAccessMessages } from "./messages.js";
@@ -91,6 +92,35 @@ const type = (value: string, index = 0) => {
   handlers("textarea", index).onChange?.({ target: { value } });
 };
 const busy = () => handlers("section")["aria-busy"];
+const CONFIGURE = "?view=settings&settings=server&server=identities";
+/** Saved identity settings, as only a server administrator may read them. */
+const savedSettings = (restart: boolean, ...configured: boolean[]) =>
+  Response.json({
+    revision: 2,
+    restart,
+    providers: configured.map((value, index) => ({
+      ...setupIdentity,
+      id: `${setupIdentity.id}.${String(index)}`,
+      configured: value,
+      values: {},
+      secrets: [],
+    })),
+  });
+/** Answers identity readiness with no provider and saved settings with the given response. */
+function identitySettings(read: Promise<Response>) {
+  fetchRequest.mockImplementation((_path: string, init: { readonly body: string }) =>
+    init.body === '{"operation":"identity-read"}'
+      ? read
+      : Promise.resolve(Response.json({ providers: [] })),
+  );
+}
+/** The headings, paragraphs and links a teacher reads, in order. */
+const visible = () =>
+  render()
+    .filter((node) => ["h2", "p", "a"].includes(String(node.type)))
+    .map((node) => text(node))
+    .join("|");
+const drained = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 beforeEach(() => {
   hooks.values = [];
@@ -117,7 +147,8 @@ it("renders nothing without a class and loads the selected class otherwise", asy
   expect(hooks.values[3]).toBe(false);
   expect(hooks.effects[0]?.()).toBeUndefined();
   expect(client.externalAccess).not.toHaveBeenCalled();
-  expect(render()).toEqual([]);
+  expect(visible()).toBe(`${m.title}|${m.loading}`);
+  expect(busy()).toBe(true);
   expect(hooks.dependencies[0]).toEqual([fetchRequest, "class:a", 0]);
   await load(ok());
   expect(client.externalAccess).toHaveBeenCalledWith(
@@ -151,12 +182,66 @@ it("shows loading while the first answer is pending", () => {
   expect(page()).toContain(m.loading);
 });
 
-it("hides itself when the server offers no provider or no such endpoint", async () => {
-  await load(ok({ ...loaded, providers: [], rules: [] }));
-  expect(render()).toEqual([]);
-  hooks.values = [];
+it("says school accounts are not configured when the server offers no provider or no such endpoint", async () => {
+  for (const result of [ok({ ...loaded, providers: [], rules: [] }), failed("missing")]) {
+    hooks.values = [];
+    fetchRequest.mockReset();
+    await load(result);
+    expect(visible()).toBe(`${m.title}|${m.unconfigured}|${m.configure}`);
+    expect(render().find((node) => node.type === "a")?.props.href).toBe(CONFIGURE);
+    expect(busy()).toBe(false);
+    expect(hooks.values[7]).toBe("unconfigured");
+    expect(fetchRequest).toHaveBeenCalledWith(
+      "/api/v1/dashboard/server-settings",
+      expect.objectContaining({
+        body: '{"operation":"identity-read"}',
+        signal: expect.any(AbortSignal) as AbortSignal,
+      }),
+    );
+  }
+});
+
+it("asks for a restart when school accounts are saved but marea-teacher still runs without them", async () => {
+  identitySettings(Promise.resolve(savedSettings(true, false, true)));
   await load(failed("missing"));
-  expect(render()).toEqual([]);
+  await vi.waitFor(() => {
+    expect(hooks.values[7]).toBe("restart");
+  });
+  expect(visible()).toBe(`${m.title}|${m.restart}`);
+  expect(render().some((node) => node.type === "a")).toBe(false);
+});
+
+it("keeps the configuration notice unless a configured provider waits for the restart", async () => {
+  for (const read of [
+    savedSettings(true, false),
+    savedSettings(false, true),
+    new Response(null, { status: 403 }),
+  ]) {
+    hooks.values = [];
+    identitySettings(Promise.resolve(read));
+    await load(failed("missing"));
+    await vi.waitFor(() => {
+      expect(read.bodyUsed || read.status === 403).toBe(true);
+    });
+    await drained();
+    expect(hooks.values[7]).toBe("unconfigured");
+  }
+});
+
+it("ignores saved settings read after leaving the class and clears the notice on reload", async () => {
+  const pending = Promise.withResolvers<Response>();
+  identitySettings(pending.promise);
+  const dispose = await load(failed("missing"));
+  dispose?.();
+  pending.resolve(savedSettings(true, true));
+  await pending.promise;
+  await drained();
+  expect(hooks.values[7]).toBe("unconfigured");
+  identitySettings(new Promise(() => undefined));
+  await load(ok());
+  expect(page()).toContain("ana@school.test");
+  expect(page()).toContain(m.intro);
+  expect(page()).not.toContain(m.unconfigured);
 });
 
 it("offers a retry after a failed load", async () => {
@@ -184,9 +269,11 @@ it("ignores answers that arrive after the class changed", async () => {
 
 it("reloads from a clean state when the class changes", async () => {
   await load(ok());
+  expect(busy()).toBe(false);
   client.externalAccess.mockReturnValue(new Promise(() => undefined));
   hooks.effects[0]?.();
   expect(page()).toContain(m.loading);
+  expect(busy()).toBe(true);
   expect(page()).not.toContain("ana@school.test");
 });
 

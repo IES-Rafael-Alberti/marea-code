@@ -2,7 +2,7 @@ import { Children, isValidElement, type ReactElement, type ReactNode } from "rea
 import { expect, it, vi } from "vitest";
 import { sessionPorts } from "../../browser/typed-host-data.fixture.js";
 import { ServerSettingsView } from "../modules/server-settings/view.js";
-import { ExternalAccessView } from "../modules/external-access/view.js";
+import { StudentAccessView } from "../modules/external-access/student-access.js";
 import { SkillsWorkspace } from "../modules/skill-workspace/view.js";
 import { EducationalSettings } from "../modules/educational-insights/settings.js";
 import { TeachingModule } from "../modules/teaching/teaching-module.js";
@@ -88,7 +88,7 @@ it("drives teaching and skill editing from the shared selector, discarding after
   ]);
   expect(types(shell.settings.classroom)).toEqual([
     TeachingModule,
-    ExternalAccessView,
+    StudentAccessView,
     EducationalSettings,
   ]);
   expect((shell.settings.skills as ReactElement).type).toBe(SkillsWorkspace);
@@ -100,7 +100,11 @@ it("drives teaching and skill editing from the shared selector, discarding after
     classId: string | null;
     fetchRequest: object;
   }>;
-  expect(access.props).toMatchObject({ classId: "class:a", fetchRequest: profiles.fetch });
+  expect(access.props).toMatchObject({
+    classId: "class:a",
+    fetchRequest: profiles.fetch,
+    administrator: false,
+  });
   expect((content(shell.settings.classroom).features as ReactElement).key).toBe(
     "education:class:a",
   );
@@ -131,12 +135,22 @@ it("adds center administration only for confirmed administrators", async () => {
   const shell = workspace({ governance: governance(true) });
   expect(shell.settings.administration).toBeDefined();
   expect(shell).toMatchObject({ classes: [], classBusy: false, hasClassDrafts: false });
-  expect(types(shell.settings.classroom)).toEqual([ExternalAccessView, EducationalSettings]);
+  expect(types(shell.settings.classroom)).toEqual([StudentAccessView, EducationalSettings]);
   expect((content(shell.settings.classroom).features as ReactElement).key).toBe("education:none");
   expect(
-    (content(shell.settings.classroom).access as ReactElement<{ classId: string | null }>).props
-      .classId,
-  ).toBeNull();
+    (
+      content(shell.settings.classroom).access as ReactElement<{
+        classId: string | null;
+        administrator: boolean;
+      }>
+    ).props,
+  ).toMatchObject({ classId: null, administrator: true });
+  expect(
+    (
+      content(workspace({ governance: governance(false) }).settings.classroom)
+        .access as ReactElement<{ administrator: boolean }>
+    ).props.administrator,
+  ).toBe(false);
   expect(
     (shell.settings.server as ReactElement<{ classNames: object }>).props.classNames,
   ).toStrictEqual({});
