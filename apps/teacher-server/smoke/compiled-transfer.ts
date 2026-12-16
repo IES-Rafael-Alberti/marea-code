@@ -20,6 +20,7 @@ import {
   answeringLockQuestions,
   compileInstallationExecutables,
   startCompiledHost,
+  refusedStartOutput,
   stopCompiledHost,
 } from "./compiled-host-process.js";
 
@@ -85,6 +86,12 @@ function writeOperations(root: string, rootId: string): void {
   };
   writeFileSync(join(root, "config", "operations.json"), JSON.stringify(config), { mode: 0o600 });
 }
+
+// A quiesced or retired source authority needs operator review before it can serve again.
+const INDEX_REFUSAL = refusedStartOutput(
+  "index",
+  "HostOperationError uncertain: recovery requires operator review",
+);
 
 function hostRefusal(root: string): string {
   const refused = spawnSync(binaries.host, ["--installation", root, "--release", "release:host"], {
@@ -163,7 +170,7 @@ try {
     .parse(JSON.parse(/\{"transfer".*\}$/mu.exec(inspected.output)?.[0] ?? "")).transfer;
   assert.ok(["prepared", "copied"].includes(interrupted.state), interrupted.state);
   // While quiesced, neither root serves nor accepts governance changes.
-  assert.equal(hostRefusal(source.root), "Teacher host did not start: index.\n");
+  assert.equal(hostRefusal(source.root), INDEX_REFUSAL);
   invoke(
     binaries.admin,
     source.root,
@@ -212,7 +219,7 @@ try {
   assert.deepEqual(readFileSync(join(destination.root, "state", "digest.key")), digestKey);
 
   // Only the destination serves, with the transferred credential; the source stays retired.
-  assert.equal(hostRefusal(source.root), "Teacher host did not start: index.\n");
+  assert.equal(hostRefusal(source.root), INDEX_REFUSAL);
   invoke(binaries.operations, source.root, ["transfer", "start", ...start], 4);
   const host = await startCompiledHost(binaries.host, destination.root, "release:host");
   const login = await fetch(`${host.origin}/v1/auth/login`, {

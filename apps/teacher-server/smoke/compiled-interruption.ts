@@ -10,6 +10,7 @@ import { teacherHostInstallation } from "../src/platform/teacher-host/teacher-ho
 import {
   answeringLockQuestions,
   compileInstallationExecutables,
+  refusedStartOutput,
   startCompiledHost,
   stopCompiledHost,
 } from "./compiled-host-process.js";
@@ -54,13 +55,15 @@ const startHost = () => startCompiledHost(binaries.host, f.root, "release:host")
 const UNATTENDED =
   "The installation is locked. If Marea did not shut down correctly, run this command in a terminal to review and remove the lock.\n";
 
-function refusedStart(code: number, reason: string, notice = ""): void {
+const LOCK_DETAIL = "HostOperationError owner-busy: installation is already owned";
+
+function refusedStart(code: number, reason: string, detail: string, notice = ""): void {
   const result = spawnSync(binaries.host, ["--installation", f.root, "--release", "release:host"], {
     encoding: "utf8",
     timeout: 30_000,
   });
   assert.equal(result.status, code, result.stderr);
-  assert.equal(result.stderr, `${notice}Teacher host did not start: ${reason}.\n`);
+  assert.equal(result.stderr, `${notice}${refusedStartOutput(reason, detail)}`);
 }
 
 const answered = (binary: string, args: string[], answer: string) =>
@@ -133,7 +136,7 @@ try {
   assert.deepEqual(await crashed.exited, { code: null, signal: "SIGKILL" });
   assert.ok(locks.every((path) => existsSync(path)));
   assert.equal(hostStatus(), "ready");
-  refusedStart(3, "lock", UNATTENDED);
+  refusedStart(3, "lock", LOCK_DETAIL, UNATTENDED);
   const unattended = command(binaries.operations, "recovery inspect", {});
   assert.deepEqual(
     [unattended.status, unattended.stderr],
@@ -142,7 +145,10 @@ try {
   const declined = await answered(binaries.host, ["--release", "release:host"], "n");
   assert.equal(declined.code, 3, declined.output);
   assert.match(declined.output, /did not shut down correctly/u);
-  assert.match(declined.output, /The lock was kept\.\nTeacher host did not start: lock\.\n/u);
+  assert.ok(
+    declined.output.includes(`The lock was kept.\n${refusedStartOutput("lock", LOCK_DETAIL)}`),
+    declined.output,
+  );
   assert.doesNotMatch(declined.output, /appears to be running/u);
   assert.ok(locks.every((path) => existsSync(path)));
   const accepted = await answered(
@@ -227,7 +233,7 @@ try {
     checkpointState: "uncertain",
     reasonCode: "pending-checkpoint",
   });
-  refusedStart(5, "index");
+  refusedStart(5, "index", "HostOperationError uncertain: recovery requires operator review");
   assert.equal(hostStatus(), "stopped");
 
   const artifact = z
