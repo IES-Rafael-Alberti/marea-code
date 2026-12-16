@@ -8,6 +8,7 @@ import { initializeSqliteStorage } from "@marea/sqlite-storage";
 
 import { teacherHostInstallation } from "../src/platform/teacher-host/teacher-host.fixture.js";
 import { compileExecutable } from "./compile-executable.js";
+import { refusedStartOutput } from "./compiled-host-process.js";
 
 const f = teacherHostInstallation({ activate: false });
 const binaries = {
@@ -53,7 +54,10 @@ try {
     },
   );
   assert.equal(refused.status, 5, refused.stderr);
-  assert.equal(refused.stderr, "Teacher host did not start: config.\n");
+  assert.equal(
+    refused.stderr,
+    refusedStartOutput("config", "HostOperationError invalid-input: prerequisite-unavailable"),
+  );
   const activate = spawnSync(
     binaries.operations,
     ["--installation", f.root, "deletion", "activate"],
@@ -133,7 +137,7 @@ try {
       },
     );
     assert.equal(taken.status, 5, taken.stderr);
-    assert.equal(taken.stderr, "Teacher host did not start: listen.\n");
+    assert.equal(taken.stderr, refusedStartOutput("listen", "Error EADDRINUSE"));
     assert.match(readFileSync(f.host.statusPath, "utf8"), /"status":"stopped"/u);
     operations("recovery", "inspect", {});
   } finally {

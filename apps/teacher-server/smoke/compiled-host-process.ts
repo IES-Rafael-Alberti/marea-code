@@ -17,6 +17,15 @@ export function compileInstallationExecutables(root: string) {
   return binaries;
 }
 
+/**
+ * The standard error of a refused `marea-teacher` start: the structured event the server log keeps,
+ * with its reason and detail, then the summary line for the person at the terminal.
+ */
+export function refusedStartOutput(reason: string, detail: string): string {
+  const event = JSON.stringify({ event: "teacher-host-start-failed", reason, detail });
+  return `${event}\nTeacher host did not start: ${reason}.\n`;
+}
+
 /** Starts a compiled `marea-teacher` and resolves once it reports readiness. */
 export async function startCompiledHost(
   binary: string,
