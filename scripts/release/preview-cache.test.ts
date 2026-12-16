@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import { sha256 } from "./manifest.js";
-import { verifiedCachedFile } from "./preview-cache.boundary.js";
+import { verifiedCachedContent, verifiedCachedFile } from "./preview-cache.boundary.js";
 
 const roots: string[] = [];
 afterEach(() => {
@@ -45,4 +45,27 @@ it("treats missing, changed, linked, nonregular and oversized cached files as mi
   const reads = vi.spyOn(fs, "readFileSync").mockClear();
   expect(verifiedCachedFile(root, file)).toEqual(bytes);
   expect(reads).toHaveBeenCalledWith(path);
+});
+
+it("finds content under any name listed with the same hash and never opens other contents", () => {
+  const root = fs.realpathSync(fs.mkdtempSync(join(tmpdir(), "marea-cache-")));
+  roots.push(root);
+  const bytes = Buffer.from("multicall program");
+  const digest = sha256(bytes);
+  const other = Buffer.from("other program");
+  fs.writeFileSync(join(root, "other"), other);
+  fs.writeFileSync(join(root, "damaged"), "damaged copy");
+  fs.writeFileSync(join(root, "alias"), bytes);
+  const files = [
+    { path: "other", executable: true, sha256: sha256(other) },
+    { path: "missing", executable: true, sha256: digest },
+    { path: "damaged", executable: true, sha256: digest },
+    { path: "alias", executable: false, sha256: digest },
+  ];
+  const reads = vi.spyOn(fs, "readFileSync").mockClear();
+  expect(verifiedCachedContent(root, files, digest)).toEqual(bytes);
+  expect(reads.mock.calls).toEqual([[join(root, "damaged")], [join(root, "alias")]]);
+  expect(verifiedCachedContent(root, files.slice(0, 3), digest)).toBeUndefined();
+  expect(verifiedCachedContent(undefined, files, digest)).toBeUndefined();
+  expect(verifiedCachedContent(root, files, "0".repeat(64))).toBeUndefined();
 });

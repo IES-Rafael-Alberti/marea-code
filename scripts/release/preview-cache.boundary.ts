@@ -21,3 +21,20 @@ export function verifiedCachedFile(
   }
   return undefined;
 }
+
+/**
+ * The same content may be listed under several names. Any verified copy kept under one of those
+ * names can supply it, so a release never downloads one content hash twice.
+ */
+export function verifiedCachedContent(
+  directory: string | undefined,
+  files: ReleaseManifest["files"],
+  digest: string,
+): Uint8Array | undefined {
+  for (const file of files) {
+    if (file.sha256 !== digest) continue;
+    const bytes = verifiedCachedFile(directory, file);
+    if (bytes !== undefined) return bytes;
+  }
+  return undefined;
+}

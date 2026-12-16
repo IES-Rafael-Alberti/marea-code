@@ -1,7 +1,7 @@
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { gunzipSync } from "node:zlib";
-import { verifiedCachedFile } from "./preview-cache.boundary.js";
+import { verifiedCachedContent, verifiedCachedFile } from "./preview-cache.boundary.js";
 import {
   CapabilitiesResponseSchema,
   CURRENT_PROTOCOL_VERSION,
@@ -199,6 +199,8 @@ export async function downloadPreview(
   let totalBytes = 0;
   let receivedBytes = 0;
   let reused = 0;
+  // One verified, independently written copy per content hash supplies every later name for it.
+  const written = new Map<string, ReleaseManifest["files"][number]>();
   const report = (prepared: number, bytes = 0) =>
     ports.progress?.update(
       `Preparando archivos ${String(prepared)}/${String(manifest.files.length)}: ${String(prepared - reused)} descargados, ${String(reused)} reutilizados; ${((receivedBytes + bytes) / 1_048_576).toFixed(1)} MiB`,
@@ -211,7 +213,10 @@ export async function downloadPreview(
       transferred = bytes;
       report(index, bytes);
     };
-    let bytes = verifiedCachedFile(ports.reuseDirectory, file);
+    const copy = written.get(file.sha256);
+    let bytes =
+      (copy && verifiedCachedFile(directory, copy)) ??
+      verifiedCachedContent(ports.reuseDirectory, manifest.files, file.sha256);
     if (bytes === undefined) {
       const transfer: { compressed?: boolean } = {};
       const fetchArtifact: PreviewFetch = async (url, init) => {
@@ -245,6 +250,7 @@ export async function downloadPreview(
     mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
     writeFileSync(path, bytes, { flag: "wx", mode: 0o600 });
     if (file.executable) chmodSync(path, 0o700);
+    written.set(file.sha256, file);
     report(index + 1);
   }
   ports.progress?.stage(
