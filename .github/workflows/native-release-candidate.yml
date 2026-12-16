@@ -209,6 +209,11 @@ jobs:
           $manifest = Get-ChildItem reports/phase5/candidates -Recurse -Filter manifest.json | Select-Object -First 1
           bun scripts/release/native-lifecycle.mjs $manifest.DirectoryName
           if ($LASTEXITCODE -ne 0) { throw 'Native lifecycle failed' }
+      - name: Published previews 55 and 56 update to this candidate with their own installers
+        run: |
+          $manifest = Get-ChildItem reports/phase5/candidates -Recurse -Filter manifest.json | Select-Object -First 1
+          bun scripts/release/multicall-compatibility-smoke.mjs $manifest.DirectoryName 0.1.0-preview.55 0.1.0-preview.56
+          if ($LASTEXITCODE -ne 0) { throw 'Update from published previews failed' }
       - name: Distributed client login, approval, checkpoint and reconnect
         if: matrix.component == 'student'
         run: |

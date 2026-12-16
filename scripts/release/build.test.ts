@@ -22,12 +22,19 @@ it("builds selected server programs, matching assets, real inventory command and
   expect(mocks.cpSync).toHaveBeenCalledWith("/isolated/content/skills", `${result}/skills`, {
     recursive: true,
   });
-  for (const name of ["marea-teacher", "marea-admin", "marea-operations", "marea-install"])
-    expect(mocks.spawnSync).toHaveBeenCalledWith(
-      "bun",
-      expect.arrayContaining(["--compile", `${result}/${name}`]),
-      expect.any(Object),
-    );
+  // One compiled server executable, copied as a regular file to every other program name.
+  const compiles = mocks.spawnSync.mock.calls.filter(([, args]) =>
+    (args as string[]).includes("--compile"),
+  );
+  expect(compiles).toEqual([
+    ["bun", expect.arrayContaining([`${result}/marea-teacher`]), expect.any(Object)],
+  ]);
+  expect(mocks.cpSync.mock.calls.filter(([from]) => from === `${result}/marea-teacher`)).toEqual(
+    ["marea-admin", "marea-operations", "marea-install"].map((name) => [
+      `${result}/marea-teacher`,
+      `${result}/${name}`,
+    ]),
+  );
   expect(mocks.spawnSync).toHaveBeenCalledWith(
     "syft",
     expect.arrayContaining([
@@ -163,47 +170,14 @@ it("binds reproducible output metadata to actual commands, source bytes and nati
       "bun",
       [
         "build",
-        "apps/teacher-server/teacher-host-entry.ts",
+        "scripts/release/server-program.mjs",
         "--compile",
         "--minify",
+        "--bytecode",
+        "--format=esm",
+        "--splitting",
         "--outfile",
         `${root}/marea-teacher`,
-      ],
-      buildOptions,
-    ],
-    [
-      "bun",
-      [
-        "build",
-        "apps/teacher-server/cli-entry.ts",
-        "--compile",
-        "--minify",
-        "--outfile",
-        `${root}/marea-admin`,
-      ],
-      buildOptions,
-    ],
-    [
-      "bun",
-      [
-        "build",
-        "apps/teacher-server/operations-entry.ts",
-        "--compile",
-        "--minify",
-        "--outfile",
-        `${root}/marea-operations`,
-      ],
-      buildOptions,
-    ],
-    [
-      "bun",
-      [
-        "build",
-        "scripts/release/install.mjs",
-        "--compile",
-        "--minify",
-        "--outfile",
-        `${root}/marea-install`,
       ],
       buildOptions,
     ],
@@ -331,7 +305,7 @@ it("binds reproducible output metadata to actual commands, source bytes and nati
       },
       runDetails: { builder: { id: "local-unattested" }, metadata: { invocationId: "local" } },
     },
-    subject: ["marea-teacher", "marea-admin", "marea-operations"].map((name) => ({
+    subject: ["marea-teacher", "marea-admin", "marea-operations", "marea-install"].map((name) => ({
       name,
       digest: { sha256: binaryHash },
     })),
@@ -343,7 +317,7 @@ it("binds reproducible output metadata to actual commands, source bytes and nati
     `${root}/compatibility.json`,
     JSON.stringify({ supportedProtocolVersions: ["0.1"] }),
   );
-  for (const name of ["marea-teacher", "marea-admin", "marea-operations"])
+  for (const name of ["marea-teacher", "marea-admin", "marea-operations", "marea-install"])
     expect(mocks.readFileSync).toHaveBeenCalledWith(`${root}/${name}`);
   expect(mocks.readFileSync).toHaveBeenCalledWith(`${root}/sbom.cdx.json`, "utf8");
 });
@@ -360,6 +334,7 @@ it("records dirty and clean source distinctly, normalizes git whitespace and ret
   ] as const) {
     mocks.writeFileSync.mockClear();
     mocks.spawnSync.mockClear();
+    mocks.cpSync.mockClear();
     mocks.spawnSync.mockImplementation((_command: string, args: string[]) => ({
       status: 0,
       stdout:
@@ -382,7 +357,10 @@ it("records dirty and clean source distinctly, normalizes git whitespace and ret
         },
         runDetails: { builder: { id: "workflow" }, metadata: { invocationId: "123" } },
       },
-      subject: [{ name: "marea.exe", digest: { sha256: binaryHash } }],
+      subject: ["marea.exe", "marea-install.exe"].map((name) => ({
+        name,
+        digest: { sha256: binaryHash },
+      })),
     });
     expect(JSON.parse(written(`${root}/manifest.json`))).toMatchObject({
       files: [
@@ -397,13 +375,14 @@ it("records dirty and clean source distinctly, normalizes git whitespace and ret
         "-NoProfile",
         "-NonInteractive",
         "-Command",
-        `& 'bun' 'build' 'apps/student/src/marea-entry.boundary.ts' '--compile' '--minify' '--outfile' '${root}/marea.exe'; exit $LASTEXITCODE`,
+        `& 'bun' 'build' 'scripts/release/student-program.mjs' '--compile' '--minify' '--bytecode' '--format=esm' '--splitting' '--outfile' '${root}/marea.exe'; exit $LASTEXITCODE`,
       ],
       { cwd: "/isolated", encoding: "utf8" },
     );
     const commands = mocks.spawnSync.mock.calls as [string, string[], unknown][];
-    expect(commands.filter(([, args]) => args.includes("-Executable"))).toEqual(
-      ["marea", "marea-install"].map((name) => [
+    // The executable manifest is applied once, before its bytes are copied to the other name.
+    expect(commands.filter(([, args]) => args.includes("-Executable"))).toEqual([
+      [
         "powershell.exe",
         [
           "-NoProfile",
@@ -413,11 +392,22 @@ it("records dirty and clean source distinctly, normalizes git whitespace and ret
           "-File",
           "/isolated/scripts/release/windows-executable-manifest.ps1",
           "-Executable",
-          `${root}/${name}.exe`,
+          `${root}/marea.exe`,
         ],
         { cwd: "/isolated", encoding: "utf8" },
-      ]),
+      ],
+    ]);
+    const manifestRun =
+      mocks.spawnSync.mock.invocationCallOrder[
+        commands.findIndex(([, args]) => args.includes("-Executable"))
+      ];
+    const copies = mocks.cpSync.mock.calls.flatMap((call, index) =>
+      call[0] === `${root}/marea.exe` ? [[call, mocks.cpSync.mock.invocationCallOrder[index]]] : [],
     );
+    expect(copies.map(([call]) => call)).toEqual([
+      [`${root}/marea.exe`, `${root}/marea-install.exe`],
+    ]);
+    for (const [, order] of copies) expect(order).toBeGreaterThan(Number(manifestRun));
     expect(commands.findLastIndex(([, args]) => args.includes("-Executable"))).toBeLessThan(
       commands.findIndex(([command]) => command === "syft"),
     );

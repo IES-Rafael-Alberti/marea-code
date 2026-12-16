@@ -8,6 +8,7 @@ import { withBuildWorkspace, type SourceFile } from "./workspace.boundary.js";
 import { ordinaryFiles } from "./files.boundary.js";
 import { component, manifestSchema, releaseVersion, sha256, target } from "./manifest.js";
 import { collectDependencyNotices } from "./notices.boundary.js";
+import { PROGRAM_NAMES } from "./program-role.js";
 
 /** Native-only candidate builder. Never uploads or publishes a release. */
 export function buildCandidate(argv: readonly string[]): string {
@@ -58,60 +59,44 @@ export function buildCandidate(argv: readonly string[]): string {
         `export const INJECTED_RELEASE_VERSION: string | undefined = ${JSON.stringify(version)};\n`,
       );
     const suffix = process.platform === "win32" ? ".exe" : "";
-    const entries =
-      selected === "student"
-        ? {
-            marea: "apps/student/src/marea-entry.boundary.ts",
-          }
-        : {
-            "marea-teacher": "apps/teacher-server/teacher-host-entry.ts",
-            "marea-admin": "apps/teacher-server/cli-entry.ts",
-            "marea-operations": "apps/teacher-server/operations-entry.ts",
-          };
-    for (const [name, entry] of Object.entries(entries)) {
-      run(
-        [
-          "bun",
-          "build",
-          entry,
-          "--compile",
-          "--minify",
-          "--outfile",
-          join(root, `${name}${suffix}`),
-        ],
-        workspace,
-      );
-    }
+    // One executable per component, published under every program name with identical bytes:
+    // each copy runs the program its own file name selects (see program-role.ts). Copies, never
+    // links, because released installers accept only regular files with a single link.
+    const [compiled, ...copied] = PROGRAM_NAMES[selected];
+    const primary = join(root, `${compiled}${suffix}`);
     run(
       [
         "bun",
         "build",
-        "scripts/release/install.mjs",
+        `scripts/release/${selected}-program.mjs`,
         "--compile",
         "--minify",
+        // Precompiled bytecode and lazily loaded chunks keep each program's startup at or below
+        // that of the former separate executables.
+        "--bytecode",
+        "--format=esm",
+        "--splitting",
         "--outfile",
-        join(root, `marea-install${suffix}`),
+        primary,
       ],
       workspace,
     );
-    if (process.platform === "win32") {
-      for (const name of [...Object.keys(entries), "marea-install"]) {
-        run(
-          [
-            "powershell.exe",
-            "-NoProfile",
-            "-NonInteractive",
-            "-ExecutionPolicy",
-            "Bypass",
-            "-File",
-            join(workspace, "scripts/release/windows-executable-manifest.ps1"),
-            "-Executable",
-            join(root, `${name}.exe`),
-          ],
-          workspace,
-        );
-      }
-    }
+    if (process.platform === "win32")
+      run(
+        [
+          "powershell.exe",
+          "-NoProfile",
+          "-NonInteractive",
+          "-ExecutionPolicy",
+          "Bypass",
+          "-File",
+          join(workspace, "scripts/release/windows-executable-manifest.ps1"),
+          "-Executable",
+          primary,
+        ],
+        workspace,
+      );
+    for (const name of copied) cpSync(primary, join(root, `${name}${suffix}`));
     if (selected === "server") {
       run(["bun", "run", "build"], join(workspace, "apps/dashboard"), {
         ...process.env,
@@ -223,7 +208,7 @@ export function buildCandidate(argv: readonly string[]): string {
               metadata: { invocationId: process.env.GITHUB_RUN_ID ?? "local" },
             },
           },
-          subject: Object.keys(entries).map((name) => ({
+          subject: PROGRAM_NAMES[selected].map((name) => ({
             name: `${name}${suffix}`,
             digest: { sha256: sha256(readFileSync(join(root, `${name}${suffix}`))) },
           })),

@@ -278,6 +278,17 @@ For a fresh pilot install before recommendation, append `--version 0.1.0-preview
 to the POSIX command, or `-Version 0.1.0-preview.31` on PowerShell. With no explicit
 version and no recommendation, installation stops with a useful message.
 
+From preview 57 each component ships a single executable, published under every program
+name: `marea` and `marea-install` for students; `marea-teacher`, `marea-admin`,
+`marea-operations` and `marea-install` for the server (with `.exe` on Windows). The copies
+have identical bytes, and each one runs the program its file name selects. Do not rename
+them: under any other name the program explains which names work and exits with status 2.
+Every name is still an independent regular file, so earlier installers and launchers update
+to it and start it as before. The update downloads the installed version's installer, so
+updating to preview 57 from preview 55 or earlier still downloads each name separately and
+saves nothing. From preview 56 the installer fetches each file content once, so the update
+downloads one executable per component.
+
 Stop the server before accepting an update. Its existing exclusive installation
 lock prevents an update while a teacher host or another offline operation owns
 the data. Before downloading, the managed updater offers the same abandoned-lock
