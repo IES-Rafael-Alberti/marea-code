@@ -129,3 +129,92 @@ const manualMessages = {
 export function manualAccountMessages(locale: DashboardLocale) {
   return manualMessages[locale];
 }
+
+const invitationMessages = {
+  es: {
+    title: "Código de invitación de la clase",
+    intro: (enroll: string) =>
+      `Con un único código, cada alumno crea su propia cuenta: ejecuta marea, elige «${enroll}» y escribe su nombre, este código, el usuario que quiera y una contraseña.`,
+    unavailable:
+      "Para usar un código, esta clase debe estar dada de alta en la administración del centro.",
+    none: "Esta clase todavía no tiene código.",
+    capacity: "Altas permitidas",
+    create: "Crear código",
+    usage: (used: number, capacity: number) => `${String(used)} de ${String(capacity)} altas`,
+    full: "El código ya no admite más altas. Amplía las altas si faltan alumnos.",
+    raise: "Ampliar altas",
+    rotate: "Cambiar código",
+    rotateConfirm:
+      "El código actual dejará de funcionar al momento y el nuevo empezará sin altas. Las cuentas ya creadas no cambian. ¿Continuar?",
+    disable: "Desactivar",
+    disableConfirm:
+      "El código dejará de funcionar al momento. Las cuentas ya creadas no cambian. ¿Continuar?",
+    invalidCapacity: "Indica un número de altas entre 1 y 1000.",
+    belowUsed: (used: number) =>
+      `Las altas permitidas no pueden ser menos que las ya hechas (${String(used)}).`,
+    loading: "Cargando el código…",
+    saved: "Cambios guardados.",
+    error: "No se pudo cargar o guardar el código. Vuelve a intentarlo.",
+    conflict:
+      "No se pudo aplicar el cambio: el código ha cambiado mientras tanto. Vuelve a cargarlo.",
+    reload: "Volver a cargar",
+  },
+  en: {
+    title: "Class invitation code",
+    intro: (enroll: string) =>
+      `With one code, each student creates their own account: they run marea, choose “${enroll}” and enter their name, this code, the username they want and a password.`,
+    unavailable: "To use a code, this class must be registered in school administration.",
+    none: "This class has no code yet.",
+    capacity: "Sign-ups allowed",
+    create: "Create code",
+    usage: (used: number, capacity: number) => `${String(used)} of ${String(capacity)} sign-ups`,
+    full: "The code accepts no more sign-ups. Allow more if students are missing.",
+    raise: "Allow more sign-ups",
+    rotate: "Change code",
+    rotateConfirm:
+      "The current code stops working at once and the new one starts with no sign-ups. Accounts already created do not change. Continue?",
+    disable: "Disable",
+    disableConfirm:
+      "The code stops working at once. Accounts already created do not change. Continue?",
+    invalidCapacity: "Enter a number of sign-ups between 1 and 1000.",
+    belowUsed: (used: number) =>
+      `Sign-ups allowed cannot be fewer than those already made (${String(used)}).`,
+    loading: "Loading the code…",
+    saved: "Changes saved.",
+    error: "The code could not be loaded or saved. Try again.",
+    conflict: "The change could not be applied: the code changed in the meantime. Reload it.",
+    reload: "Reload",
+  },
+  eu: {
+    title: "Ikasgelako gonbidapen-kodea",
+    intro: (enroll: string) =>
+      `Kode bakar batekin, ikasle bakoitzak bere kontua sortzen du: marea exekutatzen du, «${enroll}» aukeratzen du eta bere izena, kode hau, nahi duen erabiltzailea eta pasahitz bat idazten ditu.`,
+    unavailable:
+      "Kode bat erabiltzeko, ikasgela hau ikastetxearen administrazioan erregistratuta egon behar du.",
+    none: "Ikasgela honek ez du koderik oraindik.",
+    capacity: "Onartutako altak",
+    create: "Sortu kodea",
+    usage: (used: number, capacity: number) =>
+      `${String(used)} alta, ${String(capacity)} onartutatik`,
+    full: "Kodeak ez du alta gehiago onartzen. Baimendu alta gehiago ikasleak falta badira.",
+    raise: "Baimendu alta gehiago",
+    rotate: "Aldatu kodea",
+    rotateConfirm:
+      "Uneko kodeak berehala utziko dio funtzionatzeari eta berria altarik gabe hasiko da. Dagoeneko sortutako kontuak ez dira aldatzen. Jarraitu?",
+    disable: "Desaktibatu",
+    disableConfirm:
+      "Kodeak berehala utziko dio funtzionatzeari. Dagoeneko sortutako kontuak ez dira aldatzen. Jarraitu?",
+    invalidCapacity: "Idatzi 1 eta 1000 arteko alta kopurua.",
+    belowUsed: (used: number) =>
+      `Onartutako altak ezin dira dagoeneko egindakoak baino gutxiago izan (${String(used)}).`,
+    loading: "Kodea kargatzen…",
+    saved: "Aldaketak gorde dira.",
+    error: "Ezin izan da kodea kargatu edo gorde. Saiatu berriro.",
+    conflict: "Ezin izan da aldaketa aplikatu: kodea aldatu da bitartean. Kargatu berriro.",
+    reload: "Kargatu berriro",
+  },
+} as const;
+
+export function classInvitationMessages(locale: DashboardLocale) {
+  return invitationMessages[locale];
+}
