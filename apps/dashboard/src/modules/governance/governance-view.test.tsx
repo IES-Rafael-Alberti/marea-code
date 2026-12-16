@@ -44,6 +44,7 @@ function actionSpy() {
     changeAccountState: vi.fn(),
     changeMembership: vi.fn(),
     revokeSessions: vi.fn(),
+    setAccountPassword: vi.fn(),
     exportClass: vi.fn(),
     setImportPackage: vi.fn(),
     stageImportText: vi.fn(),

@@ -35,6 +35,8 @@ import {
   GovernanceRenameClassRequestSchema,
   GovernanceRevokeSessionsRequestSchema,
   GovernanceSessionsRevokedResponseSchema,
+  GovernanceSetCredentialRequestSchema,
+  GovernanceCredentialSetResponseSchema,
   MAX_GOVERNANCE_REQUEST_BYTES,
   MAX_GOVERNANCE_RESPONSE_BYTES,
   MAX_TEACHING_CONFIGURATION_BYTES,
@@ -61,6 +63,7 @@ import {
   type GovernanceRenameAccountInput,
   type GovernanceRenameClassInput,
   type GovernanceRevokeSessionsInput,
+  type GovernanceSetCredentialInput,
 } from "./governance-contracts.js";
 import {
   readGovernanceResponse,
@@ -413,6 +416,21 @@ export function createGovernanceClient(
         MAX_GOVERNANCE_REQUEST_BYTES,
         MAX_GOVERNANCE_RESPONSE_BYTES,
         (response, request) => response.revocation.userId === request.userId,
+      );
+    },
+    setCredential(input: GovernanceSetCredentialInput, signal: AbortSignal) {
+      return mutation(
+        "account/credential",
+        GovernanceSetCredentialRequestSchema,
+        "governance-credential-set",
+        input,
+        GovernanceCredentialSetResponseSchema,
+        signal,
+        MAX_GOVERNANCE_REQUEST_BYTES,
+        MAX_GOVERNANCE_RESPONSE_BYTES,
+        (response, request) =>
+          response.account.centerId === request.centerId &&
+          response.account.userId === request.userId,
       );
     },
     exportClass(input: GovernanceExportClassInput, signal: AbortSignal) {

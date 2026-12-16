@@ -61,6 +61,11 @@
   margin: 1rem 0;
   padding: 0.75rem;
 }
+.governance-password summary {
+  cursor: pointer;
+  font-weight: 600;
+  margin: 0.5rem 0;
+}
 .governance-module dd {
   margin: 0.25rem 0 0.75rem;
   overflow-wrap: anywhere;

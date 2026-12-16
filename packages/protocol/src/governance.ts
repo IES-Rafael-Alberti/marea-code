@@ -1,7 +1,7 @@
 import * as z from "zod";
 import { boundedGovernanceDocument } from "./governance-document.boundary.js";
 
-import { CredentialLoginSchema, PrincipalRoleSchema } from "./auth.js";
+import { CredentialLoginSchema, CredentialPasswordSchema, PrincipalRoleSchema } from "./auth.js";
 import { RequestIdSchema } from "./identifiers.js";
 import { AgentModeSchema, Sha256DigestSchema, UtcTimestampSchema } from "./runs.js";
 import {
@@ -59,6 +59,7 @@ export const GovernanceAccountSchema = z
     userId: id,
     centerId: id,
     displayName: SafeDisplayNameSchema,
+    login: CredentialLoginSchema,
     role: PrincipalRoleSchema,
     state: z.enum(["pending", "active", "disabled"]),
     version: id,
@@ -216,6 +217,13 @@ export const GovernanceRevokeSessionsRequestSchema = request("sessions-revoke", 
   userId: id,
   ...edit,
 });
+/** Sets a student's password; the server activates a pending account and ends its sessions. */
+export const GovernanceSetCredentialRequestSchema = request("credential-set", {
+  ...scope,
+  userId: id,
+  password: CredentialPasswordSchema,
+  ...edit,
+});
 export const GovernanceExportClassRequestSchema = request("class-export", {
   ...scope,
   classId: id,
@@ -279,6 +287,9 @@ export const GovernanceMembershipChangedResponseSchema = response("membership-ch
 export const GovernanceSessionsRevokedResponseSchema = response("sessions-revoked", {
   revocation: RevocationSchema,
 });
+export const GovernanceCredentialSetResponseSchema = response("account-credential-set", {
+  account: GovernanceAccountSchema,
+});
 export const GovernanceClassExportedResponseSchema = response("class-exported", {
   package: ClassExchangeSchema,
 });
@@ -307,6 +318,7 @@ export const GovernanceRequestSchema = z.discriminatedUnion("kind", [
   GovernanceChangeAccountStateRequestSchema,
   GovernanceChangeMembershipRequestSchema,
   GovernanceRevokeSessionsRequestSchema,
+  GovernanceSetCredentialRequestSchema,
   GovernanceExportClassRequestSchema,
   GovernancePreviewClassImportRequestSchema,
   GovernanceConfirmClassImportRequestSchema,
@@ -326,6 +338,7 @@ export const GovernanceResponseSchema = z.discriminatedUnion("kind", [
   GovernanceAccountStateChangedResponseSchema,
   GovernanceMembershipChangedResponseSchema,
   GovernanceSessionsRevokedResponseSchema,
+  GovernanceCredentialSetResponseSchema,
   GovernanceClassExportedResponseSchema,
   GovernanceClassImportPreviewedResponseSchema,
   GovernanceClassImportConfirmedResponseSchema,
@@ -385,6 +398,7 @@ export type GovernanceChangeMembershipRequest = z.infer<
   typeof GovernanceChangeMembershipRequestSchema
 >;
 export type GovernanceRevokeSessionsRequest = z.infer<typeof GovernanceRevokeSessionsRequestSchema>;
+export type GovernanceSetCredentialRequest = z.infer<typeof GovernanceSetCredentialRequestSchema>;
 export type GovernanceExportClassRequest = z.infer<typeof GovernanceExportClassRequestSchema>;
 export type GovernancePreviewClassImportRequest = z.infer<
   typeof GovernancePreviewClassImportRequestSchema
@@ -418,6 +432,7 @@ export type GovernanceChangeMembershipResponse = z.infer<
 export type GovernanceRevokeSessionsResponse = z.infer<
   typeof GovernanceSessionsRevokedResponseSchema
 >;
+export type GovernanceSetCredentialResponse = z.infer<typeof GovernanceCredentialSetResponseSchema>;
 export type GovernanceExportClassResponse = z.infer<typeof GovernanceClassExportedResponseSchema>;
 export type GovernancePreviewClassImportResponse = z.infer<
   typeof GovernanceClassImportPreviewedResponseSchema

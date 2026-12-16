@@ -160,6 +160,7 @@ export class GovernanceControllerNavigation {
       accountCreateRecovery: null,
       accountCreateDraft: this.runtime.accountCreateDrafts.get(key) ?? null,
       lastRevocation: null,
+      credentialSetFor: null,
       pendingAccountId: null,
       problem: null,
     });

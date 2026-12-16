@@ -22,7 +22,7 @@ import {
 } from "./governance-client.boundary.fixture.js";
 
 describe("governance browser transport", () => {
-  it("sends all 17 operations through fixed POST routes with inferred envelopes", async () => {
+  it("sends all 18 operations through fixed POST routes with inferred envelopes", async () => {
     const { calls, fetchRequest, client } = setup();
     await client.access(signal);
     await client.centers({ afterId: null }, signal);
@@ -63,6 +63,11 @@ describe("governance browser transport", () => {
       signal,
     );
     await client.revokeSessions({ centerId, userId, expectedVersion: version }, signal);
+    const credential = await client.setCredential(
+      { centerId, userId, password: "student password", expectedVersion: version },
+      signal,
+    );
+    expect(credential.account.login).toBe("student-login");
     await client.exportClass({ centerId, classId, expectedTeachingVersion: version }, signal);
     await client.previewClassImport(
       { centerId, classId, expectedTeachingVersion: null, package: exchange },
@@ -71,7 +76,7 @@ describe("governance browser transport", () => {
     await client.confirmClassImport({ centerId, classId, previewId }, signal);
     await client.cancelClassImport({ centerId, classId, previewId }, signal);
 
-    expect(fetchRequest).toHaveBeenCalledTimes(17);
+    expect(fetchRequest).toHaveBeenCalledTimes(18);
     expect(calls.map(({ path }) => path)).toEqual([
       "/api/v1/dashboard/governance/access",
       "/api/v1/dashboard/governance/centers",
@@ -86,11 +91,21 @@ describe("governance browser transport", () => {
       "/api/v1/dashboard/governance/account/state",
       "/api/v1/dashboard/governance/membership/change",
       "/api/v1/dashboard/governance/sessions/revoke",
+      "/api/v1/dashboard/governance/account/credential",
       "/api/v1/dashboard/governance/class/export",
       "/api/v1/dashboard/governance/class/import/preview",
       "/api/v1/dashboard/governance/class/import/confirm",
       "/api/v1/dashboard/governance/class/import/cancel",
     ]);
+    expect(readRequest(calls[13]?.init)).toEqual({
+      protocolVersion: "0.1",
+      requestId: "request:one",
+      kind: "governance-credential-set",
+      centerId,
+      userId,
+      password: "student password",
+      expectedVersion: version,
+    });
     const first = readRequest(calls[0]?.init);
     expect(first).toEqual({
       protocolVersion: "0.1",

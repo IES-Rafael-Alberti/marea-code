@@ -4,9 +4,10 @@ import type {
   PreparedRenameAccount,
   PreparedChangeAccountState,
   PreparedRevokeSessions,
+  PreparedSetCredential,
 } from "../../governance/contracts.js";
 import type { GovernanceCommitContext, Id } from "../../governance/authority.js";
-import { GovernanceStore, governanceConflict } from "./governance-store.js";
+import { GovernanceStore, governanceConflict, governanceForbidden } from "./governance-store.js";
 import { GovernanceMembershipMutations } from "./governance-membership-mutations.js";
 
 export class GovernanceAccountMutations implements Pick<
@@ -15,6 +16,7 @@ export class GovernanceAccountMutations implements Pick<
   | "commitRenameAccount"
   | "commitChangeAccountState"
   | "commitRevokeSessions"
+  | "commitSetCredential"
 > {
   constructor(private readonly store: GovernanceStore) {}
 
@@ -99,6 +101,24 @@ export class GovernanceAccountMutations implements Pick<
       this.updateVersion(context, userId);
       this.store.audit(context, centerId, "sessions-revoke", userId);
       return Object.freeze({ userId, version: context.generatedVersion, revokedAt: context.now });
+    });
+  }
+
+  commitSetCredential(input: PreparedSetCredential) {
+    return this.store.database.transaction(() => {
+      const { context, centerId, userId, expectedVersion, passwordHash } = input;
+      const account = this.store.editableAccount(context, centerId, userId, expectedVersion);
+      // Administrators set student passwords only; teacher credentials stay with the operator.
+      if (account.role !== "student") governanceForbidden();
+      this.store.replaceCredential(userId, passwordHash, context.now);
+      // A pending account becomes usable; a disabled account stays disabled.
+      const state = account.state === "pending" ? "active" : account.state;
+      this.store.database.execute(
+        "UPDATE marea_governance_accounts SET state = ?2, version = ?3, updated_at = ?4 WHERE user_id = ?1",
+        [userId, state, context.generatedVersion, context.now],
+      );
+      this.store.audit(context, centerId, "credential-set", userId);
+      return this.store.account(context, centerId, userId);
     });
   }
 

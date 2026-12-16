@@ -83,6 +83,8 @@ export interface GovernanceState {
   readonly importPreview: ImportPreview | null;
   readonly importPreviewExpired: boolean;
   readonly lastRevocation: Revocation | null;
+  /** The selected student whose password this view has just set. */
+  readonly credentialSetFor: string | null;
   readonly pendingCenterId: string | null;
   readonly pendingClassId: string | null;
   readonly pendingAccountId: string | null;
@@ -112,6 +114,8 @@ export interface GovernanceControllerActions {
   changeAccountState(state: "active" | "disabled"): Promise<void>;
   changeMembership(userId: string, state: "active" | "revoked"): Promise<void>;
   revokeSessions(): Promise<void>;
+  /** Sets the selected student's password; the value is never kept in controller state. */
+  setAccountPassword(password: string): Promise<void>;
   exportClass(): Promise<void>;
   setImportPackage(value: ClassExchange | null): void;
   /** Stages pasted package text; unreadable text reports `invalid` and keeps the current package. */

@@ -72,7 +72,7 @@ export function GovernanceModule({
       {state.centerId !== null && (
         <div className="governance-layout">
           <GovernanceClassesView m={m} state={state} controller={controller} />
-          <GovernanceAccountsView m={m} state={state} controller={controller} />
+          <GovernanceAccountsView m={m} locale={locale} state={state} controller={controller} />
         </div>
       )}
     </section>

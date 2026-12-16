@@ -129,15 +129,11 @@ export class GovernanceOperatorMutations implements Pick<
       this.store.requireAuthority(context);
       const centerId = this.ownerCenter(userId);
       this.store.editableAccount(context, centerId, userId, expectedVersion);
-      this.store.database.execute("UPDATE marea_users SET password_hash = ?2 WHERE id = ?1", [
-        userId,
-        passwordHash,
-      ]);
+      this.store.replaceCredential(userId, passwordHash, context.now);
       this.store.database.execute(
         "UPDATE marea_governance_accounts SET state = 'active', version = ?2, updated_at = ?3 WHERE user_id = ?1",
         [userId, context.generatedVersion, context.now],
       );
-      this.store.revoke(userId, context.now);
       this.store.audit(context, centerId, "credential-provision", userId);
       return Object.freeze({ userId, version: context.generatedVersion });
     });

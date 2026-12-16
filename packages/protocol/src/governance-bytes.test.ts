@@ -58,6 +58,7 @@ describe("raw governance document limits", () => {
       ["account-state-change", "account-state-changed"],
       ["membership-change", "membership-changed"],
       ["sessions-revoke", "sessions-revoked"],
+      ["credential-set", "account-credential-set"],
       ["class-export", "class-exported"],
       ["class-import-preview", "class-import-previewed"],
       ["class-import-confirm", "class-import-confirmed"],
@@ -66,8 +67,8 @@ describe("raw governance document limits", () => {
     for (const [index, [request, response]] of pairs.entries()) {
       const requestKind: GovernanceRequest["kind"] = `governance-${request}`;
       const responseKind: GovernanceResponse["kind"] = `governance-${response}`;
-      expect(governanceRequestByteLimit(requestKind)).toBe(index < 13 ? 65_536 : 4_194_304);
-      expect(governanceResponseByteLimit(responseKind)).toBe(index < 13 ? 262_144 : 4_194_304);
+      expect(governanceRequestByteLimit(requestKind)).toBe(index < 14 ? 65_536 : 4_194_304);
+      expect(governanceResponseByteLimit(responseKind)).toBe(index < 14 ? 262_144 : 4_194_304);
     }
     expect(MAX_PENDING_PREVIEWS_PER_ACCOUNT).toBe(20);
     expect(MAX_PENDING_PREVIEWS_PER_INSTALLATION).toBe(1_000);

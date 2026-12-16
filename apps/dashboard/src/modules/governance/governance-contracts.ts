@@ -32,6 +32,8 @@ import type {
   GovernanceRenameClassRequest,
   GovernanceRevokeSessionsRequest,
   GovernanceRevokeSessionsResponse,
+  GovernanceSetCredentialRequest,
+  GovernanceSetCredentialResponse,
 } from "@marea/protocol";
 
 type WithoutEnvelope<T> = Omit<T, "protocolVersion" | "requestId" | "kind">;
@@ -49,6 +51,7 @@ export type GovernanceChangeAccountStateInput =
   WithoutEnvelope<GovernanceChangeAccountStateRequest>;
 export type GovernanceChangeMembershipInput = WithoutEnvelope<GovernanceChangeMembershipRequest>;
 export type GovernanceRevokeSessionsInput = WithoutEnvelope<GovernanceRevokeSessionsRequest>;
+export type GovernanceSetCredentialInput = WithoutEnvelope<GovernanceSetCredentialRequest>;
 export type GovernanceExportClassInput = WithoutEnvelope<GovernanceExportClassRequest>;
 export type GovernancePreviewClassImportInput =
   WithoutEnvelope<GovernancePreviewClassImportRequest>;
@@ -113,6 +116,10 @@ export interface GovernanceClient {
     input: GovernanceRevokeSessionsInput,
     signal: AbortSignal,
   ): Promise<GovernanceRevokeSessionsResponse>;
+  setCredential(
+    input: GovernanceSetCredentialInput,
+    signal: AbortSignal,
+  ): Promise<GovernanceSetCredentialResponse>;
   exportClass(
     input: GovernanceExportClassInput,
     signal: AbortSignal,

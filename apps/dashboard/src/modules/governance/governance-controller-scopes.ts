@@ -8,6 +8,7 @@ export function clearedAccountScope(): Partial<GovernanceState> {
     accountCreateDraft: null,
     accountCreateRecovery: null,
     lastRevocation: null,
+    credentialSetFor: null,
     pendingAccountId: null,
   };
 }

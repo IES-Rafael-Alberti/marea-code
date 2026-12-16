@@ -66,6 +66,21 @@ describe("governance account and execution lifecycle", () => {
     return runs;
   }
 
+  /** A replaced credential ends existing sessions and leases but keeps class memberships. */
+  function expectAccessEnded(
+    runs: ReturnType<typeof openRun>,
+    sessionId: string,
+    members: ReturnType<typeof f.database.readAll>,
+  ) {
+    expect(() => f.reads.requireSession(sessionId, "user:student", GOVERNANCE_NOW)).toThrow(
+      expect.objectContaining({ code: "auth.invalid" }),
+    );
+    expect(() =>
+      runs.authorizeLease({ leaseTokenHash: "lease-token", now: GOVERNANCE_NOW }),
+    ).toThrow();
+    expect(f.database.readAll("SELECT * FROM marea_governance_memberships")).toEqual(members);
+  }
+
   it("disables and reactivates without reviving sessions, leases or changing snapshots", () => {
     const runs = openRun();
     const before = f.database.readAll("SELECT * FROM marea_run_snapshots");
@@ -125,13 +140,7 @@ describe("governance account and execution lifecycle", () => {
       expectedVersion: version(),
       passwordHash: "rotated-hash",
     });
-    expect(() => f.reads.requireSession(session.sessionId, "user:student", GOVERNANCE_NOW)).toThrow(
-      expect.objectContaining({ code: "auth.invalid" }),
-    );
-    expect(() =>
-      runs.authorizeLease({ leaseTokenHash: "lease-token", now: GOVERNANCE_NOW }),
-    ).toThrow();
-    expect(f.database.readAll("SELECT * FROM marea_governance_memberships")).toEqual(members);
+    expectAccessEnded(runs, session.sessionId, members);
     expect(f.session("user:student").identity.userId).toBe("user:student");
   });
 
@@ -342,6 +351,112 @@ describe("governance account and execution lifecycle", () => {
         classId: id("class:b"),
       }),
     ).toThrow(expect.objectContaining({ code: "request.conflict" }));
+  });
+
+  function setCredential(userId: string, passwordHash: string, expectedVersion?: string) {
+    return f.accounts.commitSetCredential({
+      context: freshAdmin(),
+      centerId: id("center:a"),
+      userId: id(userId),
+      expectedVersion:
+        expectedVersion ?? f.store.account(f.context(), id("center:a"), id(userId)).version,
+      passwordHash,
+    });
+  }
+  function audit(operation: string) {
+    return f.database.readAll(
+      "SELECT actor_user_id, authority, center_id, target_id, result_version FROM marea_governance_audit WHERE operation = ?1",
+      [operation],
+    );
+  }
+
+  it("activates a pending student with an administrator-set password and audits it", () => {
+    const pending = f.createAccount("center:a", "user:new-student", "student", "class:a");
+    expect(f.identities.findCredential("user-new-student")).toBeUndefined();
+    const account = setCredential("user:new-student", "teacher-set-hash");
+    expect(account).toEqual({
+      ...pending,
+      state: "active",
+      version: account.version,
+      canManageAccount: true,
+    });
+    expect(account.version).not.toBe(pending.version);
+    expect(account.login).toBe("user-new-student");
+    expect(f.identities.findCredential("user-new-student")?.passwordHash).toBe("teacher-set-hash");
+    expect(audit("credential-set")).toEqual([
+      {
+        actor_user_id: "user:admin",
+        authority: "administrator",
+        center_id: "center:a",
+        target_id: "user:new-student",
+        result_version: account.version,
+      },
+    ]);
+    expect(
+      f.database.readOne(
+        "SELECT updated_at FROM marea_governance_accounts WHERE user_id = 'user:new-student'",
+      ),
+    ).toEqual({ updated_at: GOVERNANCE_NOW });
+  });
+
+  it("resets an active student's password, ending every session and lease but keeping memberships", () => {
+    const runs = openRun();
+    const session = f.session("user:student");
+    const members = f.database.readAll("SELECT * FROM marea_governance_memberships");
+    const account = setCredential("user:student", "reset-hash");
+    expect(account.state).toBe("active");
+    expectAccessEnded(runs, session.sessionId, members);
+    expect(f.identities.findCredential("user-student")?.passwordHash).toBe("reset-hash");
+  });
+
+  it("keeps a disabled student disabled when its password is reset", () => {
+    const disabled = f.accounts.commitChangeAccountState({
+      context: freshAdmin(),
+      centerId: id("center:a"),
+      userId: id("user:student"),
+      state: "disabled",
+      expectedVersion: version(),
+    });
+    const account = setCredential("user:student", "disabled-reset-hash", disabled.version);
+    expect(account.state).toBe("disabled");
+    expect(f.identities.findCredential("user-student")).toBeUndefined();
+    expect(
+      f.database.readOne("SELECT password_hash FROM marea_users WHERE id = 'user:student'"),
+    ).toEqual({ password_hash: "disabled-reset-hash" });
+    expect(() => f.session("user:student")).toThrow(
+      expect.objectContaining({ code: "auth.invalid" }),
+    );
+  });
+
+  it("refuses teacher targets, stale versions and unmanageable accounts without writing", () => {
+    f.createAccount("center:a", "user:teacher");
+    f.activate("center:a", "user:teacher");
+    f.createAccount("center:b", "user:foreign", "student", "class:b");
+    const users = f.database.readAll("SELECT id, password_hash FROM marea_users ORDER BY id");
+    const accounts = f.database.readAll("SELECT * FROM marea_governance_accounts ORDER BY user_id");
+    for (const [attempt, code] of [
+      [() => setCredential("user:teacher", "teacher-hash"), "dashboard.forbidden"],
+      [() => setCredential("user:admin", "admin-hash"), "dashboard.forbidden"],
+      [() => setCredential("user:student", "stale-hash", "revision:stale"), "request.conflict"],
+      [() => setCredential("user:foreign", "foreign-hash", "revision:any"), "dashboard.forbidden"],
+    ] as const)
+      expect(attempt).toThrow(expect.objectContaining({ code }));
+    f.operator.commitAssociateAccount({
+      context: f.operatorContext(),
+      centerId: id("center:b"),
+      userId: id("user:student"),
+      expectedVersion: null,
+    });
+    expect(() => setCredential("user:student", "shared-hash")).toThrow(
+      expect.objectContaining({ code: "dashboard.forbidden" }),
+    );
+    expect(f.database.readAll("SELECT id, password_hash FROM marea_users ORDER BY id")).toEqual(
+      users,
+    );
+    expect(f.database.readAll("SELECT * FROM marea_governance_accounts ORDER BY user_id")).toEqual(
+      accounts,
+    );
+    expect(audit("credential-set")).toEqual([]);
   });
 
   it("rechecks private credential versions and restricts administrator grants to active teachers", () => {

@@ -128,6 +128,7 @@ describe("governance protocol", () => {
           userId: id,
           centerId: id,
           displayName: "Student",
+          login: "student-1",
           role: "student",
           state,
           version: id,
@@ -185,14 +186,14 @@ describe("governance protocol", () => {
       userId: id,
       centerId: "revision:center",
       displayName: "Teacher",
+      login: "teacher-1",
       role: "teacher",
       state: "active",
       version: id,
       canManageAccount: true,
     });
-    expect(account).not.toHaveProperty("login");
     expect(account).not.toHaveProperty("passwordHash");
-    expect(() => GovernanceAccountSchema.parse({ ...account, login: "secret" })).toThrow();
+    expect(() => GovernanceAccountSchema.parse({ ...account, passwordHash: "secret" })).toThrow();
     expect(
       GovernanceChangeAccountStateRequestSchema.safeParse({
         ...envelope,
@@ -371,6 +372,7 @@ describe("governance protocol", () => {
       userId: id,
       centerId: id,
       displayName: "Teacher",
+      login: "teacher-1",
       role: "teacher" as const,
       state: "active" as const,
       version: id,
