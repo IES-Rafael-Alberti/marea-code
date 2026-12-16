@@ -33,9 +33,14 @@ Teacher credentials are still provisioned by the installation operator.
 Settings → This class → Student access is never blank. School Google accounts show the
 class admission rules once active; otherwise they explain that the accounts are not
 configured, linking to the server settings, or, for a server administrator whose saved
-connection is not applied yet, that marea-teacher must restart. Below, a short how-to
-covers accounts created in center administration with a password set from the dashboard;
-teachers who do not administer the center are told to ask its administrator.
+connection is not applied yet, that marea-teacher must restart. Next, the class invitation
+code shows the code in large print with "N of M sign-ups", or, without a code, a capacity field
+(30 by default, 1–1000) and **Create code**. The same field allows more sign-ups (never fewer
+than those made); **Change code** and **Disable** ask for confirmation, since the old code stops
+working at once. A class not registered in center administration is told it needs that first,
+and an older server without codes leaves the block out. Last, a short how-to covers accounts
+created in center administration with a password set from the dashboard; teachers who do not
+administer the center are told to ask its administrator.
 Saving reveals and focuses invalid fields even inside a different section or a
 closed disclosure. Model and identity forms share successful revision advances
 only when they started from the same saved version, preserving both drafts and

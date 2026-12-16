@@ -5,6 +5,28 @@ Marea speaks your interface language. Spanish is the default, and the messages b
 quoted as Marea shows them in Spanish. Run `marea` from your project folder, as your teacher
 explained.
 
+## Get into your class
+
+Your teacher tells you which of these three ways your class uses. The first time you run
+`marea`, it asks «¿Cómo quieres acceder?»:
+
+- **School Google account.** Choose «Entrar con …» and sign in with your school account in the
+  browser. Your teacher has listed your address or group for the class.
+- **Class invitation code.** Choose «Crear mi cuenta con una invitación» and write the name your
+  teacher will see, the code (for example `K7QM-3XPA-WN4C`, in capitals or not), the username
+  you want and a password of at least 12 characters. Keep the username and password: you use
+  them with «Iniciar sesión» from then on.
+- **Account created by the school.** Your teacher gives you a username and a password. Choose
+  «Iniciar sesión» and write them.
+
+When the invitation code is refused, Marea tells you why and you run `marea` again:
+
+- «Código no válido…»: check the code with your teacher; it may have been changed or disabled.
+- «Este código ya no admite más altas…»: ask your teacher to allow more sign-ups or for a new code.
+- «Ese usuario ya existe, elige otro…»: create your account again with a different username.
+
+A code that is not written correctly is asked for again before anything is sent.
+
 ## Change how you sign in
 
 Marea remembers your sign-in for each server and project folder. To choose a different method
