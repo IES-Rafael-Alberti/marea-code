@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, lstatSync, readFileSync } from "node:fs";
+import { copyFileSync, lstatSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import process from "node:process";
 import { sha256 } from "./manifest.ts";
@@ -72,6 +72,8 @@ export function assertMulticallRelease(release, component, version, scratch) {
   const renamed = join(scratch, `marea-renamed${suffix}`);
   copyFileSync(join(release, names[0]), renamed);
   const refused = spawnSync(renamed, ["--version"], { encoding: "utf8", timeout: 120_000 });
+  // The copy keeps the installed read-only mode, so a later check could not replace it.
+  rmSync(renamed, { force: true });
   assert.equal(refused.status, 2, refused.stderr);
   assert.equal(refused.stdout, "");
   assert.equal(refused.stderr, unknownProgramMessage(component, renamed));
