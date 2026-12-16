@@ -124,17 +124,20 @@ function message(eventId: string, sequence: number, occurredAt = LATER): Canonic
   });
 }
 
+const ALICE_ENROLLMENT = {
+  classCode: "INVITE",
+  codeHash: "digest:invite",
+  displayName: "Student Alice",
+  enrolledAt: NOW,
+  login: "alice",
+  passwordHash: "argon:alice",
+  userId: "user:alice",
+};
+
 function enrollAlice(database: NodeSqliteTestDatabase): void {
   const identities = new SqliteIdentityRepository(database);
   identities.applyBootstrap(SEED, NOW);
-  identities.consumeInvitation({
-    codeHash: "digest:invite",
-    displayName: "Student Alice",
-    enrolledAt: NOW,
-    login: "alice",
-    passwordHash: "argon:alice",
-    userId: "user:alice",
-  });
+  identities.consumeInvitation(ALICE_ENROLLMENT);
 }
 
 describe("SQLite teacher repository integration", () => {
@@ -166,17 +169,11 @@ describe("SQLite teacher repository integration", () => {
       database.readAll("SELECT teacher_id FROM marea_teacher_classes ORDER BY teacher_id"),
     ).toEqual([{ teacher_id: "user:ada" }, { teacher_id: "user:grace" }]);
 
-    const enrollment = identities.consumeInvitation({
-      codeHash: "digest:invite",
-      displayName: "Student Alice",
-      enrolledAt: NOW,
-      login: "alice",
-      passwordHash: "argon:alice",
-      userId: "user:alice",
-    });
+    const enrollment = identities.consumeInvitation(ALICE_ENROLLMENT);
     expect(enrollment).toEqual({ enrolled: true, identity: ALICE });
     expect(
       identities.consumeInvitation({
+        classCode: "INVITE",
         codeHash: "digest:invite",
         displayName: "Replay",
         enrolledAt: LATER,
@@ -184,9 +181,10 @@ describe("SQLite teacher repository integration", () => {
         passwordHash: "argon:replay",
         userId: "user:replay",
       }),
-    ).toEqual({ enrolled: false });
+    ).toEqual({ enrolled: false, reason: "code-invalid" });
     expect(
       identities.consumeInvitation({
+        classCode: "DUPLICATE",
         codeHash: "digest:duplicate-login",
         displayName: "Duplicate Alice",
         enrolledAt: LATER,
@@ -194,7 +192,7 @@ describe("SQLite teacher repository integration", () => {
         passwordHash: "argon:different",
         userId: "user:different",
       }),
-    ).toEqual({ enrolled: false });
+    ).toEqual({ enrolled: false, reason: "login-taken" });
     expect(
       database.readOne("SELECT password_hash FROM marea_users WHERE id = ?1", ["user:alice"]),
     ).toEqual({

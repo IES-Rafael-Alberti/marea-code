@@ -1,4 +1,4 @@
-import type { PrincipalRole, SafePrincipal } from "@marea/protocol";
+import type { EnrollmentRefusal, PrincipalRole, SafePrincipal } from "@marea/protocol";
 
 export interface Clock {
   now(): string;
@@ -77,12 +77,17 @@ export interface PreparedIdentityBootstrap extends Omit<
 }
 
 export type EnrollmentResult =
-  | { readonly enrolled: false }
+  | { readonly enrolled: false; readonly reason: EnrollmentRefusal }
   | { readonly enrolled: true; readonly identity: AuthenticatedIdentity };
 
 export interface IdentityRepository {
   applyBootstrap(seed: PreparedIdentityBootstrap, createdAt: string): boolean;
+  /**
+   * Enrols with a single-use invitation, found by `codeHash`, or else with a class's shared code,
+   * found by `classCode`. The login is only reported taken for a code that could still be used.
+   */
   consumeInvitation(input: {
+    readonly classCode: string;
     readonly codeHash: string;
     readonly displayName: string;
     readonly login: string;

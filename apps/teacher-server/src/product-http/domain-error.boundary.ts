@@ -1,11 +1,13 @@
 import {
   CLASS_CONFIGURATION_REQUIRED_HEADER,
+  ENROLLMENT_REFUSAL_HEADER,
   RUN_CLOSED_REASON_HEADER,
   RUN_CONTINUED_ELSEWHERE_HEADER,
   type RequestId,
 } from "@marea/protocol";
 import {
   ClassConfigurationRequiredError,
+  EnrollmentRefusedError,
   RunClosedError,
   RunContinuedElsewhereError,
   TeacherDomainError,
@@ -48,12 +50,15 @@ function domainError(error: unknown, requestId: RequestId): Response {
       response.headers.set(RUN_CONTINUED_ELSEWHERE_HEADER, "true");
     return response;
   }
-  return protocolError(
+  const response = protocolError(
     error.code === "dashboard.forbidden" ? 403 : 409,
     "request.invalid",
     false,
     requestId,
   );
+  if (error instanceof EnrollmentRefusedError)
+    response.headers.set(ENROLLMENT_REFUSAL_HEADER, error.reason);
+  return response;
 }
 export async function safeOperation(
   requestId: RequestId,

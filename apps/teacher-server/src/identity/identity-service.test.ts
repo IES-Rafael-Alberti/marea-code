@@ -13,6 +13,7 @@ import type {
   StoredCredential,
   StudentClassChoice,
 } from "./contracts.js";
+import { EnrollmentRefusedError } from "./errors.js";
 import { IdentityService, type IdentityServiceDependencies } from "./identity-service.js";
 
 const STUDENT: AuthenticatedIdentity = {
@@ -225,6 +226,7 @@ describe("identity service", () => {
     expect(repository.sessions).toEqual([expect.objectContaining({ classId: "class:1" })]);
     expect(repository.classQueries).toEqual([]);
     expect(repository.enrollmentInput).toEqual({
+      classCode: "INVITATION_12345",
       codeHash: "digest:invitation_12345",
       displayName: "Student Alice",
       enrolledAt: "2026-09-03T10:00:00.000Z",
@@ -233,10 +235,14 @@ describe("identity service", () => {
       userId: "user:1",
     });
 
-    repository.enrollment = { enrolled: false };
-    await expect(service.enroll(enrollmentRequest())).rejects.toEqual(
-      expect.objectContaining({ code: "invitation.unavailable" }),
-    );
+    for (const reason of ["code-invalid", "code-exhausted", "login-taken"] as const) {
+      repository.enrollment = { enrolled: false, reason };
+      const refusal = service.enroll(enrollmentRequest());
+      await expect(refusal).rejects.toBeInstanceOf(EnrollmentRefusedError);
+      await expect(refusal).rejects.toEqual(
+        expect.objectContaining({ code: "invitation.unavailable", reason }),
+      );
+    }
   });
 
   it("uses an indistinguishable error and one password verification for bad credentials", async () => {

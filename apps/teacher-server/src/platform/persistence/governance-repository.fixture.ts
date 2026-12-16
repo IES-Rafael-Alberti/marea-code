@@ -7,6 +7,7 @@ import {
 } from "@marea/protocol";
 import { createMigrationCatalog } from "@marea/sqlite-storage/migrations";
 import {
+  createClassInvitationsMigrationCatalog,
   createRunClosureMigrationCatalog,
   createStudentIdentityMigrationCatalog,
 } from "@marea/sqlite-storage/catalogs";
@@ -31,14 +32,16 @@ export const GOVERNANCE_EXPIRES = UtcTimestampSchema.parse("2026-09-12T11:00:00.
 
 export function governanceFixture(
   creationGuard: IdentityCreationGuard = withoutDeletionAuthority(),
-  schema: "application" | "student-identities" | "run-closure" = "application",
+  schema:
+    "application" | "student-identities" | "run-closure" | "class-invitations" = "application",
 ) {
   const database = new NodeSqliteTestDatabase();
-  for (const migration of schema === "application"
-    ? createMigrationCatalog()
-    : schema === "run-closure"
-      ? createRunClosureMigrationCatalog()
-      : createStudentIdentityMigrationCatalog()) {
+  for (const migration of {
+    application: createMigrationCatalog,
+    "student-identities": createStudentIdentityMigrationCatalog,
+    "run-closure": createRunClosureMigrationCatalog,
+    "class-invitations": createClassInvitationsMigrationCatalog,
+  }[schema]()) {
     for (const sql of migration.statements) database.executeScript(sql);
   }
   let sequence = 0;
