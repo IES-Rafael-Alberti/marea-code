@@ -26,7 +26,13 @@ const manifest = manifestSchema.parse(
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), "marea-native-transfer-")));
 const suffix = process.platform === "win32" ? ".exe" : "";
 const programs = [`marea-install${suffix}`, `cosign${suffix}`];
-const files = new Map(manifest.files.map((file) => [`sha256-${file.sha256}.gz`, file.path]));
+const files = new Map(manifest.files.map((file) => [`sha256-${file.sha256}.gz`, file]));
+// Identical contents listed under several names are downloaded and reused once per hash.
+const digest = (path) => manifest.files.find((file) => file.path === path)?.sha256;
+const bootstrapped = new Set(programs.map(digest));
+const missing = new Set(
+  manifest.files.map((file) => file.sha256).filter((hash) => !bootstrapped.has(hash)),
+);
 const repository = process.env.GITHUB_REPOSITORY ?? "IES-Rafael-Alberti/marea-code";
 const settings = { format: 1, repository, component: manifest.component, channel: "preview" };
 let requested = [];
@@ -38,8 +44,8 @@ const fetch = async (url) => {
   if (name.endsWith(".sigstore.json"))
     return new globalThis.Response(readFileSync(join(source, "manifest.sigstore.json")));
   assert.ok(files.has(name), `Unexpected raw download: ${name}`);
-  requested.push(files.get(name));
-  const body = gzipSync(readFileSync(join(source, files.get(name))));
+  requested.push(files.get(name).sha256);
+  const body = gzipSync(readFileSync(join(source, files.get(name).path)));
   transferred += body.length;
   return new globalThis.Response(body);
 };
@@ -66,14 +72,22 @@ try {
     transferred += gzipSync(readFileSync(join(source, name))).length;
   }
   const installed = await download("fresh", bootstrap);
-  assert.equal(requested.length, manifest.files.length - programs.length);
-  for (const name of programs) assert.ok(!requested.includes(name), "Bootstrap download repeated");
+  assert.deepEqual(requested.toSorted(), [...missing].toSorted());
+  for (const hash of bootstrapped)
+    assert.ok(!requested.includes(hash), "Bootstrap download repeated");
   const initialBytes = transferred;
   const unchanged = await download("unchanged", installed);
   assert.deepEqual(requested, [], "Unchanged files must not be downloaded again");
   writeFileSync(join(unchanged, programs[0]), "damaged cached installer");
   await download("repaired", unchanged);
-  assert.deepEqual(requested, [programs[0]], "Only the damaged cached artifact needs downloading");
+  const shared = manifest.files.some(
+    (file) => file.path !== programs[0] && file.sha256 === digest(programs[0]),
+  );
+  assert.deepEqual(
+    requested,
+    shared ? [] : [digest(programs[0])],
+    "Only a damaged artifact without another verified copy needs downloading",
+  );
   const slowDestination = join(scratch, "slow-network");
   mkdirSync(slowDestination, { mode: 0o700 });
   const application = manifest.files.find(
