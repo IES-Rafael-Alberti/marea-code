@@ -280,7 +280,7 @@ describe("student authentication prompt", () => {
     await expect(questions.text("Username")).resolves.toBe("student");
     await expect(questions.secret("Password")).resolves.toBe("password");
     expect(vendor.select.mock.calls[0]?.[0]).toEqual({ choices, message: "Method" });
-    expect(vendor.input.mock.calls[0]?.[0]).toEqual({ message: "Username", required: true });
+    expect(vendor.input.mock.calls[0]?.[0]).toStrictEqual({ message: "Username", required: true });
     for (const prompt of [vendor.select, vendor.input, vendor.password]) {
       expect(prompt.mock.calls[0]?.[1]?.input).toBeDefined();
     }

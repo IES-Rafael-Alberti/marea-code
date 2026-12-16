@@ -217,6 +217,14 @@ it("offers to reload after a failed load and ignores answers after leaving", asy
   expect(hooks.values[2]).toBe(true);
 });
 
+it("forgets every earlier answer, problem and saved change when it loads again", () => {
+  hooks.values = [response({}), "error", false, true, true];
+  expect(render()).toEqual([]);
+  client.classInvitation.mockReturnValue(new Promise(() => undefined));
+  hooks.effects[0]?.();
+  expect(hooks.values.slice(0, 5)).toEqual([null, null, true, false, false]);
+});
+
 it("creates a code with the chosen capacity", async () => {
   await load(ok(response(null)));
   expect(visible()).toContain(m.none);

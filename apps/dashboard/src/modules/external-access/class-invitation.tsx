@@ -177,7 +177,7 @@ export function ClassInvitationView({
         <p role="alert">{problem === "capacity" ? m.invalidCapacity : m.belowUsed(used)}</p>
       ) : problem !== null ? (
         <p role="alert">
-          {problem === "conflict" ? m.conflict : m.error}{" "}
+          {m[problem]}{" "}
           <button
             type="button"
             onClick={() => {

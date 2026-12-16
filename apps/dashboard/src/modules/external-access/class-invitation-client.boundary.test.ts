@@ -58,6 +58,12 @@ describe("class invitation client", () => {
     expect(cancel).toHaveBeenCalledOnce();
   });
 
+  it("tells a missing endpoint even when the refusal has no body", async () => {
+    await expect(
+      classInvitation(() => Promise.resolve(new Response(null, { status: 404 })), query, signal),
+    ).resolves.toEqual({ ok: false, reason: "missing" });
+  });
+
   it.each([
     ["an empty answer", new Response(null, { status: 200 })],
     ["another request", json({ ...answer, requestId: "r:other" })],

@@ -25,7 +25,7 @@ export async function classInvitation(
   const body = ClassInvitationRequestSchema.parse(request);
   try {
     const response = await fetchRequest(CLASS_INVITATION_PATH, dashboardPost(body, signal));
-    if (!response.ok || response.body === null) {
+    if (!response.ok) {
       await response.body?.cancel();
       return {
         ok: false,
@@ -33,6 +33,8 @@ export async function classInvitation(
           response.status === 404 ? "missing" : response.status === 409 ? "conflict" : "error",
       };
     }
+    // Stryker disable next-line ConditionalExpression: reading a missing body throws, which is caught as an error too.
+    if (response.body === null) return { ok: false, reason: "error" };
     const value = ClassInvitationResponseSchema.parse(
       await readBoundedJson(response.body, MAX_CLASS_INVITATION_BYTES),
     );
