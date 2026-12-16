@@ -16,6 +16,7 @@ import { downloadPreview } from "./preview-download.boundary.ts";
 import { verifyFiles } from "./files.boundary.ts";
 import { verifySignature } from "./install.boundary.ts";
 import { manifestSchema } from "./manifest.ts";
+import { PROGRAM_NAMES } from "./program-role.ts";
 import { verifySlowTransfer } from "./preview-slow-transfer-smoke.mjs";
 
 // Exercise the real native inventory and verifier with compressed transport and cache misses.
@@ -30,6 +31,12 @@ const files = new Map(manifest.files.map((file) => [`sha256-${file.sha256}.gz`, 
 // Identical contents listed under several names are downloaded and reused once per hash.
 const digest = (path) => manifest.files.find((file) => file.path === path)?.sha256;
 const bootstrapped = new Set(programs.map(digest));
+// Every program name holds the one component executable, so the bootstrap installer supplies all.
+assert.equal(
+  new Set(PROGRAM_NAMES[manifest.component].map((name) => digest(`${name}${suffix}`))).size,
+  1,
+  "Every program name must hold the same executable",
+);
 const missing = new Set(
   manifest.files.map((file) => file.sha256).filter((hash) => !bootstrapped.has(hash)),
 );

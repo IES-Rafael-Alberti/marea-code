@@ -20,6 +20,7 @@ import {
   stopCompiledHost,
 } from "../../apps/teacher-server/smoke/compiled-host-process.ts";
 import { acquireInstallation } from "../../apps/teacher-server/src/platform/operator-cli/installation-lock.ts";
+import { assertMulticallRelease } from "./multicall-smoke.mjs";
 
 const source = realpathSync(resolve(process.argv[2]));
 const manifest = JSON.parse(readFileSync(join(source, "manifest.json"), "utf8"));
@@ -61,6 +62,12 @@ process.chdir(scratch);
 try {
   run(installer, selected("install", source, manifest.version));
   assert.equal(status().current, `${manifest.component}-${manifest.version}`);
+  assertMulticallRelease(
+    join(programs, status().current),
+    manifest.component,
+    manifest.version,
+    scratch,
+  );
   if (manifest.component === "student") {
     assert.match(
       run(join(programs, status().current, `marea${suffix}`), ["--lang", "en", "--help"]),
