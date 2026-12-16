@@ -4,7 +4,7 @@ import { ProfileShell, type ProfileRuntime } from "./profile-shell.js";
 import { ClassSettings } from "./class-settings.js";
 import { EducationalSettings } from "../modules/educational-insights/settings.js";
 import { ServerSettingsView } from "../modules/server-settings/view.js";
-import { ExternalAccessView } from "../modules/external-access/view.js";
+import { StudentAccessView } from "../modules/external-access/student-access.js";
 import { TeachingModule } from "../modules/teaching/teaching-module.js";
 import type { TeachingModuleProperties } from "../modules/teaching/teaching-contracts.js";
 import { SkillsWorkspace } from "../modules/skill-workspace/view.js";
@@ -67,10 +67,11 @@ export function TeacherWorkspace({
                 />
               ),
               access: (
-                <ExternalAccessView
+                <StudentAccessView
                   locale={locale}
                   fetchRequest={profiles.fetch}
                   classId={selectedClassId}
+                  administrator={governance?.state.access?.administrator === true}
                 />
               ),
               features: (

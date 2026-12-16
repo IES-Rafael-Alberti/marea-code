@@ -4,7 +4,11 @@ const messages = {
   es: {
     needsSetup: "Falta configurar este tipo de acceso en el servidor.",
     configure: "Configurar cuentas del centro",
-    title: "Esta clase · Acceso con cuentas externas",
+    title: "Cuentas Google del centro",
+    unconfigured:
+      "Las cuentas Google del centro todavía no están configuradas en este servidor. Cuando lo estén, aquí eliges qué correos y grupos pueden entrar en esta clase.",
+    restart:
+      "Las cuentas Google del centro ya están configuradas, pero aún no están activas. Reinicia marea-teacher para activarlo.",
     intro:
       "El alumnado que coincida con alguna de estas entradas puede entrar en esta clase con su cuenta del proveedor. La primera vez Marea le crea la cuenta; si quitas la entrada, pierde el acceso en su siguiente inicio de sesión.",
     values: "Entradas nuevas (una por línea)",
@@ -23,7 +27,11 @@ const messages = {
   en: {
     needsSetup: "This sign-in method needs server setup.",
     configure: "Configure school accounts",
-    title: "This class · Access with external accounts",
+    title: "School Google accounts",
+    unconfigured:
+      "School Google accounts are not configured on this server yet. Once they are, choose here which addresses and groups may join this class.",
+    restart:
+      "School Google accounts are configured but not active yet. Restart marea-teacher to activate them.",
     intro:
       "Students who match any of these entries can join this class with their provider account. Marea creates their account the first time; removing the entry ends their access at their next sign-in.",
     values: "New entries (one per line)",
@@ -42,7 +50,11 @@ const messages = {
   eu: {
     needsSetup: "Sarbide mota hau zerbitzarian konfiguratu behar da.",
     configure: "Konfiguratu ikastetxeko kontuak",
-    title: "Ikasgela hau · Kanpoko kontuekin sartzea",
+    title: "Ikastetxeko Google kontuak",
+    unconfigured:
+      "Ikastetxeko Google kontuak ez daude oraindik zerbitzari honetan konfiguratuta. Konfiguratzen direnean, hemen aukeratuko duzu zein helbide eta talde sar daitezkeen ikasgela honetan.",
+    restart:
+      "Ikastetxeko Google kontuak konfiguratuta daude, baina oraindik ez daude aktibo. Berrabiarazi marea-teacher aktibatzeko.",
     intro:
       "Sarrera hauetako batekin bat datozen ikasleak hornitzailearen kontuarekin sar daitezke ikasgela honetan. Lehen aldian Mareak kontua sortzen die; sarrera kentzen baduzu, hurrengo saio-hasieran galduko dute sarbidea.",
     values: "Sarrera berriak (bat lerro bakoitzeko)",
@@ -62,4 +74,58 @@ const messages = {
 
 export function externalAccessMessages(locale: DashboardLocale) {
   return messages[locale];
+}
+
+/** Names of the dashboard and student client controls the how-to refers to, localized by their owners. */
+interface ManualAccountLabels {
+  readonly accounts: string;
+  readonly setPassword: string;
+  readonly login: string;
+  readonly signIn: string;
+}
+
+const manualMessages = {
+  es: {
+    title: "Cuentas con usuario y contraseña",
+    intro:
+      "Sin cuentas Google, el centro puede crear la cuenta de cada alumno y ponerle una contraseña.",
+    steps: (l: ManualAccountLabels) => [
+      `Crea la cuenta del alumno en ${l.accounts}.`,
+      `Abre la cuenta y pulsa «${l.setPassword}».`,
+      `Comunica al alumno su «${l.login}» y la contraseña.`,
+      `El alumno ejecuta marea, elige «${l.signIn}» y escribe esos datos.`,
+    ],
+    open: "Ir a las cuentas del centro",
+    ask: "Solo la administración del centro puede crear cuentas y contraseñas: pídeselo al administrador del centro.",
+  },
+  en: {
+    title: "Accounts with a login and password",
+    intro:
+      "Without Google accounts, the school can create each student's account and give it a password.",
+    steps: (l: ManualAccountLabels) => [
+      `Create the student's account in ${l.accounts}.`,
+      `Open the account and press “${l.setPassword}”.`,
+      `Give the student their “${l.login}” and the password.`,
+      `The student runs marea, chooses “${l.signIn}” and enters them.`,
+    ],
+    open: "Go to school accounts",
+    ask: "Only school administrators can create accounts and passwords: ask your school administrator.",
+  },
+  eu: {
+    title: "Erabiltzaile eta pasahitza duten kontuak",
+    intro:
+      "Google konturik gabe, ikastetxeak ikasle bakoitzaren kontua sor dezake eta pasahitz bat jarri.",
+    steps: (l: ManualAccountLabels) => [
+      `Sortu ikaslearen kontua hemen: ${l.accounts}.`,
+      `Ireki kontua eta sakatu «${l.setPassword}».`,
+      `Eman ikasleari bere «${l.login}» eta pasahitza.`,
+      `Ikasleak marea exekutatzen du, «${l.signIn}» aukeratzen du eta datu horiek idazten ditu.`,
+    ],
+    open: "Joan ikastetxeko kontuetara",
+    ask: "Ikastetxeko administratzaileek bakarrik sor ditzakete kontuak eta pasahitzak: eskatu ikastetxeko administratzaileari.",
+  },
+} as const;
+
+export function manualAccountMessages(locale: DashboardLocale) {
+  return manualMessages[locale];
 }

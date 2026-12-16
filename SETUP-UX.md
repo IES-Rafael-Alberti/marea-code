@@ -30,6 +30,12 @@ account, a center administrator can type a password twice (12–256 characters, 
 to set it on a pending account, which activates it, or to reset it on an active or disabled
 one. Every session and run lease of that student ends; a disabled account stays disabled.
 Teacher credentials are still provisioned by the installation operator.
+Settings → This class → Student access is never blank. School Google accounts show the
+class admission rules once active; otherwise they explain that the accounts are not
+configured, linking to the server settings, or, for a server administrator whose saved
+connection is not applied yet, that marea-teacher must restart. Below, a short how-to
+covers accounts created in center administration with a password set from the dashboard;
+teachers who do not administer the center are told to ask its administrator.
 Saving reveals and focuses invalid fields even inside a different section or a
 closed disclosure. Model and identity forms share successful revision advances
 only when they started from the same saved version, preserving both drafts and
