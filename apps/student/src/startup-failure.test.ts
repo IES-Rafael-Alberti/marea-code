@@ -87,6 +87,20 @@ describe("safe startup diagnostics", () => {
     expect(result).toContain("session/class-configuration-required/HTTP-409");
   });
 
+  it.each([
+    ["code-invalid", "Código no válido."],
+    ["code-exhausted", "Este código ya no admite más altas."],
+    ["login-taken", "Ese usuario ya existe, elige otro."],
+  ] as const)("tells the student why the server refused the account: %s", (reason, message) => {
+    const result = startupFailure(
+      new StudentHttpError(409, "request.invalid", false, false, undefined, false, reason),
+      createTranslator("es"),
+      "authentication",
+    );
+    expect(result.startsWith(message)).toBe(true);
+    expect(result).toContain(`authentication/enroll-${reason}/HTTP-409`);
+  });
+
   it.each(["student.git.missing", "student.git.not-root", "student.git.cancelled"] as const)(
     "keeps actionable workspace copy for %s",
     (key) => {

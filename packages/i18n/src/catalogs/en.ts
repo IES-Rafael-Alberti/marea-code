@@ -37,6 +37,8 @@ const englishCatalog = {
     "Your saved session is no longer valid. How would you like to continue?",
   "student.auth.password-label": "Password",
   "student.auth.required": "This field is required.",
+  "student.auth.invitation-invalid":
+    "Invalid code. Type it exactly as your teacher gave it to you, for example ABCD-EFGH-JKMN.",
   "student.cli.help":
     'Usage: marea [--server <URL>] [--lang <locale>] [--no-mouse]\n       marea feedback\n       marea feedback --ack <notice-id>\n       marea logout\n       marea report ["what happened"]\n\nOpen Marea in the current project, read pending teacher feedback, mark one notice as read, sign out to choose again how to sign in, or prepare a problem report with all the logs. Use --lang automatic, es, en, or eu for this run.',
   "student.cli.logout-done":
@@ -51,6 +53,12 @@ const englishCatalog = {
     "Your teacher must save this class configuration in Settings → This class before you can start. Then run marea again; you do not need to reinstall or delete your session.",
   "student.cli.run-unavailable":
     "The server cannot open this session. Ask your teacher to check your access and that the class configuration has been saved, then run marea again.",
+  "student.cli.enroll-code-invalid":
+    "Invalid code. Check the invitation code with your teacher and run marea again.",
+  "student.cli.enroll-code-exhausted":
+    "This code does not accept more sign-ups. Ask your teacher to allow more or to give you a new code, then run marea again.",
+  "student.cli.enroll-login-taken":
+    "That username already exists, choose another one. Run marea again and create your account with a different username.",
   "student.cli.connection-timeout":
     "The server did not respond in time. Check that it is running and that you are on the classroom network, then run marea again.",
   "student.cli.response-invalid":

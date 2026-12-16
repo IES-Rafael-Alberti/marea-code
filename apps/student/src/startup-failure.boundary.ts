@@ -1,4 +1,5 @@
 import type { MessageKey, Translator } from "@marea/i18n";
+import type { EnrollmentRefusal } from "@marea/protocol";
 import { StudentTuiStartupError } from "@marea/student-tui";
 import { ZodError } from "zod";
 
@@ -92,6 +93,12 @@ const HTTP_MESSAGES: ReadonlyMap<string, MessageKey> = new Map([
   ["response.too-large", "student.cli.response-invalid"],
 ]);
 
+const ENROLLMENT_MESSAGES: Readonly<Record<EnrollmentRefusal, MessageKey>> = {
+  "code-invalid": "student.cli.enroll-code-invalid",
+  "code-exhausted": "student.cli.enroll-code-exhausted",
+  "login-taken": "student.cli.enroll-login-taken",
+};
+
 /** Only allowlisted codes and our own copy are printable; errors can contain credentials. */
 export function startupFailure(error: unknown, translator: Translator, stage: string): string {
   let key: MessageKey = "student.cli.unexpected-error";
@@ -114,6 +121,10 @@ export function startupFailure(error: unknown, translator: Translator, stage: st
     if (error.classConfigurationRequired) {
       key = "student.cli.class-configuration-required";
       code = "class-configuration-required";
+    }
+    if (error.enrollmentRefusal !== undefined) {
+      key = ENROLLMENT_MESSAGES[error.enrollmentRefusal];
+      code = `enroll-${error.enrollmentRefusal}`;
     }
     const transport =
       error.code === "transport.unavailable" || error.code === "transport.interrupted"

@@ -7,6 +7,7 @@ interface PromptContext {
 interface InputOptions {
   readonly message: string;
   readonly required: boolean;
+  readonly validate?: (value: string) => true | string;
 }
 
 interface PasswordOptions {
@@ -66,8 +67,11 @@ class ScriptedQuestions implements AuthenticationQuestions {
     return Promise.resolve(this.secrets.shift() ?? "");
   }
 
-  text(message: string): Promise<string> {
+  readonly validators = new Map<string, (value: string) => true | string>();
+
+  text(message: string, validate?: (value: string) => true | string): Promise<string> {
     this.prompts.push(message);
+    if (validate !== undefined) this.validators.set(message, validate);
     return Promise.resolve(this.texts.shift() ?? "");
   }
 }
@@ -233,6 +237,25 @@ describe("student authentication prompt", () => {
     });
   });
 
+  it("asks again for a malformed code with a friendly message and trims a pasted one", async () => {
+    const questions = new ScriptedQuestions();
+    questions.method = "enroll";
+    questions.texts = ["Ada", "  abcd-efgh-jkmn \t", "ada"];
+    const prompt = createAuthenticationPrompt(questions, createTranslator("es"));
+    await expect(prompt.authenticate("missing", NO_PROVIDERS)).resolves.toMatchObject({
+      invitationCode: "abcd-efgh-jkmn",
+    });
+    expect([...questions.validators.keys()]).toEqual(["Código de invitación"]);
+    const validate = questions.validators.get("Código de invitación");
+    if (validate === undefined) throw new Error("The code was not validated.");
+    expect(validate(" ABCD-EFGH-JKMN ")).toBe(true);
+    expect(validate("physics_invite_2026")).toBe(true);
+    for (const malformed of ["", "ABCD", "ABCD EFGH JKMN", "código-de-clase"])
+      expect(validate(malformed)).toBe(
+        "Código no válido. Escríbelo tal como te lo ha dado tu profesor, por ejemplo ABCD-EFGH-JKMN.",
+      );
+  });
+
   it("rejects an invalid invitation at the input boundary", async () => {
     const questions = new ScriptedQuestions();
     questions.method = "enroll";
@@ -266,5 +289,13 @@ describe("student authentication prompt", () => {
     expect(passwordOptions).toMatchObject({ mask: "*", message: "Password" });
     expect(passwordOptions.validate("")).toBe("This field is required.");
     expect(passwordOptions.validate("secret")).toBe(true);
+  });
+
+  it("passes a text validator to Inquirer", async () => {
+    vendor.input.mockResolvedValue("ABCD-EFGH-JKMN");
+    const validate = (value: string) => value.length > 3 || "short";
+    const questions = createInquirerAuthenticationQuestions(createTranslator("en"));
+    await expect(questions.text("Code", validate)).resolves.toBe("ABCD-EFGH-JKMN");
+    expect(vendor.input.mock.calls[0]?.[0]).toEqual({ message: "Code", required: true, validate });
   });
 });

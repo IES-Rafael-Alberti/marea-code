@@ -26,7 +26,8 @@ export interface AuthenticationMethodChoice {
 export interface AuthenticationQuestions {
   choose(message: string, choices: readonly AuthenticationMethodChoice[]): Promise<string>;
   secret(message: string): Promise<string>;
-  text(message: string): Promise<string>;
+  /** `validate` answers true or the message that asks for the value again. */
+  text(message: string, validate?: (value: string) => true | string): Promise<string>;
 }
 
 export function createInquirerAuthenticationQuestions(
@@ -46,8 +47,13 @@ export function createInquirerAuthenticationQuestions(
           context,
         ),
       ),
-    text: (message: string) =>
-      withAuthenticationInput((context) => input({ message, required: true }, context)),
+    text: (message: string, validate?: (value: string) => true | string) =>
+      withAuthenticationInput((context) =>
+        input(
+          { message, required: true, ...(validate === undefined ? {} : { validate }) },
+          context,
+        ),
+      ),
   });
 }
 
@@ -107,8 +113,16 @@ export function createAuthenticationPrompt(
       }
       return {
         displayName: await questions.text(text("student.auth.display-name-label")),
+        // Spaces around a pasted code are harmless; the server compares class codes in capitals.
         invitationCode: InvitationCodeSchema.parse(
-          await questions.text(text("student.auth.invitation-label")),
+          (
+            await questions.text(
+              text("student.auth.invitation-label"),
+              (value) =>
+                InvitationCodeSchema.safeParse(value.trim()).success ||
+                text("student.auth.invitation-invalid"),
+            )
+          ).trim(),
         ),
         kind: "enroll",
         login: await questions.text(text("student.auth.login-label")),

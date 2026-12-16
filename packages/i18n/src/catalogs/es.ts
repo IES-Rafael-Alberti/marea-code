@@ -37,6 +37,8 @@ const spanishCatalog = {
     "Tu sesión guardada ya no es válida. ¿Cómo quieres acceder de nuevo?",
   "student.auth.password-label": "Contraseña",
   "student.auth.required": "Este campo es obligatorio.",
+  "student.auth.invitation-invalid":
+    "Código no válido. Escríbelo tal como te lo ha dado tu profesor, por ejemplo ABCD-EFGH-JKMN.",
   "student.cli.help":
     'Uso: marea [--server <URL>] [--lang <locale>] [--no-mouse]\n     marea feedback\n     marea feedback --ack <id-aviso>\n     marea logout\n     marea report ["qué ha pasado"]\n\nAbre Marea en el proyecto actual, consulta el feedback docente pendiente, marca un aviso como leído, cierra la sesión guardada para elegir de nuevo cómo iniciarla o prepara un informe del problema con todos los registros. Usa --lang automatic, es, en o eu para esta ejecución.',
   "student.cli.logout-done":
@@ -52,6 +54,12 @@ const spanishCatalog = {
     "El profesor debe guardar la configuración de esta clase en Ajustes → Esta clase antes de que puedas empezar. Después, vuelve a ejecutar marea; no necesitas reinstalar ni borrar tu sesión.",
   "student.cli.run-unavailable":
     "El servidor no puede abrir esta sesión. Pide al profesor que compruebe tu acceso y que la configuración de la clase esté guardada; después vuelve a ejecutar marea.",
+  "student.cli.enroll-code-invalid":
+    "Código no válido. Comprueba con tu profesor el código de invitación y vuelve a ejecutar marea.",
+  "student.cli.enroll-code-exhausted":
+    "Este código ya no admite más altas. Pide a tu profesor que amplíe las altas o que te dé un código nuevo; después vuelve a ejecutar marea.",
+  "student.cli.enroll-login-taken":
+    "Ese usuario ya existe, elige otro. Vuelve a ejecutar marea y crea tu cuenta con un usuario distinto.",
   "student.cli.connection-timeout":
     "El servidor no ha respondido a tiempo. Comprueba que sigue encendido y que estás en la red del aula; vuelve a ejecutar marea.",
   "student.cli.response-invalid":
